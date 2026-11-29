@@ -283,12 +283,15 @@ fn recorded_teacher_attribution_does_not_admit() {
         &fs::read(temp.0.join("data/raw/attributed/candidates.jsonl")).unwrap(),
     )
     .unwrap();
-    assert_eq!(attributed_row["provenance"]["generator_kind"], "teacher");
-    assert_eq!(attributed_row["provenance"]["generated_at"], "2026-11-29");
-    assert!(attributed_row["provenance"]["seed"].is_null());
     assert_eq!(
-        attributed_row["provenance"]["generator_id"],
-        "deepseek/deepseek-v4.1-flash-1017@openrouter/deepseek"
+        attributed_row["provenance"],
+        json!({
+            "generator_kind": "teacher",
+            "generator_id": "deepseek/deepseek-v4.1-flash-1017@openrouter/deepseek",
+            "prompt_version": "everyday-puzzle-fixture-v1",
+            "generated_at": "2026-11-29",
+            "seed": null
+        })
     );
     assert!(
         fs::read(temp.0.join("data/raw/attributed/admitted/replay.jsonl"))

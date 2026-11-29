@@ -150,7 +150,7 @@ request/config and actual serving identity; never invent missing evidence):
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "request_sha256": "SHA256_OF_THE_EXACT_REQUEST_JSON_BYTES",
   "provider": "deepseek",
   "model": "deepseek/deepseek-v4.1-flash-1017",
@@ -163,8 +163,8 @@ request/config and actual serving identity; never invent missing evidence):
 
 For an OpenRouter chat-completion object, `content` is the final
 `choices[0].message.content` string. A `synthetic_fixture` origin is available for
-explicitly synthetic offline recordings; it never claims a teacher call.
-For `recorded_teacher`, supply the generation date reported by the external
+explicitly synthetic offline recordings using response version 1.
+For a `recorded_teacher` response, use version 2 and supply the generation date reported by the external
 runner in `YYYY-MM-DD` format. The importer validates the date and records it
 as unverified attribution. Teacher provenance has no seed because the emitted
 OpenRouter request has no seed.

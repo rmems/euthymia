@@ -101,7 +101,14 @@ impl Response {
     }
 
     pub fn validate(&self, config: &Config, request_bytes: &[u8]) -> Result<()> {
-        ensure!(self.version == 1, "unsupported response version");
+        let version = match self.origin {
+            Origin::SyntheticFixture => 1,
+            Origin::RecordedTeacher => 2,
+        };
+        ensure!(
+            self.version == version,
+            "expected response version {version} for this origin"
+        );
         ensure!(
             self.request_sha256 == hash(request_bytes),
             "response request hash mismatch"

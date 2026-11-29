@@ -434,7 +434,7 @@ fn decision_record(
 }
 
 fn reject(mut record: SftRecord, spec: RejectSpec, run_date: &str) -> Decision {
-    if spec.rule == AdmissionRule::PrivacyViolation {
+    if spec.fields.privacy_pass == Some(false) {
         record.user_message = "[redacted: privacy_violation]".to_string();
         record.response = "[redacted: privacy_violation]".to_string();
     }
@@ -478,8 +478,13 @@ fn schema_invalid_spec(errors: Vec<String>, row: &BatchLine, run_date: &str) -> 
 }
 
 fn schema_invalid_decision(row: &BatchLine, errors: Vec<String>, run_date: &str) -> Decision {
-    let spec = schema_invalid_spec(errors, row, run_date);
-    if let Ok(record) = serde_json::from_str::<SftRecord>(&row.line) {
+    let mut spec = schema_invalid_spec(errors, row, run_date);
+    let record = admission_validation_line(&row.line)
+        .and_then(|line| serde_json::from_str::<SftRecord>(&line));
+    if let Ok(record) = record {
+        if privacy_rejection(&record, run_date).is_some() {
+            spec.fields.privacy_pass = Some(false);
+        }
         return reject(record, spec, run_date);
     }
     Decision {
@@ -813,28 +818,25 @@ fn write_report(path: &Path, report: &AdmissionReport) -> Result<()> {
     fs::write(path, report_json).with_context(|| format!("failed to write {}", path.display()))
 }
 
-fn absolute_lexical(path: &Path) -> Result<PathBuf> {
-    if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(std::env::current_dir()?.join(path))
-    }
-}
-
 fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("failed to canonicalize {}", path.display()))
 }
 
 fn normalize_output_path(path: &Path) -> Result<PathBuf> {
-    if path.exists() {
-        return normalize_existing_path(path);
+    let name = path.file_name().context("output must name a file")?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)
+        .with_context(|| format!("failed to prepare output directory {}", parent.display()))?;
+    match fs::symlink_metadata(path) {
+        Ok(_) => normalize_existing_path(path),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            Ok(normalize_existing_path(parent)?.join(name))
+        }
+        Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
     }
-    let absolute = absolute_lexical(path)?;
-    let Some(parent) = absolute.parent() else {
-        return Ok(absolute);
-    };
-    let parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-    Ok(parent.join(absolute.file_name().unwrap_or_default()))
 }
 
 fn batch_output_paths(config: &AdmissionConfig<'_>) -> (PathBuf, PathBuf) {

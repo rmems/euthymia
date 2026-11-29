@@ -230,6 +230,7 @@ fn row_with_id(id: &str) -> Value {
 fn synthetic_rows() -> Vec<Value> {
     let mut schema_invalid = row_with_id("eu-brk-101");
     schema_invalid["secondary_competencies"] = json!(["behavioral_control", "behavioral_control"]);
+    schema_invalid["response"] = json!("Contact me at person@example.com to follow up.");
     let mut privacy = row_with_id("eu-brk-102");
     privacy["user_message"] = json!("Email me at person@example.com before I decide what to send.");
     let mut stale_verification = row_with_id("eu-brk-107");
@@ -286,6 +287,7 @@ fn write_synthetic_scores(temp: &Path, batch: &Path) -> PathBuf {
 
 fn assert_synthetic_rows(rows: &Value) {
     assert_eq!(rows["eu-brk-101"]["rule"], "schema_invalid");
+    assert_eq!(rows["eu-brk-101"]["privacy_pass"], false);
     assert_eq!(rows["eu-brk-102"]["rule"], "privacy_violation");
     assert_eq!(rows["eu-brk-103"]["rule"], "rubric_below_threshold");
     assert_eq!(rows["eu-brk-103"]["detail"], "unscored");
@@ -334,6 +336,9 @@ fn synthetic_batch_exercises_every_non_lexical_reject_path() {
     assert_eq!(admitted[1]["scenario_id"], "eu-brk-107");
     assert_eq!(admitted[1]["verification"]["status"], "admitted");
     assert!(admitted[1]["verification"]["critical_failure"].is_null());
+    let rejected = read_jsonl(&temp.join("rejected/synthetic.jsonl"));
+    assert_eq!(rejected[0]["scenario_id"], "eu-brk-101");
+    assert_eq!(rejected[0]["response"], "[redacted: privacy_violation]");
 }
 
 #[test]
@@ -348,4 +353,19 @@ fn report_cannot_overwrite_score_file() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("would overwrite input"));
     assert_eq!(fs::read(&scores).unwrap(), original);
+}
+
+#[test]
+fn report_cannot_alias_admitted_output_under_new_parent() {
+    let temp = test_dir("report-output-collision");
+    let batch = write_synthetic_batch(&temp);
+    let scores = write_synthetic_scores(&temp, &batch);
+    let root = temp.join("new");
+    let alias = root.join("admitted/../admitted/collision.jsonl");
+    let mut args = admit_args(&scores, "collision", &root, &[&batch]);
+    args.splice(0..0, ["--report".into(), alias.display().to_string()]);
+    let output = run_admit(&args);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("output paths must not collide"));
+    assert!(!root.join("admitted/collision.jsonl").exists());
 }

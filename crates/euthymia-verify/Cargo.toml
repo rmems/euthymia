@@ -10,7 +10,7 @@ description = "Verification and admission pipeline for euthymia SFT records"
 [dependencies]
 euthymia-schema = { path = "../euthymia-schema" }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 clap.workspace = true
 rayon.workspace = true
 sha2.workspace = true

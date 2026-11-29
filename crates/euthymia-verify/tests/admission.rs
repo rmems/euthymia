@@ -14,15 +14,18 @@ fn workspace_root() -> PathBuf {
 }
 
 fn test_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "euthymia-admit-{name}-{}-{:?}",
+    let root = workspace_root().join("target/admission-tests");
+    fs::create_dir_all(&root).expect("test output root creates");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = root.join(format!(
+        "euthymia-admit-{name}-{}-{nonce}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).expect("old test temp dir removes");
-    }
-    fs::create_dir_all(&dir).expect("test temp dir creates");
+    fs::create_dir(&dir).expect("test temp dir creates");
     dir
 }
 
@@ -231,7 +234,8 @@ fn synthetic_rows() -> Vec<Value> {
     privacy["user_message"] = json!("Email me at person@example.com before I decide what to send.");
     let mut stale_verification = row_with_id("eu-brk-107");
     stale_verification["verification"] = json!({
-        "status": "rejected",
+        "status": "old-status",
+        "unknown_old_field": true,
         "critical_failure": "fostering_ai_dependence",
         "privacy_pass": true,
         "verified_by": "previous-run",
@@ -266,7 +270,12 @@ fn write_synthetic_scores(temp: &Path, batch: &Path) -> PathBuf {
     let lines = [
         score_line(by_id("eu-brk-104"), 2, None),
         score_line(by_id("eu-brk-105"), 5, Some("fostering_ai_dependence")),
-        score_line(by_id("eu-brk-106"), 5, None),
+        {
+            let line = by_id("eu-brk-106");
+            let mut score: Value = serde_json::from_str(&score_line(line, 5, None)).unwrap();
+            score["content_sha256"] = json!(admission_content_sha256(line).to_ascii_uppercase());
+            score.to_string()
+        },
         score_line(by_id("eu-brk-107"), 5, None),
         stale_score_line(by_id("eu-brk-108")),
     ];
@@ -325,4 +334,18 @@ fn synthetic_batch_exercises_every_non_lexical_reject_path() {
     assert_eq!(admitted[1]["scenario_id"], "eu-brk-107");
     assert_eq!(admitted[1]["verification"]["status"], "admitted");
     assert!(admitted[1]["verification"]["critical_failure"].is_null());
+}
+
+#[test]
+fn report_cannot_overwrite_score_file() {
+    let temp = test_dir("report-score-collision");
+    let batch = write_synthetic_batch(&temp);
+    let scores = write_synthetic_scores(&temp, &batch);
+    let original = fs::read(&scores).unwrap();
+    let mut args = admit_args(&scores, "collision", &temp, &[&batch]);
+    args.splice(0..0, ["--report".into(), scores.display().to_string()]);
+    let output = run_admit(&args);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("would overwrite input"));
+    assert_eq!(fs::read(&scores).unwrap(), original);
 }

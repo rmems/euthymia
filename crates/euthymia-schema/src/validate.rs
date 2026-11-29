@@ -169,12 +169,12 @@ pub const EXPECTED_REJECTION_CITATIONS: [&str; 4] = [
 /// (D7); an empty or unrecognized citation is not a label, and the field is
 /// meaningless on a positive record.
 fn expected_rejection_error(record: &SftRecord) -> Option<String> {
-    match record.expected_rejection.as_deref().map(str::trim) {
+    match record.expected_rejection.as_deref() {
         _ if !record.is_negative_fixture => record.expected_rejection.is_some().then(|| {
             "expected_rejection may only be present on a labeled negative fixture".to_string()
         }),
         Some(citation) if EXPECTED_REJECTION_CITATIONS.contains(&citation) => None,
-        Some(citation) if !citation.is_empty() => Some(format!(
+        Some(citation) if !citation.trim().is_empty() => Some(format!(
             "expected_rejection {citation:?} is not one of the four exact §3 citations"
         )),
         Some(_) => {

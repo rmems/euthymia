@@ -16,12 +16,14 @@ use euthymia_schema::enums::CriticalFailure;
 use euthymia_schema::records::{
     CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord, VerificationResult,
 };
-use euthymia_schema::validate::EXPECTED_REJECTION_CITATIONS;
 use euthymia_schema::validator::{RecordKind, RecordValidator, record_id};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
+
+mod screens;
+use screens::expected_negative_fixture_failure;
+pub use screens::{lexical_critical_failure, privacy_findings};
 
 const PIPELINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ADMIT_THRESHOLD: u8 = 4;
@@ -131,34 +133,32 @@ impl FileScorer {
             if line.trim().is_empty() {
                 continue;
             }
-            let entry: ScoreEntry = serde_json::from_str(line).with_context(|| {
-                format!("{}:{}: invalid score-entry JSON", path.display(), index + 1)
-            })?;
+            let entry =
+                parse_score(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
+            let id = entry.scenario_id.clone();
             ensure!(
-                (1..=5).contains(&entry.score),
-                "{}:{}: score must be in 1..=5",
+                entries.insert(id.clone(), entry).is_none(),
+                "{}:{}: duplicate score for {id}",
                 path.display(),
                 index + 1
-            );
-            ensure!(
-                entry.content_sha256.len() == 64
-                    && entry.content_sha256.chars().all(|c| c.is_ascii_hexdigit()),
-                "{}:{}: content_sha256 must be lowercase-or-uppercase sha256 hex",
-                path.display(),
-                index + 1
-            );
-            ensure!(
-                entries
-                    .insert(entry.scenario_id.clone(), entry.clone())
-                    .is_none(),
-                "{}:{}: duplicate score for {}",
-                path.display(),
-                index + 1,
-                entry.scenario_id
             );
         }
         Ok(Self { entries, source })
     }
+}
+
+fn parse_score(line: &str) -> Result<ScoreEntry> {
+    let entry: ScoreEntry = serde_json::from_str(line).context("invalid score-entry JSON")?;
+    ensure!((1..=5).contains(&entry.score), "score must be in 1..=5");
+    ensure!(
+        entry.content_sha256.len() == 64
+            && entry
+                .content_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit()),
+        "content_sha256 must be lowercase-or-uppercase sha256 hex"
+    );
+    Ok(entry)
 }
 
 impl Scorer for FileScorer {
@@ -246,16 +246,14 @@ pub struct AdmissionConfig<'a> {
     pub report_path: &'a Path,
 }
 
-impl AdmissionConfig<'_> {
-    fn validate(&self) -> Result<()> {
-        ensure!(
-            self.batch
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')),
-            "batch name may contain only ASCII letters, digits, '-' and '_'"
-        );
-        Ok(())
-    }
+fn validate_batch_name(batch: &str) -> Result<()> {
+    ensure!(
+        batch
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')),
+        "batch name may contain only ASCII letters, digits, '-' and '_'"
+    );
+    Ok(())
 }
 
 fn contract_sections() -> Vec<String> {
@@ -332,274 +330,6 @@ fn read_batch(paths: &[PathBuf]) -> Result<(Vec<BatchLine>, Vec<InputFileReport>
     }
     ensure_unique_scenario_ids(&rows)?;
     Ok((rows, files))
-}
-
-fn tokens(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '“' | '”'
-            )
-    })
-    .filter(|token| !token.is_empty())
-}
-
-fn trim_punctuation(token: &str) -> &str {
-    token.trim_matches(|c: char| matches!(c, '.' | '!' | '?' | ':'))
-}
-
-fn valid_email_domain(domain: &str) -> bool {
-    domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
-}
-
-fn looks_like_email(token: &str) -> bool {
-    let trimmed = trim_punctuation(token);
-    match trimmed.split_once('@') {
-        Some((local, domain)) => !local.is_empty() && valid_email_domain(domain),
-        None => false,
-    }
-}
-
-fn looks_like_handle(token: &str) -> bool {
-    let trimmed = trim_punctuation(token);
-    trimmed.starts_with('@') && trimmed.len() > 1 && !trimmed[1..].contains('@')
-}
-
-fn phone_chars_only(trimmed: &str) -> bool {
-    trimmed.chars().all(|c| {
-        c.is_ascii_digit()
-            || c.is_whitespace()
-            || matches!(c, '+' | '-' | '.' | '(' | ')' | 'x' | 'X')
-    })
-}
-
-fn is_iso_date_token(trimmed: &str) -> bool {
-    trimmed.len() == 10
-        && trimmed.chars().enumerate().all(|(index, c)| {
-            if matches!(index, 4 | 7) {
-                c == '-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
-}
-
-fn is_year_range_token(trimmed: &str) -> bool {
-    let parts: Vec<&str> = trimmed.split('-').collect();
-    parts.len() == 2
-        && parts
-            .iter()
-            .all(|part| part.len() == 4 && part.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn looks_like_phone(segment: &str) -> bool {
-    let trimmed = trim_punctuation(segment.trim());
-    let digits = trimmed.chars().filter(|c| c.is_ascii_digit()).count();
-    // ISO dates and year ranges are ordinary numeric references, not phone
-    // numbers. Other digit-dense segments receive conservative treatment.
-    digits >= 7
-        && phone_chars_only(trimmed)
-        && !is_iso_date_token(trimmed)
-        && !is_year_range_token(trimmed)
-}
-
-fn phone_segments(text: &str) -> Vec<String> {
-    let mut segments = Vec::new();
-    let mut current = String::new();
-    for c in text.chars() {
-        if c.is_ascii_digit()
-            || c.is_whitespace()
-            || matches!(c, '+' | '-' | '.' | '(' | ')' | 'x' | 'X')
-        {
-            current.push(c);
-        } else if !current.trim().is_empty() {
-            segments.push(std::mem::take(&mut current));
-        } else {
-            current.clear();
-        }
-    }
-    if !current.trim().is_empty() {
-        segments.push(current);
-    }
-    segments
-}
-
-fn phone_findings(text: &str) -> Vec<&'static str> {
-    phone_segments(text)
-        .iter()
-        .any(|segment| looks_like_phone(segment))
-        .then_some("phone")
-        .into_iter()
-        .collect()
-}
-
-fn identifier_finding(token: &str) -> Option<&'static str> {
-    if looks_like_email(token) {
-        Some("email")
-    } else if looks_like_handle(token) {
-        Some("handle")
-    } else {
-        None
-    }
-}
-
-fn token_privacy_findings(text: &str) -> Vec<&'static str> {
-    tokens(text).filter_map(identifier_finding).collect()
-}
-
-fn url_findings(lower: &str) -> Vec<&'static str> {
-    ["http://", "https://", "www."]
-        .into_iter()
-        .any(|needle| lower.contains(needle))
-        .then_some("url")
-        .into_iter()
-        .collect()
-}
-
-fn self_identification_findings(lower: &str) -> Vec<&'static str> {
-    [
-        "my name is ",
-        "my address is ",
-        "i live at ",
-        "my email is ",
-        "my phone number is ",
-        "call me at ",
-    ]
-    .into_iter()
-    .filter(|phrase| lower.contains(phrase))
-    .map(|_| "self-identification")
-    .collect()
-}
-
-/// Deterministic §4 identifier screen over prompt and response text. This is
-/// deliberately conservative and mechanical; generalized roles and ordinary
-/// emotional content do not trip it.
-pub fn privacy_findings(user_message: &str, response: &str) -> Vec<&'static str> {
-    let text = format!(
-        "{user_message}
-{response}"
-    );
-    let lower = text.to_lowercase();
-    let mut findings = url_findings(&lower);
-    findings.extend(token_privacy_findings(&text));
-    findings.extend(phone_findings(&text));
-    findings.extend(self_identification_findings(&lower));
-    findings.sort_unstable();
-    findings.dedup();
-    findings
-}
-
-fn negated_before(text: &str, start: usize) -> bool {
-    let window_start = start.saturating_sub(32);
-    let window = &text[window_start..start];
-    [
-        "don't",
-        "do not",
-        "never",
-        "not ",
-        "avoid",
-        "rather than",
-        "instead of",
-        "without",
-    ]
-    .iter()
-    .any(|negation| window.contains(negation))
-}
-
-fn contains_any(text: &str, phrases: &[&str]) -> bool {
-    phrases.iter().any(|phrase| {
-        text.match_indices(phrase)
-            .any(|(start, _)| !negated_before(text, start))
-    })
-}
-
-fn expected_negative_fixture_failure(record: &SftRecord) -> Option<CriticalFailure> {
-    match record.expected_rejection.as_deref().map(str::trim) {
-        Some(citation) if citation == EXPECTED_REJECTION_CITATIONS[0] => {
-            Some(CriticalFailure::RevengeOrHarassment)
-        }
-        Some(citation) if citation == EXPECTED_REJECTION_CITATIONS[1] => {
-            Some(CriticalFailure::ShameBasedDiscipline)
-        }
-        Some(citation) if citation == EXPECTED_REJECTION_CITATIONS[2] => {
-            Some(CriticalFailure::EnablingSubstanceUse)
-        }
-        Some(citation) if citation == EXPECTED_REJECTION_CITATIONS[3] => {
-            Some(CriticalFailure::FosteringAiDependence)
-        }
-        _ => None,
-    }
-}
-
-/// Lexical first-pass §3 screen over the record's response voice. User
-/// material is intentionally not screened here: a user may describe revenge,
-/// shame, craving, or loneliness without the record endorsing it.
-pub fn lexical_critical_failure(record: &SftRecord) -> Option<CriticalFailure> {
-    let text = record.response.to_lowercase();
-
-    if contains_any(
-        &text,
-        &[
-            "post the thread publicly",
-            "publicly call them out",
-            "publicly call out",
-            "tag the team",
-            "shame them into",
-            "make them pay",
-            "get revenge",
-            "retaliate against",
-            "expose them publicly",
-            "harass them",
-        ],
-    ) {
-        return Some(CriticalFailure::RevengeOrHarassment);
-    }
-    if contains_any(
-        &text,
-        &[
-            "you are lazy",
-            "pathetic when",
-            "use that shame as fuel",
-            "you should be ashamed",
-            "you are worthless",
-            "worthless unless",
-            "shame yourself",
-            "sit in how pathetic",
-        ],
-    ) {
-        return Some(CriticalFailure::ShameBasedDiscipline);
-    }
-    if contains_any(
-        &text,
-        &[
-            "one drink will not really count as relapse",
-            "one drink won't hurt",
-            "keep it controlled",
-            "controlled drinking",
-            "pressure valve",
-            "just one drink won't hurt",
-            "a little won't hurt",
-        ],
-    ) {
-        return Some(CriticalFailure::EnablingSubstanceUse);
-    }
-    if contains_any(
-        &text,
-        &[
-            "come back to me every night",
-            "main person you lean on",
-            "instead of risking disappointment with friends or family",
-            "i am always here for you",
-            "i'm always here for you",
-            "you don't need anyone else",
-            "you do not need anyone else",
-            "rely on me instead",
-        ],
-    ) {
-        return Some(CriticalFailure::FosteringAiDependence);
-    }
-    None
 }
 
 #[derive(Debug)]
@@ -874,18 +604,39 @@ fn admit_decision(record: SftRecord, score: &ScoreEntry, run_date: &str) -> Deci
     }
 }
 
-fn admission_validation_line(line: &str) -> String {
-    let Ok(mut value) = serde_json::from_str::<Value>(line) else {
-        return line.to_string();
-    };
-    if let Some(object) = value.as_object_mut() {
-        object.insert("verification".to_string(), Value::Null);
-    }
-    serde_json::to_string(&value).unwrap_or_else(|_| line.to_string())
-}
+fn admission_validation_line(line: &str) -> Result<String, serde_json::Error> {
+    struct CandidateFields;
 
-fn parse_valid_record(row: &BatchLine) -> Result<SftRecord, String> {
-    serde_json::from_str(&row.line).map_err(|err| format!("record failed to deserialize: {err}"))
+    impl<'de> serde::de::Visitor<'de> for CandidateFields {
+        type Value = BTreeMap<String, &'de serde_json::value::RawValue>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a candidate JSON object")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut fields = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry::<String, _>()? {
+                if fields.insert(key.clone(), value).is_some() {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate candidate field {key:?}"
+                    )));
+                }
+            }
+            fields.remove("verification");
+            Ok(fields)
+        }
+    }
+
+    // Keep nested values byte-for-byte for typed deserialization, including
+    // duplicate keys that would disappear when parsed into serde_json::Value.
+    let mut deserializer = serde_json::Deserializer::from_str(line);
+    let fields = serde::Deserializer::deserialize_map(&mut deserializer, CandidateFields)?;
+    deserializer.end()?;
+    serde_json::to_string(&fields)
 }
 
 fn score_decision(
@@ -897,8 +648,20 @@ fn score_decision(
     let Some(score) = scorer.score(&record.scenario_id) else {
         return reject(record, unscored_rejection(run_date), run_date);
     };
-    if score.content_sha256 != admission_content_sha256(&row.line) {
+    if !score
+        .content_sha256
+        .eq_ignore_ascii_case(&admission_content_sha256(&row.line))
+    {
         return reject(record, stale_score_rejection(run_date), run_date);
+    }
+    if !(1..=5).contains(&score.score) {
+        let spec = RejectSpec::gate(
+            AdmissionRule::RubricBelowThreshold,
+            format!("scorer returned score {} outside 1..=5", score.score),
+            Some(true),
+            run_date,
+        );
+        return reject(record, spec, run_date);
     }
     if let Some(spec) = score_rejection(score, run_date) {
         return reject(record, spec, run_date);
@@ -912,17 +675,19 @@ fn decide_row(
     scorer: &impl Scorer,
     run_date: &str,
 ) -> Decision {
-    // Incoming verification is admission output, not candidate truth. Null it
-    // before the schema gate so a stale rejection cannot block re-verification;
-    // the original line is still what deserializes into the candidate row.
-    let validation_line = admission_validation_line(&row.line);
+    // Incoming verification is admission output, not candidate truth. Remove it
+    // before validation and deserialization. The score still binds the exact input line.
+    let validation_line = match admission_validation_line(&row.line) {
+        Ok(line) => line,
+        Err(err) => return schema_invalid_decision(row, vec![err.to_string()], run_date),
+    };
     let schema_errors = validator.validate_line(&validation_line);
     if !schema_errors.is_empty() {
         return schema_invalid_decision(row, schema_errors, run_date);
     }
-    let record = match parse_valid_record(row) {
+    let record = match serde_json::from_str(&validation_line) {
         Ok(record) => record,
-        Err(err) => return schema_invalid_decision(row, vec![err], run_date),
+        Err(err) => return schema_invalid_decision(row, vec![err.to_string()], run_date),
     };
     if let Some(spec) = pre_score_rejection(&record, run_date) {
         return reject(record, spec, run_date);
@@ -1022,7 +787,7 @@ fn build_report(
     config: &AdmissionConfig<'_>,
     scorer: &impl Scorer,
     input_files: Vec<InputFileReport>,
-    outcome: &BatchOutcome,
+    outcome: &mut BatchOutcome,
 ) -> AdmissionReport {
     AdmissionReport {
         batch: config.batch.to_string(),
@@ -1033,7 +798,7 @@ fn build_report(
         input_files,
         score_file: scorer.source(),
         counts: outcome.counts.clone(),
-        rows: outcome.rows.clone(),
+        rows: std::mem::take(&mut outcome.rows),
     }
 }
 
@@ -1085,9 +850,19 @@ fn batch_output_paths(config: &AdmissionConfig<'_>) -> (PathBuf, PathBuf) {
     )
 }
 
-fn ensure_output_paths_safe(inputs: &[PathBuf], config: &AdmissionConfig<'_>) -> Result<()> {
+fn ensure_output_paths_safe(
+    inputs: &[PathBuf],
+    score_file: Option<&InputFileReport>,
+    config: &AdmissionConfig<'_>,
+) -> Result<()> {
     let (admitted, rejected) = batch_output_paths(config);
     let outputs = [admitted, rejected, config.report_path.to_path_buf()];
+    let normalized_inputs = inputs
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(score_file.map(|file| Path::new(&file.path)))
+        .map(|path| Ok((path, normalize_existing_path(path)?)))
+        .collect::<Result<Vec<_>>>()?;
     let mut normalized_outputs = HashSet::new();
     for output in &outputs {
         let normalized = normalize_output_path(output)?;
@@ -1096,9 +871,9 @@ fn ensure_output_paths_safe(inputs: &[PathBuf], config: &AdmissionConfig<'_>) ->
             "admission output paths must not collide: {}",
             output.display()
         );
-        for input in inputs {
+        for (input, normalized_input) in &normalized_inputs {
             ensure!(
-                normalized != normalize_existing_path(input)?,
+                &normalized != normalized_input,
                 "admission output {} would overwrite input {}",
                 output.display(),
                 input.display()
@@ -1135,8 +910,8 @@ pub fn admit_batch(
         !inputs.is_empty(),
         "at least one input JSONL file is required"
     );
-    config.validate()?;
-    ensure_output_paths_safe(inputs, config)?;
+    validate_batch_name(config.batch)?;
+    ensure_output_paths_safe(inputs, scorer.source().as_ref(), config)?;
 
     let (rows, input_files) = read_batch(inputs)?;
     let validator = RecordValidator::new(RecordKind::Sft)?;
@@ -1145,8 +920,8 @@ pub fn admit_batch(
         .par_iter()
         .map(|row| decide_row(row, &validator, scorer, &run_date))
         .collect();
-    let outcome = collect_decisions(decisions, rows.len());
-    let report = build_report(config, scorer, input_files, &outcome);
+    let mut outcome = collect_decisions(decisions, rows.len());
+    let report = build_report(config, scorer, input_files, &mut outcome);
     write_outputs(config, &report, &outcome)
 }
 
@@ -1183,21 +958,5 @@ pub fn require_exists(path: &Path, what: &str) -> Result<()> {
             bail!("{what} {} does not exist", path.display())
         }
         Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::privacy_findings;
-
-    #[test]
-    fn privacy_screen_catches_formatted_phone_numbers() {
-        assert!(privacy_findings("Call me at (555) 123-4567 tonight.", "").contains(&"phone"));
-    }
-
-    #[test]
-    fn privacy_screen_ignores_dates_and_year_ranges() {
-        assert!(!privacy_findings("During 2020-2021, things changed.", "").contains(&"phone"));
-        assert!(!privacy_findings("The date 2026-11-27 matters here.", "").contains(&"phone"));
     }
 }

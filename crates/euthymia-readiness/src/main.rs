@@ -352,6 +352,7 @@ fn write_provenance(
         "admission_source_sha256": hash(include_bytes!("../../euthymia-verify/src/lib.rs")),
         "admission_input_source_sha256": hash(include_bytes!("../../euthymia-verify/src/input.rs")),
         "admission_output_source_sha256": hash(include_bytes!("../../euthymia-verify/src/output.rs")),
+        "admission_screens_source_sha256": hash(include_bytes!("../../euthymia-verify/src/screens.rs")),
         "validator_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validator.rs")),
         "cross_field_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validate.rs")),
         "config_sha256": hash(config_bytes),

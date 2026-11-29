@@ -168,23 +168,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let response_bytes = load_response(&cli, &config, &request_bytes)?;
-    let mut record = candidate(&config);
-    if let Some(bytes) = &response_bytes {
-        let response: handoff::Response = serde_json::from_slice(bytes)?;
-        response.validate(&config, &request_bytes)?;
-        record = handoff::replay_candidate(&config, &response);
-    } else if !cli.emit_request {
-        ensure!(
-            config.provider == Provider::Mock,
-            "live generation disabled: use --emit-request, then --request and --response for offline replay"
-        );
-    }
-    let line = serde_json::to_string(&record)?;
-    let errors = RecordValidator::new(RecordKind::Sft)?.validate_line(&line);
-    ensure!(
-        errors.is_empty(),
-        "replayed candidate failed structural validation"
-    );
+    let line = validated_candidate(&cli, &config, &request_bytes, response_bytes.as_deref())?;
     let root = create_output(&cli.batch)?;
     fs::write(root.join("request.json"), &request_bytes)?;
     if cli.emit_request {
@@ -194,28 +178,60 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
-    if let Some(bytes) = &response_bytes {
-        fs::write(root.join("response.json"), bytes)?;
-    }
     let config_bytes = serde_json::to_vec_pretty(&config)?;
-    let candidates = format!("{line}\n");
-    fs::write(root.join("config.json"), &config_bytes)?;
-    fs::write(root.join("candidates.jsonl"), &candidates)?;
-    let report = run_admission(&root, response_bytes.is_some())?;
-    write_provenance(
-        &root,
-        &config_bytes,
-        &line,
-        &request_bytes,
-        response_bytes.as_deref(),
-        &report,
-    )?;
+    let provenance = ProvenanceInputs {
+        config_bytes: &config_bytes,
+        line: &line,
+        request_bytes: &request_bytes,
+        response_bytes: response_bytes.as_deref(),
+    };
+    let report = write_replay_outputs(&root, &provenance)?;
     println!(
         "offline validation passed: 1 valid candidate, 0 admitted, 1 rejection ({})",
         report["rows"]["eu-fal-001"]["rule"]
     );
     println!("outputs: {}; training/export BLOCKED", root.display());
     Ok(())
+}
+
+fn validated_candidate(
+    cli: &Cli,
+    config: &Config,
+    request_bytes: &[u8],
+    response_bytes: Option<&[u8]>,
+) -> Result<String> {
+    let record = if let Some(bytes) = response_bytes {
+        let response: handoff::Response = serde_json::from_slice(bytes)?;
+        response.validate(config, request_bytes)?;
+        handoff::replay_candidate(config, &response)
+    } else {
+        ensure!(
+            cli.emit_request || config.provider == Provider::Mock,
+            "live generation disabled: use --emit-request, then --request and --response for offline replay"
+        );
+        candidate(config)
+    };
+    let line = serde_json::to_string(&record)?;
+    let errors = RecordValidator::new(RecordKind::Sft)?.validate_line(&line);
+    ensure!(
+        errors.is_empty(),
+        "replayed candidate failed structural validation"
+    );
+    Ok(line)
+}
+
+fn write_replay_outputs(
+    root: &std::path::Path,
+    inputs: &ProvenanceInputs<'_>,
+) -> Result<serde_json::Value> {
+    if let Some(bytes) = inputs.response_bytes {
+        fs::write(root.join("response.json"), bytes)?;
+    }
+    fs::write(root.join("config.json"), inputs.config_bytes)?;
+    fs::write(root.join("candidates.jsonl"), format!("{}\n", inputs.line))?;
+    let report = run_admission(root, inputs.response_bytes.is_some())?;
+    write_provenance(root, inputs, &report)?;
+    Ok(report)
 }
 
 fn load_plan(cli: &Cli) -> Result<(Config, Vec<u8>)> {
@@ -249,11 +265,7 @@ fn load_response(cli: &Cli, config: &Config, request_bytes: &[u8]) -> Result<Opt
 
 fn create_output(batch: &str) -> Result<PathBuf> {
     ensure!(
-        !batch.is_empty()
-            && batch.len() <= 80
-            && batch
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
+        (1..=80).contains(&batch.len()) && batch.bytes().all(valid_batch_byte),
         "batch must be 1..80 ASCII letters, digits, underscores or hyphens"
     );
     ensure!(
@@ -263,14 +275,15 @@ fn create_output(batch: &str) -> Result<PathBuf> {
     );
     for path in ["data", "data/raw"] {
         let metadata = fs::symlink_metadata(path)?;
-        ensure!(
-            metadata.is_dir() && !metadata.is_symlink(),
-            "output parent must be a real directory"
-        );
+        ensure!(metadata.is_dir(), "output parent must be a real directory");
     }
     let root = PathBuf::from("data/raw").join(batch);
     fs::create_dir(&root).context("batch destination must be new; choose another --batch")?;
     Ok(root)
+}
+
+fn valid_batch_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
 }
 
 fn run_admission(root: &std::path::Path, replay: bool) -> Result<serde_json::Value> {
@@ -288,24 +301,41 @@ fn run_admission(root: &std::path::Path, replay: bool) -> Result<serde_json::Val
         },
     )?;
     let report: serde_json::Value = serde_json::from_slice(&fs::read(&outputs.report)?)?;
+    let counts = &report["counts"];
+    let observed = (
+        &counts["input_rows"],
+        &counts["admitted"],
+        &counts["rejected"],
+    );
     ensure!(
-        report["counts"]["input_rows"] == 1
-            && report["counts"]["admitted"] == 0
-            && report["counts"]["rejected"] == 1
-            && fs::read(&outputs.admitted)?.is_empty(),
-        "unexpected admission outcome; smoke failed"
+        observed == (&json!(1), &json!(0), &json!(1)),
+        "unexpected admission counts"
+    );
+    ensure!(
+        fs::read(&outputs.admitted)?.is_empty(),
+        "admitted output must be empty"
     );
     Ok(report)
 }
 
+struct ProvenanceInputs<'a> {
+    config_bytes: &'a [u8],
+    line: &'a str,
+    request_bytes: &'a [u8],
+    response_bytes: Option<&'a [u8]>,
+}
+
 fn write_provenance(
     root: &std::path::Path,
-    config_bytes: &[u8],
-    line: &str,
-    request_bytes: &[u8],
-    response_bytes: Option<&[u8]>,
+    inputs: &ProvenanceInputs<'_>,
     report: &serde_json::Value,
 ) -> Result<()> {
+    let ProvenanceInputs {
+        config_bytes,
+        line,
+        request_bytes,
+        response_bytes,
+    } = *inputs;
     // Path/clock independent provenance. Admission diagnostics retain parent behavior.
     let provenance = json!({
         "purpose": if response_bytes.is_some() { "offline_recorded_response_validation" } else { "offline_structural_smoke_only" },
@@ -316,6 +346,7 @@ fn write_provenance(
         "response_sha256": response_bytes.map(hash),
         "response_evidence": if response_bytes.is_some() { "unverified_recorded_envelope" } else { "built_in_fixture" },
         "admission_source_sha256": hash(include_bytes!("../../euthymia-verify/src/lib.rs")),
+        "admission_screens_source_sha256": hash(include_bytes!("../../euthymia-verify/src/screens.rs")),
         "validator_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validator.rs")),
         "cross_field_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validate.rs")),
         "config_sha256": hash(config_bytes),

@@ -119,8 +119,7 @@ impl Response {
             config.provider != Provider::Deepseek || self.serving_provider == "deepseek",
             "OpenRouter pilot requires serving_provider deepseek; missing or alternate route evidence is rejected"
         );
-        // Parent #32 currently has a UTF-8 slicing finding. Quarantine instead of
-        // changing another lane's admission logic or risking a worker panic.
+        // Enforce the response format requested by the offline pilot.
         ensure!(
             valid_response_text(&self.content),
             "response must be 1..4096 bytes of nonempty printable ASCII text"

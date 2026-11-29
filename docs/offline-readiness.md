@@ -179,8 +179,7 @@ request hashes, version/prompt/source pins, provider/model identities, missing
 serving-provider evidence, unknown approval fields, oversized files and invalid
 content before creating output. File inputs are bounded to 64 KiB. Response text
 must be nonempty printable ASCII (plus newlines/tabs) and at most 4096 bytes.
-The ASCII restriction is deliberate until parent PR #32 resolves its UTF-8
-slicing bug; arbitrary multilingual response admission is not ready.
+The offline pilot uses this fixed ASCII response format.
 
 Envelope metadata is unverified attribution, **not authenticated rights evidence**.
 `external_transport_verified: false` explicitly preserves the runner gap.

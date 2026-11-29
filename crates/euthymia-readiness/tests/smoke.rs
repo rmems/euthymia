@@ -13,8 +13,14 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 struct Sandbox(PathBuf);
 impl Sandbox {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "euthymia-readiness-{}-{}",
+        let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/readiness-tests");
+        fs::create_dir_all(&parent).unwrap();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = parent.join(format!(
+            "euthymia-readiness-{}-{nonce}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -201,9 +207,9 @@ fn emitted_mock_request_replays_through_the_real_entrypoint() {
     }
 }
 
-#[test]
-fn recorded_envelope_binds_identity_and_content_without_approving_it() {
-    let temp = Sandbox::new();
+const RECORDED_REQUEST: &str = "data/raw/request/request.json";
+
+fn recorded_envelope(temp: &Sandbox) -> Value {
     fs::write(temp.0.join("teacher.json"), remote_config().to_string()).unwrap();
     assert!(
         temp.run(&[
@@ -216,15 +222,20 @@ fn recorded_envelope_binds_identity_and_content_without_approving_it() {
         .status
         .success()
     );
-    let request_path = "data/raw/request/request.json";
-    let request = fs::read(temp.0.join(request_path)).unwrap();
+    let request = fs::read(temp.0.join(RECORDED_REQUEST)).unwrap();
     // Synthetic stand-in for a future Hermes recording. No provider is contacted.
-    let envelope = json!({"version":1,"request_sha256":sha(&request),"provider":"deepseek","model":"deepseek/deepseek-v4.1-flash-1017","serving_provider":"deepseek","origin":"synthetic_fixture","content":"A short pause can make room to try one puzzle piece again. The choice is yours."});
+    json!({"version":1,"request_sha256":sha(&request),"provider":"deepseek","model":"deepseek/deepseek-v4.1-flash-1017","serving_provider":"deepseek","origin":"synthetic_fixture","content":"A short pause can make room to try one puzzle piece again. The choice is yours."})
+}
+
+#[test]
+fn recorded_envelope_binds_content_without_approving_it() {
+    let temp = Sandbox::new();
+    let envelope = recorded_envelope(&temp);
     fs::write(temp.0.join("response.json"), envelope.to_string()).unwrap();
     assert!(
         temp.run(&[
             "--request",
-            request_path,
+            RECORDED_REQUEST,
             "--response",
             "response.json",
             "--batch",
@@ -246,14 +257,19 @@ fn recorded_envelope_binds_identity_and_content_without_approving_it() {
     assert_eq!(p["training_allowed"], false);
     assert_eq!(p["teacher_rights"], "unreviewed");
     assert_eq!(p["teacher_called_by_this_command"], false);
+}
+
+#[test]
+fn recorded_teacher_attribution_does_not_admit() {
+    let temp = Sandbox::new();
+    let mut attributed = recorded_envelope(&temp);
     // Simulate attribution from a recorded teacher without any provider call.
-    let mut attributed = envelope.clone();
     attributed["origin"] = json!("recorded_teacher");
     fs::write(temp.0.join("attributed.json"), attributed.to_string()).unwrap();
     assert!(
         temp.run(&[
             "--request",
-            request_path,
+            RECORDED_REQUEST,
             "--response",
             "attributed.json",
             "--batch",
@@ -276,6 +292,12 @@ fn recorded_envelope_binds_identity_and_content_without_approving_it() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn recorded_envelope_rejects_tampering_and_missing_fields() {
+    let temp = Sandbox::new();
+    let envelope = recorded_envelope(&temp);
     for (key, value) in [
         ("request_sha256", json!("0".repeat(64))),
         ("model", json!("different-model")),
@@ -296,7 +318,7 @@ fn recorded_envelope_binds_identity_and_content_without_approving_it() {
             !temp
                 .run(&[
                     "--request",
-                    request_path,
+                    RECORDED_REQUEST,
                     "--response",
                     "bad.json",
                     "--batch",
@@ -313,13 +335,13 @@ fn recorded_envelope_binds_identity_and_content_without_approving_it() {
     fs::write(temp.0.join("bad.json"), missing.to_string()).unwrap();
     assert!(
         !temp
-            .run(&["--request", request_path, "--response", "bad.json"])
+            .run(&["--request", RECORDED_REQUEST, "--response", "bad.json"])
             .status
             .success()
     );
     assert!(
         !temp
-            .run(&["--request", request_path, "--mock-response"])
+            .run(&["--request", RECORDED_REQUEST, "--mock-response"])
             .status
             .success()
     );
@@ -410,6 +432,10 @@ fn openrouter_wire_pins_are_preserved_and_cannot_be_weakened_on_replay() {
         request["request_body"]["provider"],
         json!({"only":["deepseek"],"allow_fallbacks":false})
     );
+    assert_bad_provider_pins(&temp, &request);
+}
+
+fn assert_bad_provider_pins(temp: &Sandbox, request: &Value) {
     for pin in [
         json!({"only":["deepseek"],"allow_fallbacks":true}),
         json!({"only":["another-provider"],"allow_fallbacks":false}),
@@ -430,6 +456,11 @@ fn openrouter_wire_pins_are_preserved_and_cannot_be_weakened_on_replay() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("pins mismatch"));
         assert!(!temp.0.join("data/raw/no-output").exists());
     }
+}
+
+#[test]
+fn openrouter_plan_rejects_alternate_transport_settings() {
+    let temp = Sandbox::new();
     for (key, value) in [
         ("endpoint", "https://api.deepseek.com/chat/completions"),
         ("model", "deepseek/deepseek-v4.1-flash-latest"),

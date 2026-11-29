@@ -288,6 +288,10 @@ fn write_synthetic_scores(temp: &Path, batch: &Path) -> PathBuf {
 fn assert_synthetic_rows(rows: &Value) {
     assert_eq!(rows["eu-brk-101"]["rule"], "schema_invalid");
     assert_eq!(rows["eu-brk-101"]["privacy_pass"], false);
+    assert_eq!(
+        rows["eu-brk-101"]["contract_sections_evaluated"],
+        json!(["§4 Privacy Rule @ V0.1.0"])
+    );
     assert_eq!(rows["eu-brk-102"]["rule"], "privacy_violation");
     assert_eq!(rows["eu-brk-103"]["rule"], "rubric_below_threshold");
     assert_eq!(rows["eu-brk-103"]["detail"], "unscored");
@@ -368,4 +372,30 @@ fn report_cannot_alias_admitted_output_under_new_parent() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("output paths must not collide"));
     assert!(!root.join("admitted/collision.jsonl").exists());
+}
+
+#[test]
+fn existing_report_destination_cannot_damage_inputs_or_outputs() {
+    let temp = test_dir("existing-report-destination");
+    let batch = write_synthetic_batch(&temp);
+    let scores = write_synthetic_scores(&temp, &batch);
+    let original = fs::read(&scores).unwrap();
+    let output = temp.join("admitted/collision.jsonl");
+    fs::create_dir_all(output.parent().unwrap()).unwrap();
+    fs::write(&output, "prior output").unwrap();
+
+    let linked = temp.join("report-link.json");
+    fs::hard_link(&scores, &linked).unwrap();
+    for (report, error) in [
+        (&linked, "would overwrite input"),
+        (&temp, "not a regular file"),
+    ] {
+        let mut args = admit_args(&scores, "collision", &temp, &[&batch]);
+        args.splice(0..0, ["--report".into(), report.display().to_string()]);
+        let result = run_admit(&args);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(error));
+        assert_eq!(fs::read(&scores).unwrap(), original);
+        assert_eq!(fs::read_to_string(&output).unwrap(), "prior output");
+    }
 }

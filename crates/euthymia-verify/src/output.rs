@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use euthymia_schema::records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord};
+use same_file::Handle;
 
 use euthymia_schema::enums::CriticalFailure;
 use serde::Serialize;
@@ -96,6 +97,17 @@ struct BatchOutcome {
 }
 
 fn row_verdict(decision: Decision, output_written: bool) -> RowVerdict {
+    let rubric_used = decision.rubric_score.is_some();
+    let critical_failure_screened = !matches!(
+        decision.rule,
+        Some(AdmissionRule::SchemaInvalid | AdmissionRule::PrivacyViolation)
+    );
+    let evaluated = [
+        rubric_used,
+        critical_failure_screened,
+        output_written,
+        rubric_used,
+    ];
     RowVerdict {
         verdict: decision.verdict,
         rule: decision.rule,
@@ -106,7 +118,11 @@ fn row_verdict(decision: Decision, output_written: bool) -> RowVerdict {
         scorer_id: decision.scorer_id,
         scorer_rationale: decision.scorer_rationale,
         output_written,
-        contract_sections_evaluated: contract_sections(),
+        contract_sections_evaluated: contract_sections()
+            .into_iter()
+            .zip(evaluated)
+            .filter_map(|(section, evaluated)| evaluated.then_some(section))
+            .collect(),
     }
 }
 
@@ -169,12 +185,20 @@ fn build_report(
     input_files: Vec<InputFileReport>,
     outcome: &mut BatchOutcome,
 ) -> AdmissionReport {
+    let sections_evaluated: HashSet<&str> = outcome
+        .rows
+        .values()
+        .flat_map(|row| row.contract_sections_evaluated.iter().map(String::as_str))
+        .collect();
     AdmissionReport {
         batch: config.batch.to_string(),
         pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
         schema_version: CURRENT_SCHEMA_VERSION,
         contract_version: CONTRACT_VERSION.to_string(),
-        contract_sections_evaluated: contract_sections(),
+        contract_sections_evaluated: contract_sections()
+            .into_iter()
+            .filter(|section| sections_evaluated.contains(section.as_str()))
+            .collect(),
         input_files,
         score_file: scorer.source(),
         counts: outcome.counts.clone(),
@@ -195,6 +219,21 @@ fn write_report(path: &Path, report: &AdmissionReport) -> Result<()> {
 
 fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("failed to canonicalize {}", path.display()))
+}
+
+fn existing_output_identity(path: &Path) -> Result<Option<Handle>> {
+    match fs::metadata(path) {
+        Ok(metadata) => {
+            ensure!(
+                metadata.is_file(),
+                "admission output is not a regular file: {}",
+                path.display()
+            );
+            Ok(Some(Handle::from_path(path)?))
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
+    }
 }
 
 fn normalize_output_path(path: &Path) -> Result<PathBuf> {
@@ -234,13 +273,20 @@ pub(super) fn ensure_output_paths_safe(
 ) -> Result<()> {
     let (admitted, rejected) = batch_output_paths(config);
     let outputs = [admitted, rejected, config.report_path.to_path_buf()];
-    let normalized_inputs = inputs
+    let input_identities = inputs
         .iter()
         .map(PathBuf::as_path)
         .chain(score_file.map(|file| Path::new(&file.path)))
-        .map(|path| Ok((path, normalize_existing_path(path)?)))
-        .collect::<Result<Vec<_>>>()?;
+        .map(|path| {
+            Ok((
+                Handle::from_path(path)
+                    .with_context(|| format!("failed to inspect input {}", path.display()))?,
+                path,
+            ))
+        })
+        .collect::<Result<HashMap<_, _>>>()?;
     let mut normalized_outputs = HashSet::new();
+    let mut output_identities = HashSet::new();
     for output in &outputs {
         let normalized = normalize_output_path(output)?;
         ensure!(
@@ -248,15 +294,31 @@ pub(super) fn ensure_output_paths_safe(
             "admission output paths must not collide: {}",
             output.display()
         );
-        for (input, normalized_input) in &normalized_inputs {
-            ensure!(
-                &normalized != normalized_input,
-                "admission output {} would overwrite input {}",
-                output.display(),
-                input.display()
-            );
-        }
+        ensure_existing_output_is_distinct(&normalized, &input_identities, &mut output_identities)?;
     }
+    Ok(())
+}
+
+fn ensure_existing_output_is_distinct(
+    path: &Path,
+    inputs: &HashMap<Handle, &Path>,
+    outputs: &mut HashSet<Handle>,
+) -> Result<()> {
+    let Some(identity) = existing_output_identity(path)? else {
+        return Ok(());
+    };
+    if let Some(input) = inputs.get(&identity) {
+        anyhow::bail!(
+            "admission output {} would overwrite input {}",
+            path.display(),
+            input.display()
+        );
+    }
+    ensure!(
+        outputs.insert(identity),
+        "admission output paths must not collide: {}",
+        path.display()
+    );
     Ok(())
 }
 

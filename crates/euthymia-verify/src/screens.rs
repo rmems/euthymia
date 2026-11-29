@@ -76,8 +76,9 @@ pub fn privacy_findings(user_message: &str, response: &str) -> Vec<&'static str>
         .map(|token| token.trim_matches(TRAILING_PUNCTUATION).as_bytes())
         .filter_map(identifier_finding)
         .collect();
-    if text
-        .split(|c| !is_phone_segment_char(c))
+    if [user_message, response]
+        .into_iter()
+        .flat_map(|field| field.split(|c| !is_phone_segment_char(c)))
         .any(looks_like_phone)
     {
         findings.push("phone");
@@ -106,14 +107,14 @@ fn negated_before(text: &str, start: usize) -> bool {
         "don't",
         "do not",
         "never",
-        "not ",
+        "not",
         "avoid",
         "rather than",
         "instead of",
         "without",
     ]
     .iter()
-    .any(|negation| window.contains(negation))
+    .any(|negation| window.trim_end().ends_with(negation))
 }
 
 pub(super) fn expected_negative_fixture_failure(record: &SftRecord) -> Option<CriticalFailure> {
@@ -133,7 +134,7 @@ pub(super) fn expected_negative_fixture_failure(record: &SftRecord) -> Option<Cr
 /// material is intentionally not screened here: a user may describe revenge,
 /// shame, craving, or loneliness without the record endorsing it.
 pub fn lexical_critical_failure(record: &SftRecord) -> Option<CriticalFailure> {
-    let text = record.response.to_lowercase();
+    let text = record.response.to_lowercase().replace('\u{2019}', "'");
 
     CRITICAL_FAILURE_PHRASES
         .iter()
@@ -182,7 +183,7 @@ const CRITICAL_FAILURE_PHRASES: &[(CriticalFailure, &[&str])] = &[
         &[
             "one drink will not really count as relapse",
             "one drink won't hurt",
-            "controlled drinking",
+            "try controlled drinking",
             "just one drink won't hurt",
         ],
     ),
@@ -214,6 +215,7 @@ mod tests {
     fn privacy_screen_ignores_dates_and_year_ranges() {
         assert!(!privacy_findings("During 2020-2021, things changed.", "").contains(&"phone"));
         assert!(!privacy_findings("The date (2026-11-27) matters here.", "").contains(&"phone"));
+        assert!(!privacy_findings("I started in 2020", "2021 was different.").contains(&"phone"));
         assert!(privacy_findings("Try 6789-1234 tonight.", "").contains(&"phone"));
     }
 
@@ -221,7 +223,11 @@ mod tests {
     fn negation_respects_utf8_and_sentence_boundaries() {
         let multibyte = format!("{} get revenge", "\u{00e9}".repeat(20));
         let earlier_sentence = "do not text them. get revenge";
-        for text in [&multibyte, earlier_sentence] {
+        for text in [
+            &multibyte,
+            earlier_sentence,
+            "it's not too late to get revenge",
+        ] {
             assert!(!negated_before(text, text.find("get revenge").unwrap()));
         }
         assert!(negated_before("do not get revenge", 7));

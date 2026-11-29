@@ -428,6 +428,7 @@ dependencies = [
  "clap",
  "euthymia-schema",
  "rayon",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

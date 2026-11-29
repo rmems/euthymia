@@ -395,7 +395,10 @@ fn existing_report_destination_cannot_damage_inputs_or_outputs() {
         let result = run_admit(&args);
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr).contains(error));
-        assert_eq!(fs::read(&scores).unwrap(), original);
-        assert_eq!(fs::read_to_string(&output).unwrap(), "prior output");
+        let current = (fs::read(&scores).unwrap(), fs::read(&output).unwrap());
+        assert_eq!(
+            (current.0.as_slice(), current.1.as_slice()),
+            (original.as_slice(), b"prior output".as_slice())
+        );
     }
 }

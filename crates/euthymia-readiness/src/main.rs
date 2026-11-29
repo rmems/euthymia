@@ -167,10 +167,14 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
-    let response_bytes = load_response(&cli, &config, &request_bytes)?;
-    let line = validated_candidate(&cli, &config, &request_bytes, response_bytes.as_deref())?;
+    execute_plan(&cli, &config, &request_bytes)
+}
+
+fn execute_plan(cli: &Cli, config: &Config, request_bytes: &[u8]) -> Result<()> {
+    let response_bytes = load_response(cli, config, request_bytes)?;
+    let line = validated_candidate(cli, config, request_bytes, response_bytes.as_deref())?;
     let root = create_output(&cli.batch)?;
-    fs::write(root.join("request.json"), &request_bytes)?;
+    fs::write(root.join("request.json"), request_bytes)?;
     if cli.emit_request {
         println!(
             "request prepared: {}; no generation authorized or performed",
@@ -178,11 +182,11 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
-    let config_bytes = serde_json::to_vec_pretty(&config)?;
+    let config_bytes = serde_json::to_vec_pretty(config)?;
     let provenance = ProvenanceInputs {
         config_bytes: &config_bytes,
         line: &line,
-        request_bytes: &request_bytes,
+        request_bytes,
         response_bytes: response_bytes.as_deref(),
     };
     let report = write_replay_outputs(&root, &provenance)?;
@@ -346,7 +350,8 @@ fn write_provenance(
         "response_sha256": response_bytes.map(hash),
         "response_evidence": if response_bytes.is_some() { "unverified_recorded_envelope" } else { "built_in_fixture" },
         "admission_source_sha256": hash(include_bytes!("../../euthymia-verify/src/lib.rs")),
-        "admission_screens_source_sha256": hash(include_bytes!("../../euthymia-verify/src/screens.rs")),
+        "admission_input_source_sha256": hash(include_bytes!("../../euthymia-verify/src/input.rs")),
+        "admission_output_source_sha256": hash(include_bytes!("../../euthymia-verify/src/output.rs")),
         "validator_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validator.rs")),
         "cross_field_source_sha256": hash(include_bytes!("../../euthymia-schema/src/validate.rs")),
         "config_sha256": hash(config_bytes),

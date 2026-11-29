@@ -339,12 +339,8 @@ fn recorded_envelope_rejects_tampering_and_missing_fields() {
             .status
             .success()
     );
-    assert!(
-        !temp
-            .run(&["--request", RECORDED_REQUEST, "--mock-response"])
-            .status
-            .success()
-    );
+    let incomplete = temp.run(&["--request", RECORDED_REQUEST, "--mock-response"]);
+    assert!(!incomplete.status.success());
 }
 
 #[test]

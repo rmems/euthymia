@@ -87,8 +87,8 @@ cargo run --offline --locked -p euthymia-readiness -- --config docs/openrouter-t
 identifies `transport: "openrouter"`. Do not put a key in this file. This program
 never reads, stores or logs the key variable. Configuration checks enforce these
 exact pins; direct-provider endpoints, alternate/floating models, different key
-variable names and credential-bearing URLs are refused. The date is an explicit
-fixture date; a future authorized run must use its actual generation date.
+variable names and credential-bearing URLs are refused. The date and seed in
+this configuration describe the fixture.
 Provider API compatibility and hosted terms remain unverified.
 
 ## Emit and replay the Hermes handoff
@@ -156,6 +156,7 @@ request/config and actual serving identity; never invent missing evidence):
   "model": "deepseek/deepseek-v4.1-flash-1017",
   "serving_provider": "deepseek",
   "origin": "recorded_teacher",
+  "generated_at": "2026-11-29",
   "content": "THE_FINAL_RESPONSE_TEXT"
 }
 ```
@@ -163,6 +164,10 @@ request/config and actual serving identity; never invent missing evidence):
 For an OpenRouter chat-completion object, `content` is the final
 `choices[0].message.content` string. A `synthetic_fixture` origin is available for
 explicitly synthetic offline recordings; it never claims a teacher call.
+For `recorded_teacher`, supply the generation date reported by the external
+runner in `YYYY-MM-DD` format. The importer validates the date and records it
+as unverified attribution. Teacher provenance has no seed because the emitted
+OpenRouter request has no seed.
 Record the actual serving identity from returned provider evidence, normalized to
 the canonical `deepseek` slug; do not copy the desired identity from the request
 as proof. Missing or alternate serving-provider evidence is rejected. The

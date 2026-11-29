@@ -265,6 +265,7 @@ fn recorded_teacher_attribution_does_not_admit() {
     let mut attributed = recorded_envelope(&temp);
     // Simulate attribution from a recorded teacher without any provider call.
     attributed["origin"] = json!("recorded_teacher");
+    attributed["generated_at"] = json!("2026-11-29");
     fs::write(temp.0.join("attributed.json"), attributed.to_string()).unwrap();
     assert!(
         temp.run(&[
@@ -283,6 +284,8 @@ fn recorded_teacher_attribution_does_not_admit() {
     )
     .unwrap();
     assert_eq!(attributed_row["provenance"]["generator_kind"], "teacher");
+    assert_eq!(attributed_row["provenance"]["generated_at"], "2026-11-29");
+    assert!(attributed_row["provenance"]["seed"].is_null());
     assert_eq!(
         attributed_row["provenance"]["generator_id"],
         "deepseek/deepseek-v4.1-flash-1017@openrouter/deepseek"
@@ -292,6 +295,27 @@ fn recorded_teacher_attribution_does_not_admit() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn recorded_teacher_requires_a_real_date() {
+    let temp = Sandbox::new();
+    let mut envelope = recorded_envelope(&temp);
+    envelope["origin"] = json!("recorded_teacher");
+    for date in [Value::Null, json!("2026-02-30")] {
+        envelope["generated_at"] = date;
+        fs::write(temp.0.join("response.json"), envelope.to_string()).unwrap();
+        let args = [
+            "--request",
+            RECORDED_REQUEST,
+            "--response",
+            "response.json",
+            "--batch",
+            "missing-date",
+        ];
+        assert!(!temp.run(&args).status.success());
+        assert!(!temp.0.join("data/raw/missing-date").exists());
+    }
 }
 
 #[test]

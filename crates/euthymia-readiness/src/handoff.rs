@@ -74,6 +74,8 @@ pub struct Response {
     pub model: String,
     pub serving_provider: String,
     pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated_at: Option<String>,
     pub content: String,
 }
 
@@ -90,6 +92,7 @@ impl Response {
             model: config.model.clone(),
             serving_provider: "offline-fixture".into(),
             origin: Origin::SyntheticFixture,
+            generated_at: None,
             content: candidate(config)["response"]
                 .as_str()
                 .context("fixture response")?
@@ -137,6 +140,10 @@ pub fn replay_candidate(config: &Config, response: &Response) -> Value {
             "{}@openrouter/{}",
             config.model, response.serving_provider
         ));
+        // The candidate validator rejects missing or invalid generation dates.
+        record["provenance"]["generated_at"] = json!(response.generated_at);
+        // The handoff does not send a seed to the provider.
+        record["provenance"]["seed"] = Value::Null;
     } else {
         record["provenance"]["generator_id"] = json!("euthymia-recorded-synthetic-fixture-v1");
     }

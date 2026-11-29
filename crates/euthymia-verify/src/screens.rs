@@ -4,43 +4,37 @@ use euthymia_schema::{
 
 const TRAILING_PUNCTUATION: [char; 4] = ['.', '!', '?', ':'];
 
-fn identifier_finding(token: &str) -> Option<&'static str> {
-    match token.trim_matches(TRAILING_PUNCTUATION).split_once('@') {
-        Some(("", handle)) if !handle.is_empty() && !handle.contains('@') => Some("handle"),
-        Some((local, domain)) if !local.is_empty() && valid_email_domain(domain) => Some("email"),
+fn identifier_finding(token: &[u8]) -> Option<&'static str> {
+    let mut parts = token.splitn(2, |byte| *byte == b'@');
+    match (parts.next()?, parts.next()?) {
+        ([], handle) if !handle.is_empty() && !handle.contains(&b'@') => Some("handle"),
+        (local, domain) if !local.is_empty() && valid_email_domain(domain) => Some("email"),
         _ => None,
     }
 }
 
-fn valid_email_domain(domain: &str) -> bool {
-    domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+fn valid_email_domain(domain: &[u8]) -> bool {
+    domain.contains(&b'.') && !domain.starts_with(b".") && !domain.ends_with(b".")
 }
 
 fn is_phone_segment_char(c: char) -> bool {
     c.is_ascii_digit() || c.is_whitespace() || matches!(c, '+' | '-' | '.' | '(' | ')' | 'x' | 'X')
 }
 
-fn is_iso_date_token(trimmed: &str) -> bool {
-    trimmed.len() == 10
-        && trimmed.chars().enumerate().all(|(index, c)| {
-            if matches!(index, 4 | 7) {
-                c == '-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
-}
-
-fn is_year_range_token(trimmed: &str) -> bool {
-    let Some((first, last)) = trimmed.split_once('-') else {
-        return false;
-    };
-    let year = |part: &str| {
-        part.parse::<u16>()
-            .ok()
-            .filter(|year| part.len() == 4 && (1900..=2099).contains(year))
-    };
-    matches!((year(first), year(last)), (Some(first), Some(last)) if first <= last)
+fn is_numeric_reference(value: &[u8]) -> bool {
+    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+    let recent_year =
+        |part: &[u8]| (part.starts_with(b"19") || part.starts_with(b"20")) && digits(part);
+    match value {
+        [year @ .., b'-', m1, m2, b'-', d1, d2] if year.len() == 4 => {
+            digits(year) && digits(&[*m1, *m2, *d1, *d2])
+        }
+        [first @ .., b'-', l1, l2, l3, l4] if first.len() == 4 => {
+            let last = [*l1, *l2, *l3, *l4];
+            recent_year(first) && recent_year(&last) && first <= last.as_slice()
+        }
+        _ => false,
+    }
 }
 
 fn looks_like_phone(segment: &str) -> bool {
@@ -49,7 +43,7 @@ fn looks_like_phone(segment: &str) -> bool {
     let digits = trimmed.chars().filter(|c| c.is_ascii_digit()).count();
     // ISO dates and year ranges are ordinary numeric references, not phone
     // numbers. Other digit-dense segments receive conservative treatment.
-    digits >= 7 && !is_iso_date_token(numeric_reference) && !is_year_range_token(numeric_reference)
+    digits >= 7 && !is_numeric_reference(numeric_reference.as_bytes())
 }
 
 const URL_PREFIXES: &[&str] = &["http://", "https://", "www."];
@@ -68,6 +62,7 @@ pub fn privacy_findings(user_message: &str, response: &str) -> Vec<&'static str>
     let lower = text.to_lowercase();
     let mut findings: Vec<_> = text
         .split(|c: char| c.is_whitespace() || ",;()[]{}<>\"\u{201c}\u{201d}".contains(c))
+        .map(|token| token.trim_matches(TRAILING_PUNCTUATION).as_bytes())
         .filter_map(identifier_finding)
         .collect();
     if text

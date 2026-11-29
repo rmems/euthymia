@@ -6,11 +6,74 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use euthymia_schema::records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord};
 
-use super::{
-    AdmissionConfig, AdmissionCounts, AdmissionOutputs, AdmissionReport, AdmissionRule, Decision,
-    InputFileReport, PIPELINE_VERSION, RowVerdict, Scorer, VerificationStatusName,
-    contract_sections,
-};
+use euthymia_schema::enums::CriticalFailure;
+use serde::Serialize;
+
+use super::{AdmissionConfig, AdmissionRule, Decision, InputFileReport, PIPELINE_VERSION, Scorer};
+
+/// Per-row admission verdict.
+#[derive(Debug, Clone, Serialize)]
+pub struct RowVerdict {
+    pub verdict: VerificationStatusName,
+    pub rule: Option<AdmissionRule>,
+    pub detail: String,
+    pub rubric_score: Option<u8>,
+    pub critical_failure: Option<CriticalFailure>,
+    pub privacy_pass: Option<bool>,
+    pub scorer_id: Option<String>,
+    pub scorer_rationale: Option<String>,
+    pub output_written: bool,
+    pub contract_sections_evaluated: Vec<String>,
+}
+
+/// Serde uses the record enum for rows; the report uses a simple stable name.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationStatusName {
+    Admitted,
+    Rejected,
+}
+
+/// Machine-readable admission report for one batch.
+#[derive(Debug, Clone, Serialize)]
+pub struct AdmissionReport {
+    pub batch: String,
+    pub pipeline_version: String,
+    pub schema_version: u32,
+    pub contract_version: String,
+    pub contract_sections_evaluated: Vec<String>,
+    pub input_files: Vec<InputFileReport>,
+    pub score_file: Option<InputFileReport>,
+    pub counts: AdmissionCounts,
+    pub rows: BTreeMap<String, RowVerdict>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdmissionCounts {
+    pub input_rows: usize,
+    pub admitted: usize,
+    pub rejected: usize,
+    pub per_rule: BTreeMap<String, usize>,
+}
+
+/// Admission output locations.
+pub struct AdmissionOutputs {
+    pub admitted: PathBuf,
+    pub rejected: PathBuf,
+    pub report: PathBuf,
+}
+
+fn contract_sections() -> Vec<String> {
+    [
+        "§1 Six Competencies",
+        "§3 Critical Failures",
+        "§4 Privacy Rule",
+        "§5 Positive Targets",
+    ]
+    .into_iter()
+    .map(|section| format!("{section} @ {CONTRACT_VERSION}"))
+    .collect()
+}
 
 fn write_jsonl(path: &Path, records: &[SftRecord]) -> Result<()> {
     if let Some(parent) = path.parent() {

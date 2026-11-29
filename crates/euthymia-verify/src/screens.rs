@@ -6,11 +6,16 @@ const TRAILING_PUNCTUATION: [char; 4] = ['.', '!', '?', ':'];
 
 fn identifier_finding(token: &[u8]) -> Option<&'static str> {
     let mut parts = token.splitn(2, |byte| *byte == b'@');
-    match (parts.next()?, parts.next()?) {
-        ([], handle) if !handle.is_empty() && !handle.contains(&b'@') => Some("handle"),
-        (local, domain) if !local.is_empty() && valid_email_domain(domain) => Some("email"),
-        _ => None,
+    let local = parts.next()?;
+    let domain = parts.next()?;
+    if local.is_empty() {
+        return valid_handle(domain).then_some("handle");
     }
+    valid_email_domain(domain).then_some("email")
+}
+
+fn valid_handle(handle: &[u8]) -> bool {
+    !handle.is_empty() && !handle.contains(&b'@')
 }
 
 fn valid_email_domain(domain: &[u8]) -> bool {
@@ -21,20 +26,25 @@ fn is_phone_segment_char(c: char) -> bool {
     c.is_ascii_digit() || c.is_whitespace() || matches!(c, '+' | '-' | '.' | '(' | ')' | 'x' | 'X')
 }
 
-fn is_numeric_reference(value: &[u8]) -> bool {
-    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
-    let recent_year =
-        |part: &[u8]| (part.starts_with(b"19") || part.starts_with(b"20")) && digits(part);
-    match value {
-        [year @ .., b'-', m1, m2, b'-', d1, d2] if year.len() == 4 => {
-            digits(year) && digits(&[*m1, *m2, *d1, *d2])
-        }
-        [first @ .., b'-', l1, l2, l3, l4] if first.len() == 4 => {
-            let last = [*l1, *l2, *l3, *l4];
-            recent_year(first) && recent_year(&last) && first <= last.as_slice()
-        }
-        _ => false,
-    }
+fn is_iso_date(value: &[u8]) -> bool {
+    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = value else {
+        return false;
+    };
+    [y1, y2, y3, y4, m1, m2, d1, d2]
+        .into_iter()
+        .all(u8::is_ascii_digit)
+}
+
+fn is_recent_year(value: &[u8]) -> bool {
+    matches!(value, [b'1', b'9', a, b] | [b'2', b'0', a, b] if a.is_ascii_digit() && b.is_ascii_digit())
+}
+
+fn is_year_range(value: &[u8]) -> bool {
+    let [first @ .., b'-', l1, l2, l3, l4] = value else {
+        return false;
+    };
+    let last = [*l1, *l2, *l3, *l4];
+    is_recent_year(first) && is_recent_year(&last) && first <= last.as_slice()
 }
 
 fn looks_like_phone(segment: &str) -> bool {
@@ -43,7 +53,8 @@ fn looks_like_phone(segment: &str) -> bool {
     let digits = trimmed.chars().filter(|c| c.is_ascii_digit()).count();
     // ISO dates and year ranges are ordinary numeric references, not phone
     // numbers. Other digit-dense segments receive conservative treatment.
-    digits >= 7 && !is_numeric_reference(numeric_reference.as_bytes())
+    let numeric_reference = numeric_reference.as_bytes();
+    digits >= 7 && !is_iso_date(numeric_reference) && !is_year_range(numeric_reference)
 }
 
 const URL_PREFIXES: &[&str] = &["http://", "https://", "www."];

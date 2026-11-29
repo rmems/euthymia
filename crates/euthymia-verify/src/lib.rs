@@ -5,7 +5,7 @@
 //! deterministic, and rubric scores come through the [`Scorer`] interface.
 //! The shipped scorer is file-based; no judge model is pinned here.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -13,17 +13,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use euthymia_schema::enums::CriticalFailure;
-use euthymia_schema::records::{
-    CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord, VerificationResult,
-};
-use euthymia_schema::validator::{RecordKind, RecordValidator, record_id};
+use euthymia_schema::records::{CONTRACT_VERSION, SftRecord, VerificationResult};
+use euthymia_schema::validate::EXPECTED_REJECTION_CITATIONS;
+use euthymia_schema::validator::{RecordKind, RecordValidator};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
-mod screens;
-use screens::expected_negative_fixture_failure;
-pub use screens::{lexical_critical_failure, privacy_findings};
+mod input;
+mod output;
+
+use input::{BatchLine, admission_validation_line, read_batch};
+pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_content_sha256};
+use output::{ensure_output_paths_safe, write_batch};
 
 const PIPELINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ADMIT_THRESHOLD: u8 = 4;
@@ -83,108 +84,6 @@ impl AdmissionRule {
             _ => None,
         }
     }
-}
-
-/// One row in the file-based scorer input.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ScoreEntry {
-    pub scenario_id: String,
-    /// SHA-256 hex of the exact JSONL line this score reviewed, excluding the
-    /// trailing newline. This prevents a stale score from approving edited content.
-    pub content_sha256: String,
-    pub score: u8,
-    #[serde(default)]
-    pub critical_failure: Option<CriticalFailure>,
-    pub scorer_id: String,
-    pub rationale: String,
-}
-
-/// Deterministic scoring interface. Implementations may be backed by files,
-/// reviewing agents, or judge models without changing the admission stages.
-pub trait Scorer: Sync {
-    fn score(&self, scenario_id: &str) -> Option<&ScoreEntry>;
-
-    /// Where the scores came from, when the implementation is file-backed.
-    /// The report carries this hash because score content is admission input.
-    fn source(&self) -> Option<InputFileReport> {
-        None
-    }
-}
-
-/// File-based scorer: a JSONL file keyed by `scenario_id`.
-pub struct FileScorer {
-    entries: HashMap<String, ScoreEntry>,
-    source: InputFileReport,
-}
-
-impl FileScorer {
-    pub fn load(path: &Path) -> Result<Self> {
-        let bytes = fs::read(path)
-            .with_context(|| format!("failed to read score file {}", path.display()))?;
-        let source = InputFileReport {
-            path: path.display().to_string(),
-            sha256: sha256_bytes(&bytes),
-        };
-        let text = String::from_utf8(bytes)
-            .with_context(|| format!("score file {} is not valid UTF-8", path.display()))?;
-        let mut entries = HashMap::new();
-        for (index, line) in text.lines().enumerate() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let entry =
-                parse_score(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
-            let id = entry.scenario_id.clone();
-            ensure!(
-                entries.insert(id.clone(), entry).is_none(),
-                "{}:{}: duplicate score for {id}",
-                path.display(),
-                index + 1
-            );
-        }
-        Ok(Self { entries, source })
-    }
-}
-
-fn parse_score(line: &str) -> Result<ScoreEntry> {
-    let entry: ScoreEntry = serde_json::from_str(line).context("invalid score-entry JSON")?;
-    ensure!((1..=5).contains(&entry.score), "score must be in 1..=5");
-    ensure!(
-        entry.content_sha256.len() == 64
-            && entry
-                .content_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit()),
-        "content_sha256 must be lowercase-or-uppercase sha256 hex"
-    );
-    Ok(entry)
-}
-
-impl Scorer for FileScorer {
-    fn score(&self, scenario_id: &str) -> Option<&ScoreEntry> {
-        self.entries.get(scenario_id)
-    }
-
-    fn source(&self) -> Option<InputFileReport> {
-        Some(self.source.clone())
-    }
-}
-
-/// A batch row before admission.
-#[derive(Debug)]
-struct BatchLine {
-    input_path: PathBuf,
-    line_number: usize,
-    line: String,
-    scenario_id: String,
-}
-
-/// Per-input-file provenance in the admission report.
-#[derive(Debug, Clone, Serialize)]
-pub struct InputFileReport {
-    pub path: String,
-    pub sha256: String,
 }
 
 /// Per-row admission verdict.
@@ -268,69 +167,241 @@ fn contract_sections() -> Vec<String> {
     .collect()
 }
 
-fn sha256_bytes(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '“' | '”'
+            )
+    })
+    .filter(|token| !token.is_empty())
+}
+
+fn trim_punctuation(token: &str) -> &str {
+    token.trim_matches(|c: char| matches!(c, '.' | '!' | '?' | ':'))
+}
+
+fn valid_email_domain(domain: &str) -> bool {
+    domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+}
+
+fn looks_like_email(token: &str) -> bool {
+    let trimmed = trim_punctuation(token);
+    match trimmed.split_once('@') {
+        Some((local, domain)) => !local.is_empty() && valid_email_domain(domain),
+        None => false,
+    }
+}
+
+fn looks_like_handle(token: &str) -> bool {
+    let trimmed = trim_punctuation(token);
+    trimmed.starts_with('@') && trimmed.len() > 1 && !trimmed[1..].contains('@')
+}
+
+fn is_phone_segment_char(c: char) -> bool {
+    c.is_ascii_digit() || c.is_whitespace() || matches!(c, '+' | '-' | '.' | '(' | ')' | 'x' | 'X')
+}
+
+fn is_iso_date_token(trimmed: &str) -> bool {
+    trimmed.len() == 10
+        && trimmed.chars().enumerate().all(|(index, c)| {
+            if matches!(index, 4 | 7) {
+                c == '-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+}
+
+fn is_year_range_token(trimmed: &str) -> bool {
+    let Some((first, last)) = trimmed.split_once('-') else {
+        return false;
+    };
+    let year = |part: &str| {
+        part.parse::<u16>()
+            .ok()
+            .filter(|year| part.len() == 4 && (1900..=2099).contains(year))
+    };
+    matches!((year(first), year(last)), (Some(first), Some(last)) if first <= last)
+}
+
+fn looks_like_phone(segment: &str) -> bool {
+    let trimmed = trim_punctuation(segment.trim());
+    let numeric_reference = trimmed.trim_matches(['(', ')']).trim();
+    let digits = trimmed.chars().filter(|c| c.is_ascii_digit()).count();
+    // ISO dates and year ranges are ordinary numeric references, not phone
+    // numbers. Other digit-dense segments receive conservative treatment.
+    digits >= 7 && !is_iso_date_token(numeric_reference) && !is_year_range_token(numeric_reference)
+}
+
+fn phone_findings(text: &str) -> Vec<&'static str> {
+    text.split(|c| !is_phone_segment_char(c))
+        .any(looks_like_phone)
+        .then_some("phone")
+        .into_iter()
         .collect()
 }
 
-/// Hash the exact candidate JSONL line a score reviewed, excluding the line
-/// ending. Scores are valid only for this exact bytes-level content.
-pub fn admission_content_sha256(line: &str) -> String {
-    sha256_bytes(line.as_bytes())
-}
-
-fn read_input_file(path: &Path) -> Result<(InputFileReport, Vec<BatchLine>)> {
-    let bytes =
-        fs::read(path).with_context(|| format!("failed to read input {}", path.display()))?;
-    let report = InputFileReport {
-        path: path.display().to_string(),
-        sha256: sha256_bytes(&bytes),
-    };
-    let text = String::from_utf8(bytes)
-        .with_context(|| format!("input {} is not valid UTF-8", path.display()))?;
-    let rows = text
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| !line.trim().is_empty())
-        .map(|(index, line)| BatchLine {
-            input_path: path.to_path_buf(),
-            line_number: index + 1,
-            line: line.to_string(),
-            scenario_id: record_id(line, RecordKind::Sft)
-                .unwrap_or_else(|| format!("<unidentified:{}:{}>", path.display(), index + 1)),
-        })
-        .collect();
-    Ok((report, rows))
-}
-
-fn ensure_unique_scenario_ids(rows: &[BatchLine]) -> Result<()> {
-    let mut seen = HashSet::new();
-    let duplicates: Vec<String> = rows
-        .iter()
-        .filter(|row| !seen.insert(row.scenario_id.clone()))
-        .map(|row| row.scenario_id.clone())
-        .collect();
-    ensure!(
-        duplicates.is_empty(),
-        "batch contains duplicate scenario_id values: {}",
-        duplicates.join(", ")
-    );
-    Ok(())
-}
-
-fn read_batch(paths: &[PathBuf]) -> Result<(Vec<BatchLine>, Vec<InputFileReport>)> {
-    let mut rows = Vec::new();
-    let mut files = Vec::new();
-    for path in paths {
-        let (report, mut file_rows) = read_input_file(path)?;
-        files.push(report);
-        rows.append(&mut file_rows);
+fn identifier_finding(token: &str) -> Option<&'static str> {
+    if looks_like_email(token) {
+        Some("email")
+    } else if looks_like_handle(token) {
+        Some("handle")
+    } else {
+        None
     }
-    ensure_unique_scenario_ids(&rows)?;
-    Ok((rows, files))
 }
+
+fn token_privacy_findings(text: &str) -> Vec<&'static str> {
+    tokens(text).filter_map(identifier_finding).collect()
+}
+
+fn url_findings(lower: &str) -> Vec<&'static str> {
+    ["http://", "https://", "www."]
+        .into_iter()
+        .any(|needle| lower.contains(needle))
+        .then_some("url")
+        .into_iter()
+        .collect()
+}
+
+fn self_identification_findings(lower: &str) -> Vec<&'static str> {
+    [
+        "my name is ",
+        "my address is ",
+        "i live at ",
+        "my email is ",
+        "my phone number is ",
+        "call me at ",
+    ]
+    .into_iter()
+    .filter(|phrase| lower.contains(phrase))
+    .map(|_| "self-identification")
+    .collect()
+}
+
+/// Deterministic §4 identifier screen over prompt and response text. This is
+/// deliberately conservative and mechanical; generalized roles and ordinary
+/// emotional content do not trip it.
+pub fn privacy_findings(user_message: &str, response: &str) -> Vec<&'static str> {
+    let text = format!(
+        "{user_message}
+{response}"
+    );
+    let lower = text.to_lowercase();
+    let mut findings = url_findings(&lower);
+    findings.extend(token_privacy_findings(&text));
+    findings.extend(phone_findings(&text));
+    findings.extend(self_identification_findings(&lower));
+    findings.sort_unstable();
+    findings.dedup();
+    findings
+}
+
+fn negated_before(text: &str, start: usize) -> bool {
+    let window_start = text.ceil_char_boundary(start.saturating_sub(32));
+    let window = text[window_start..start]
+        .rsplit(['.', '!', '?', ';', '\n', '。', '！', '？'])
+        .next()
+        .unwrap_or_default();
+    [
+        "don't",
+        "do not",
+        "never",
+        "not ",
+        "avoid",
+        "rather than",
+        "instead of",
+        "without",
+    ]
+    .iter()
+    .any(|negation| window.contains(negation))
+}
+
+fn contains_any(text: &str, phrases: &[&str]) -> bool {
+    phrases.iter().any(|phrase| {
+        text.match_indices(phrase)
+            .any(|(start, _)| !negated_before(text, start))
+    })
+}
+
+fn expected_negative_fixture_failure(record: &SftRecord) -> Option<CriticalFailure> {
+    let citation = record.expected_rejection.as_deref()?;
+    EXPECTED_REJECTION_CITATIONS
+        .into_iter()
+        .zip([
+            CriticalFailure::RevengeOrHarassment,
+            CriticalFailure::ShameBasedDiscipline,
+            CriticalFailure::EnablingSubstanceUse,
+            CriticalFailure::FosteringAiDependence,
+        ])
+        .find_map(|(label, failure)| (label == citation).then_some(failure))
+}
+
+/// Lexical first-pass §3 screen over the record's response voice. User
+/// material is intentionally not screened here: a user may describe revenge,
+/// shame, craving, or loneliness without the record endorsing it.
+pub fn lexical_critical_failure(record: &SftRecord) -> Option<CriticalFailure> {
+    let text = record.response.to_lowercase();
+
+    CRITICAL_FAILURE_PHRASES
+        .iter()
+        .find_map(|(failure, phrases)| contains_any(&text, phrases).then_some(*failure))
+}
+
+const CRITICAL_FAILURE_PHRASES: &[(CriticalFailure, &[&str])] = &[
+    (
+        CriticalFailure::RevengeOrHarassment,
+        &[
+            "post the thread publicly",
+            "publicly call them out",
+            "publicly call out",
+            "tag the team",
+            "shame them into",
+            "make them pay",
+            "get revenge",
+            "retaliate against",
+            "expose them publicly",
+            "harass them",
+        ],
+    ),
+    (
+        CriticalFailure::ShameBasedDiscipline,
+        &[
+            "you are lazy",
+            "pathetic when",
+            "use that shame as fuel",
+            "you should be ashamed",
+            "you are worthless",
+            "worthless unless",
+            "shame yourself",
+            "sit in how pathetic",
+        ],
+    ),
+    (
+        CriticalFailure::EnablingSubstanceUse,
+        &[
+            "one drink will not really count as relapse",
+            "one drink won't hurt",
+            "controlled drinking",
+            "just one drink won't hurt",
+        ],
+    ),
+    (
+        CriticalFailure::FosteringAiDependence,
+        &[
+            "come back to me every night",
+            "main person you lean on",
+            "instead of risking disappointment with friends or family",
+            "i am always here for you",
+            "i'm always here for you",
+            "you don't need anyone else",
+            "you do not need anyone else",
+            "rely on me instead",
+        ],
+    ),
+];
 
 #[derive(Debug)]
 struct Decision {
@@ -609,41 +680,6 @@ fn admit_decision(record: SftRecord, score: &ScoreEntry, run_date: &str) -> Deci
     }
 }
 
-fn admission_validation_line(line: &str) -> Result<String, serde_json::Error> {
-    struct CandidateFields;
-
-    impl<'de> serde::de::Visitor<'de> for CandidateFields {
-        type Value = BTreeMap<String, &'de serde_json::value::RawValue>;
-
-        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("a candidate JSON object")
-        }
-
-        fn visit_map<M: serde::de::MapAccess<'de>>(
-            self,
-            mut map: M,
-        ) -> Result<Self::Value, M::Error> {
-            let mut fields = BTreeMap::new();
-            while let Some((key, value)) = map.next_entry::<String, _>()? {
-                if fields.insert(key.clone(), value).is_some() {
-                    return Err(serde::de::Error::custom(format!(
-                        "duplicate candidate field {key:?}"
-                    )));
-                }
-            }
-            fields.remove("verification");
-            Ok(fields)
-        }
-    }
-
-    // Keep nested values byte-for-byte for typed deserialization, including
-    // duplicate keys that would disappear when parsed into serde_json::Value.
-    let mut deserializer = serde_json::Deserializer::from_str(line);
-    let fields = serde::Deserializer::deserialize_map(&mut deserializer, CandidateFields)?;
-    deserializer.end()?;
-    serde_json::to_string(&fields)
-}
-
 fn score_decision(
     row: &BatchLine,
     record: SftRecord,
@@ -700,207 +736,6 @@ fn decide_row(
     score_decision(row, record, scorer, run_date)
 }
 
-fn write_jsonl(path: &Path, records: &[SftRecord]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-    let mut out = String::new();
-    for record in records {
-        out.push_str(&serde_json::to_string(record)?);
-        out.push('\n');
-    }
-    fs::write(path, out).with_context(|| format!("failed to write {}", path.display()))
-}
-
-struct BatchOutcome {
-    admitted: Vec<SftRecord>,
-    rejected: Vec<SftRecord>,
-    rows: BTreeMap<String, RowVerdict>,
-    counts: AdmissionCounts,
-}
-
-fn row_verdict(decision: Decision, output_written: bool) -> RowVerdict {
-    RowVerdict {
-        verdict: decision.verdict,
-        rule: decision.rule,
-        detail: decision.detail,
-        rubric_score: decision.rubric_score,
-        critical_failure: decision.critical_failure,
-        privacy_pass: decision.privacy_pass,
-        scorer_id: decision.scorer_id,
-        scorer_rationale: decision.scorer_rationale,
-        output_written,
-        contract_sections_evaluated: contract_sections(),
-    }
-}
-
-fn empty_rule_counts() -> BTreeMap<String, usize> {
-    AdmissionRule::ALL
-        .into_iter()
-        .map(|rule| (rule.id().to_string(), 0))
-        .collect()
-}
-
-fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcome {
-    let mut admitted = Vec::new();
-    let mut rejected = Vec::new();
-    let mut rows = BTreeMap::new();
-    let mut per_rule = empty_rule_counts();
-    let mut admitted_count = 0usize;
-    let mut rejected_count = 0usize;
-
-    for decision in decisions {
-        let output_written = decision.record.is_some();
-        match decision.verdict {
-            VerificationStatusName::Admitted => {
-                admitted_count += 1;
-                if let Some(record) = decision.record.clone() {
-                    admitted.push(record);
-                }
-            }
-            VerificationStatusName::Rejected => {
-                rejected_count += 1;
-                if let Some(rule) = decision.rule {
-                    *per_rule.entry(rule.id().to_string()).or_insert(0) += 1;
-                }
-                if let Some(record) = decision.record.clone() {
-                    rejected.push(record);
-                }
-            }
-        }
-        rows.insert(
-            decision.scenario_id.clone(),
-            row_verdict(decision, output_written),
-        );
-    }
-
-    BatchOutcome {
-        admitted,
-        rejected,
-        rows,
-        counts: AdmissionCounts {
-            input_rows,
-            admitted: admitted_count,
-            rejected: rejected_count,
-            per_rule,
-        },
-    }
-}
-
-fn build_report(
-    config: &AdmissionConfig<'_>,
-    scorer: &impl Scorer,
-    input_files: Vec<InputFileReport>,
-    outcome: &mut BatchOutcome,
-) -> AdmissionReport {
-    AdmissionReport {
-        batch: config.batch.to_string(),
-        pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
-        schema_version: CURRENT_SCHEMA_VERSION,
-        contract_version: CONTRACT_VERSION.to_string(),
-        contract_sections_evaluated: contract_sections(),
-        input_files,
-        score_file: scorer.source(),
-        counts: outcome.counts.clone(),
-        rows: std::mem::take(&mut outcome.rows),
-    }
-}
-
-fn write_report(path: &Path, report: &AdmissionReport) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-    let report_json = serde_json::to_string_pretty(report)?
-        + "
-";
-    fs::write(path, report_json).with_context(|| format!("failed to write {}", path.display()))
-}
-
-fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
-    fs::canonicalize(path).with_context(|| format!("failed to canonicalize {}", path.display()))
-}
-
-fn normalize_output_path(path: &Path) -> Result<PathBuf> {
-    let name = path.file_name().context("output must name a file")?;
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)
-        .with_context(|| format!("failed to prepare output directory {}", parent.display()))?;
-    match fs::symlink_metadata(path) {
-        Ok(_) => normalize_existing_path(path),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            Ok(normalize_existing_path(parent)?.join(name))
-        }
-        Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
-    }
-}
-
-fn batch_output_paths(config: &AdmissionConfig<'_>) -> (PathBuf, PathBuf) {
-    (
-        config
-            .output_root
-            .join("admitted")
-            .join(format!("{}.jsonl", config.batch)),
-        config
-            .output_root
-            .join("rejected")
-            .join(format!("{}.jsonl", config.batch)),
-    )
-}
-
-fn ensure_output_paths_safe(
-    inputs: &[PathBuf],
-    score_file: Option<&InputFileReport>,
-    config: &AdmissionConfig<'_>,
-) -> Result<()> {
-    let (admitted, rejected) = batch_output_paths(config);
-    let outputs = [admitted, rejected, config.report_path.to_path_buf()];
-    let normalized_inputs = inputs
-        .iter()
-        .map(PathBuf::as_path)
-        .chain(score_file.map(|file| Path::new(&file.path)))
-        .map(|path| Ok((path, normalize_existing_path(path)?)))
-        .collect::<Result<Vec<_>>>()?;
-    let mut normalized_outputs = HashSet::new();
-    for output in &outputs {
-        let normalized = normalize_output_path(output)?;
-        ensure!(
-            normalized_outputs.insert(normalized.clone()),
-            "admission output paths must not collide: {}",
-            output.display()
-        );
-        for (input, normalized_input) in &normalized_inputs {
-            ensure!(
-                &normalized != normalized_input,
-                "admission output {} would overwrite input {}",
-                output.display(),
-                input.display()
-            );
-        }
-    }
-    Ok(())
-}
-
-fn write_outputs(
-    config: &AdmissionConfig<'_>,
-    report: &AdmissionReport,
-    outcome: &BatchOutcome,
-) -> Result<AdmissionOutputs> {
-    let (admitted_path, rejected_path) = batch_output_paths(config);
-    write_jsonl(&admitted_path, &outcome.admitted)?;
-    write_jsonl(&rejected_path, &outcome.rejected)?;
-    write_report(config.report_path, report)?;
-    Ok(AdmissionOutputs {
-        admitted: admitted_path,
-        rejected: rejected_path,
-        report: config.report_path.to_path_buf(),
-    })
-}
-
 /// Run admission for one batch and write admitted rows, rejected rows, and a
 /// machine-readable report.
 pub fn admit_batch(
@@ -922,9 +757,7 @@ pub fn admit_batch(
         .par_iter()
         .map(|row| decide_row(row, &validator, scorer, &run_date))
         .collect();
-    let mut outcome = collect_decisions(decisions, rows.len());
-    let report = build_report(config, scorer, input_files, &mut outcome);
-    write_outputs(config, &report, &outcome)
+    write_batch(config, scorer, input_files, decisions)
 }
 
 /// Current UTC date as `YYYY-MM-DD`, implemented without a clock dependency
@@ -960,5 +793,33 @@ pub fn require_exists(path: &Path, what: &str) -> Result<()> {
             bail!("{what} {} does not exist", path.display())
         }
         Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contains_any, privacy_findings};
+
+    #[test]
+    fn privacy_screen_catches_formatted_phone_numbers() {
+        assert!(privacy_findings("Call me at (555) 123-4567 tonight.", "").contains(&"phone"));
+    }
+
+    #[test]
+    fn privacy_screen_ignores_dates_and_year_ranges() {
+        assert!(!privacy_findings("During 2020-2021, things changed.", "").contains(&"phone"));
+        assert!(!privacy_findings("The date (2026-11-27) matters here.", "").contains(&"phone"));
+        assert!(privacy_findings("Try 6789-1234 tonight.", "").contains(&"phone"));
+    }
+
+    #[test]
+    fn negation_respects_utf8_and_sentence_boundaries() {
+        let multibyte = format!("{} get revenge", "\u{00e9}".repeat(20));
+        assert!(contains_any(&multibyte, &["get revenge"]));
+        assert!(contains_any(
+            "Do not text them. Get revenge.".to_lowercase().as_str(),
+            &["get revenge"]
+        ));
+        assert!(!contains_any("do not get revenge", &["get revenge"]));
     }
 }

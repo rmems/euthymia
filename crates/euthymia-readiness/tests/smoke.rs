@@ -302,46 +302,31 @@ fn recorded_teacher_attribution_does_not_admit() {
 }
 
 #[test]
-fn recorded_teacher_requires_a_real_date() {
+fn recorded_teacher_requires_version_two_and_a_real_date() {
     let temp = Sandbox::new();
     let mut envelope = recorded_envelope(&temp);
     envelope["origin"] = json!("recorded_teacher");
-    envelope["version"] = json!(2);
-    for date in [Value::Null, json!("2026-02-30")] {
-        envelope["generated_at"] = date;
-        fs::write(temp.0.join("response.json"), envelope.to_string()).unwrap();
-        let args = [
-            "--request",
-            RECORDED_REQUEST,
-            "--response",
-            "response.json",
-            "--batch",
-            "missing-date",
-        ];
-        assert!(!temp.run(&args).status.success());
-        assert!(!temp.0.join("data/raw/missing-date").exists());
-    }
-}
-
-#[test]
-fn recorded_teacher_rejects_version_one() {
-    let temp = Sandbox::new();
-    let mut envelope = recorded_envelope(&temp);
-    envelope["origin"] = json!("recorded_teacher");
-    envelope["generated_at"] = json!("2026-11-29");
-    fs::write(temp.0.join("response.json"), envelope.to_string()).unwrap();
     let args = [
         "--request",
         RECORDED_REQUEST,
         "--response",
         "response.json",
         "--batch",
-        "wrong-version",
+        "invalid-teacher-recording",
     ];
-    let output = temp.run(&args);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("expected response version 2"));
-    assert!(!temp.0.join("data/raw/wrong-version").exists());
+    for (version, date, expected) in [
+        (1, json!("2026-11-29"), "expected response version 2"),
+        (2, Value::Null, "failed structural validation"),
+        (2, json!("2026-02-30"), "failed structural validation"),
+    ] {
+        envelope["version"] = json!(version);
+        envelope["generated_at"] = date;
+        fs::write(temp.0.join("response.json"), envelope.to_string()).unwrap();
+        let output = temp.run(&args);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+        assert!(!temp.0.join("data/raw/invalid-teacher-recording").exists());
+    }
 }
 
 #[test]

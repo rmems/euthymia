@@ -315,6 +315,7 @@ fn run_admission(root: &std::path::Path, replay: bool) -> Result<serde_json::Val
             batch: if replay { "replay" } else { "mock" },
             output_root: root,
             report_path: &report_path,
+            import_manifest: None,
         },
     )?;
     let report: serde_json::Value = serde_json::from_slice(&fs::read(&outputs.report)?)?;

@@ -17,6 +17,7 @@ use euthymia_schema::validator::{RecordKind, RecordValidator};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+mod import;
 mod input;
 mod output;
 mod screens;
@@ -95,6 +96,8 @@ pub struct AdmissionConfig<'a> {
     pub batch: &'a str,
     pub output_root: &'a Path,
     pub report_path: &'a Path,
+    /// Operator-supplied approval of exact input bytes. Without it, admission is disabled.
+    pub import_manifest: Option<&'a Path>,
 }
 
 fn validate_batch_name(batch: &str) -> Result<()> {
@@ -377,6 +380,7 @@ fn score_decision(
     record: SftRecord,
     scorer: &impl Scorer,
     run_date: &str,
+    admission_authorized: bool,
 ) -> Decision {
     let Some(score) = scorer.score(&record.scenario_id) else {
         return reject(record, unscored_rejection(), run_date);
@@ -398,6 +402,14 @@ fn score_decision(
     if let Some(spec) = score_rejection(score) {
         return reject(record, spec, run_date);
     }
+    if !admission_authorized {
+        let spec = RejectSpec::gate(
+            AdmissionRule::PrivacyViolation,
+            "source eligibility requires a trusted import manifest".to_string(),
+            Some(false),
+        );
+        return reject(record, spec, run_date);
+    }
     admit_decision(record, score, run_date)
 }
 
@@ -406,6 +418,7 @@ fn decide_row(
     validator: &RecordValidator,
     scorer: &impl Scorer,
     run_date: &str,
+    admission_authorized: bool,
 ) -> Decision {
     // Incoming verification is admission output, not candidate truth. Remove it
     // before validation and deserialization. The score still binds the exact input line.
@@ -441,7 +454,7 @@ fn decide_row(
     if let Some(spec) = pre_score_rejection(&record) {
         return reject(record, spec, run_date);
     }
-    score_decision(row, record, scorer, run_date)
+    score_decision(row, record, scorer, run_date, admission_authorized)
 }
 
 /// Run admission for one batch and write admitted rows, rejected rows, and a
@@ -456,16 +469,27 @@ pub fn admit_batch(
         "at least one input JSONL file is required"
     );
     validate_batch_name(config.batch)?;
-    ensure_output_paths_safe(inputs, scorer.source().as_ref(), config)?;
-
     let (rows, input_files) = read_batch(inputs)?;
+    let import_manifest = config
+        .import_manifest
+        .map(|path| import::verify_import_manifest(path, &input_files))
+        .transpose()?;
+    ensure_output_paths_safe(inputs, scorer.source().as_ref(), config)?;
     let validator = RecordValidator::new(RecordKind::Sft)?;
     let run_date = today_utc();
     let decisions: Vec<Decision> = rows
         .par_iter()
-        .map(|row| decide_row(row, &validator, scorer, &run_date))
+        .map(|row| {
+            decide_row(
+                row,
+                &validator,
+                scorer,
+                &run_date,
+                import_manifest.is_some(),
+            )
+        })
         .collect();
-    write_batch(config, scorer, input_files, decisions)
+    write_batch(config, scorer, input_files, import_manifest, decisions)
 }
 
 /// Current UTC date as `YYYY-MM-DD`, implemented without a clock dependency

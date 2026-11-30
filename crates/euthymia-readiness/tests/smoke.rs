@@ -82,6 +82,10 @@ fn real_entrypoint_replays_candidates_and_provenance_without_admitting() {
         let report: Value =
             serde_json::from_slice(&fs::read(root.join("admission_report.json")).unwrap()).unwrap();
         assert_eq!(report["counts"]["rejected"], 1);
+        assert_eq!(
+            report["rows"]["eu-fal-001"]["rule"],
+            "rubric_below_threshold"
+        );
         assert!(
             report["rows"]["eu-fal-001"]["detail"]
                 .as_str()
@@ -316,7 +320,11 @@ fn recorded_teacher_requires_version_two_and_a_real_date() {
     ];
     for (version, date, expected) in [
         (1, json!("2026-11-29"), "expected response version 2"),
-        (2, Value::Null, "failed structural validation"),
+        (
+            2,
+            Value::Null,
+            "generated_at is required for recorded_teacher",
+        ),
         (2, json!("2026-02-30"), "failed structural validation"),
     ] {
         envelope["version"] = json!(version);

@@ -189,7 +189,7 @@ fn execute_plan(cli: &Cli, config: &Config, request_bytes: &[u8]) -> Result<()> 
         request_bytes,
         response_bytes: response_bytes.as_deref(),
     };
-    let report = write_replay_outputs(&root, &provenance)?;
+    let report = write_replay_outputs(&root, &provenance, cli.response.is_none())?;
     println!(
         "offline validation passed: 1 valid candidate, 0 admitted, 1 rejection ({})",
         report["rows"]["eu-fal-001"]["rule"]
@@ -227,6 +227,7 @@ fn validated_candidate(
 fn write_replay_outputs(
     root: &std::path::Path,
     inputs: &ProvenanceInputs<'_>,
+    expect_unscored: bool,
 ) -> Result<serde_json::Value> {
     if let Some(bytes) = inputs.response_bytes {
         fs::write(root.join("response.json"), bytes)?;
@@ -234,6 +235,13 @@ fn write_replay_outputs(
     fs::write(root.join("config.json"), inputs.config_bytes)?;
     fs::write(root.join("candidates.jsonl"), format!("{}\n", inputs.line))?;
     let report = run_admission(root, inputs.response_bytes.is_some())?;
+    if expect_unscored {
+        let verdict = &report["rows"]["eu-fal-001"];
+        ensure!(
+            verdict["rule"] == "rubric_below_threshold" && verdict["detail"] == "unscored",
+            "mock fixture must reach the unscored gate"
+        );
+    }
     write_provenance(root, inputs, &report)?;
     Ok(report)
 }
@@ -278,6 +286,7 @@ fn create_output(batch: &str) -> Result<PathBuf> {
         "run from the matching euthymia repository root"
     );
     for path in ["data", "data/raw"] {
+        // symlink_metadata reports the link itself, so is_dir rejects linked directories.
         let metadata = fs::symlink_metadata(path)?;
         ensure!(metadata.is_dir(), "output parent must be a real directory");
     }

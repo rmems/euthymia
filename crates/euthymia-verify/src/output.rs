@@ -1,11 +1,14 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use euthymia_schema::records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord};
+#[cfg(not(unix))]
 use same_file::Handle;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 
 use euthymia_schema::enums::CriticalFailure;
 use serde::Serialize;
@@ -42,6 +45,7 @@ pub struct AdmissionReport {
     pub pipeline_version: String,
     pub schema_version: u32,
     pub contract_version: String,
+    pub contract_sections_declared: Vec<String>,
     pub contract_sections_evaluated: Vec<String>,
     pub input_files: Vec<InputFileReport>,
     pub score_file: Option<InputFileReport>,
@@ -103,9 +107,9 @@ fn row_verdict(decision: Decision, output_written: bool) -> RowVerdict {
         Some(AdmissionRule::SchemaInvalid | AdmissionRule::PrivacyViolation)
     );
     let evaluated = [
-        rubric_used,
+        decision.rule != Some(AdmissionRule::SchemaInvalid),
         critical_failure_screened,
-        output_written,
+        decision.privacy_pass.is_some(),
         rubric_used,
     ];
     RowVerdict {
@@ -141,12 +145,12 @@ fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcom
     let mut admitted_count = 0usize;
     let mut rejected_count = 0usize;
 
-    for decision in decisions {
+    for mut decision in decisions {
         let output_written = decision.record.is_some();
         match decision.verdict {
             VerificationStatusName::Admitted => {
                 admitted_count += 1;
-                if let Some(record) = decision.record.clone() {
+                if let Some(record) = decision.record.take() {
                     admitted.push(record);
                 }
             }
@@ -155,7 +159,7 @@ fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcom
                 if let Some(rule) = decision.rule {
                     *per_rule.entry(rule.id().to_string()).or_insert(0) += 1;
                 }
-                if let Some(record) = decision.record.clone() {
+                if let Some(record) = decision.record.take() {
                     rejected.push(record);
                 }
             }
@@ -195,6 +199,7 @@ fn build_report(
         pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
         schema_version: CURRENT_SCHEMA_VERSION,
         contract_version: CONTRACT_VERSION.to_string(),
+        contract_sections_declared: contract_sections(),
         contract_sections_evaluated: contract_sections()
             .into_iter()
             .filter(|section| sections_evaluated.contains(section.as_str()))
@@ -221,7 +226,22 @@ fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("failed to canonicalize {}", path.display()))
 }
 
-fn existing_output_identity(path: &Path) -> Result<Option<Handle>> {
+#[cfg(unix)]
+type FileIdentity = (u64, u64);
+#[cfg(not(unix))]
+type FileIdentity = Handle;
+
+#[cfg(unix)]
+fn file_identity(_path: &Path, metadata: &fs::Metadata) -> std::io::Result<FileIdentity> {
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_identity(path: &Path, _metadata: &fs::Metadata) -> std::io::Result<FileIdentity> {
+    Handle::from_path(path)
+}
+
+fn existing_output_identity(path: &Path) -> Result<Option<FileIdentity>> {
     match fs::metadata(path) {
         Ok(metadata) => {
             ensure!(
@@ -229,7 +249,7 @@ fn existing_output_identity(path: &Path) -> Result<Option<Handle>> {
                 "admission output is not a regular file: {}",
                 path.display()
             );
-            Ok(Some(Handle::from_path(path)?))
+            Ok(Some(file_identity(path, &metadata)?))
         }
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
@@ -273,52 +293,58 @@ pub(super) fn ensure_output_paths_safe(
 ) -> Result<()> {
     let (admitted, rejected) = batch_output_paths(config);
     let outputs = [admitted, rejected, config.report_path.to_path_buf()];
-    let input_identities = inputs
+    let output_identities = distinct_output_identities(&outputs)?;
+    if output_identities.is_empty() {
+        return Ok(());
+    }
+    let inputs = inputs
         .iter()
         .map(PathBuf::as_path)
-        .chain(score_file.map(|file| Path::new(&file.path)))
-        .map(|path| {
-            Ok((
-                Handle::from_path(path)
-                    .with_context(|| format!("failed to inspect input {}", path.display()))?,
-                path,
-            ))
-        })
-        .collect::<Result<HashMap<_, _>>>()?;
+        .chain(score_file.map(|file| Path::new(&file.path)));
+    for input in inputs {
+        ensure_input_is_distinct(input, &output_identities)?;
+    }
+    Ok(())
+}
+
+fn distinct_output_identities(outputs: &[PathBuf]) -> Result<Vec<(FileIdentity, &Path)>> {
     let mut normalized_outputs = HashSet::new();
-    let mut output_identities = HashSet::new();
-    for output in &outputs {
+    let mut output_identities = Vec::new();
+    for output in outputs {
         let normalized = normalize_output_path(output)?;
         ensure!(
             normalized_outputs.insert(normalized.clone()),
             "admission output paths must not collide: {}",
             output.display()
         );
-        ensure_existing_output_is_distinct(&normalized, &input_identities, &mut output_identities)?;
+        if let Some(identity) = existing_output_identity(&normalized)? {
+            ensure!(
+                !output_identities
+                    .iter()
+                    .any(|(other, _)| *other == identity),
+                "admission output paths must not collide: {}",
+                output.display()
+            );
+            output_identities.push((identity, output.as_path()));
+        }
     }
-    Ok(())
+    Ok(output_identities)
 }
 
-fn ensure_existing_output_is_distinct(
-    path: &Path,
-    inputs: &HashMap<Handle, &Path>,
-    outputs: &mut HashSet<Handle>,
-) -> Result<()> {
-    let Some(identity) = existing_output_identity(path)? else {
+fn ensure_input_is_distinct(input: &Path, outputs: &[(FileIdentity, &Path)]) -> Result<()> {
+    let metadata = fs::metadata(input)
+        .with_context(|| format!("failed to inspect input {}", input.display()))?;
+    if !metadata.is_file() {
         return Ok(());
-    };
-    if let Some(input) = inputs.get(&identity) {
+    }
+    let identity = file_identity(input, &metadata)?;
+    if let Some((_, output)) = outputs.iter().find(|(other, _)| *other == identity) {
         anyhow::bail!(
             "admission output {} would overwrite input {}",
-            path.display(),
+            output.display(),
             input.display()
         );
     }
-    ensure!(
-        outputs.insert(identity),
-        "admission output paths must not collide: {}",
-        path.display()
-    );
     Ok(())
 }
 

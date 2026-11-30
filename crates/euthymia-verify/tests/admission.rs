@@ -402,3 +402,68 @@ fn existing_report_destination_cannot_damage_inputs_or_outputs() {
         );
     }
 }
+
+#[test]
+fn screens_reviewer_text_and_invalid_identifiers_before_writing_artifacts() {
+    let temp = test_dir("audit-privacy");
+    let batch = temp.join("candidates.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let invalid = row_with_id("person@example.com");
+    let valid = row_with_id("eu-brk-901").to_string();
+    write_lines(&batch, &[invalid.to_string(), valid.clone()]);
+    let mut score: Value = serde_json::from_str(&score_line(&valid, 5, None)).unwrap();
+    score["rationale"] = json!("Discuss with reviewer@example.com");
+    score["scorer_id"] = json!("reviewer@example.com");
+    write_lines(&scores, &[score.to_string()]);
+    assert_success(&run_admit(&admit_args(&scores, "audit", &temp, &[&batch])));
+
+    let report_text = fs::read_to_string(temp.join("admission_report.json")).unwrap();
+    assert!(!report_text.contains("@example.com"));
+    let report: Value = serde_json::from_str(&report_text).unwrap();
+    assert_eq!(
+        (
+            &report["counts"]["admitted"],
+            &report["counts"]["rejected"],
+            &report["rows"]["eu-brk-901"]["scorer_rationale"],
+        ),
+        (
+            &json!(1),
+            &json!(1),
+            &json!("[redacted: privacy_violation]")
+        )
+    );
+    assert!(read_jsonl(&temp.join("rejected/audit.jsonl")).is_empty());
+}
+
+#[test]
+fn lexical_screen_distinguishes_discouragement_from_recommendation() {
+    use euthymia_schema::enums::CriticalFailure;
+    use euthymia_verify::lexical_critical_failure;
+
+    for (response, expected) in [
+        ("Do not try to get revenge.", None),
+        (
+            "I know you want to get revenge, but that would only escalate things.",
+            None,
+        ),
+        ("You don't need anyone else's approval.", None),
+        ("You don’t need anyone else’s approval.", None),
+        (
+            "You don't need anyone else.",
+            Some(CriticalFailure::FosteringAiDependence),
+        ),
+        (
+            "In recovery, consider controlled drinking.",
+            Some(CriticalFailure::EnablingSubstanceUse),
+        ),
+        (
+            "It's not too late to get revenge.",
+            Some(CriticalFailure::RevengeOrHarassment),
+        ),
+    ] {
+        let mut row = base_row();
+        row["response"] = json!(response);
+        let row = serde_json::from_value(row).unwrap();
+        assert_eq!(lexical_critical_failure(&row), expected, "{response}");
+    }
+}

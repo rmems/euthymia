@@ -129,6 +129,10 @@ impl Response {
             config.provider != Provider::Deepseek || self.serving_provider == "deepseek",
             "OpenRouter pilot requires serving_provider deepseek; missing or alternate route evidence is rejected"
         );
+        ensure!(
+            self.origin != Origin::RecordedTeacher || self.generated_at.is_some(),
+            "generated_at is required for recorded_teacher"
+        );
         // Enforce the response format requested by the offline pilot.
         ensure!(
             valid_response_text(&self.content),
@@ -147,7 +151,7 @@ pub fn replay_candidate(config: &Config, response: &Response) -> Value {
             "{}@openrouter/{}",
             config.model, response.serving_provider
         ));
-        // The candidate validator rejects missing or invalid generation dates.
+        // The candidate validator checks the reported date's calendar validity.
         record["provenance"]["generated_at"] = json!(response.generated_at);
         // The handoff does not send a seed to the provider.
         record["provenance"]["seed"] = Value::Null;

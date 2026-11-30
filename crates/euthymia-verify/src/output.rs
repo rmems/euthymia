@@ -13,7 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use euthymia_schema::enums::CriticalFailure;
 use serde::Serialize;
 
-use super::{AdmissionConfig, AdmissionRule, Decision, InputFileReport, PIPELINE_VERSION, Scorer};
+use super::{AdmissionConfig, AdmissionRule, Decision, InputFileReport, PIPELINE_VERSION};
 
 /// Per-row admission verdict.
 #[derive(Debug, Clone, Serialize)]
@@ -184,11 +184,15 @@ fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcom
     }
 }
 
+pub(super) struct BatchSources {
+    pub(super) input_files: Vec<InputFileReport>,
+    pub(super) score_file: Option<InputFileReport>,
+    pub(super) import_manifest: Option<InputFileReport>,
+}
+
 fn build_report(
     config: &AdmissionConfig<'_>,
-    scorer: &impl Scorer,
-    input_files: Vec<InputFileReport>,
-    import_manifest: Option<InputFileReport>,
+    sources: BatchSources,
     outcome: &mut BatchOutcome,
 ) -> AdmissionReport {
     let sections_evaluated: HashSet<&str> = outcome
@@ -206,9 +210,9 @@ fn build_report(
             .into_iter()
             .filter(|section| sections_evaluated.contains(section.as_str()))
             .collect(),
-        input_files,
-        score_file: scorer.source(),
-        import_manifest,
+        input_files: sources.input_files,
+        score_file: sources.score_file,
+        import_manifest: sources.import_manifest,
         counts: outcome.counts.clone(),
         rows: std::mem::take(&mut outcome.rows),
     }
@@ -370,13 +374,11 @@ fn write_outputs(
 
 pub(super) fn write_batch(
     config: &AdmissionConfig<'_>,
-    scorer: &impl Scorer,
-    input_files: Vec<InputFileReport>,
-    import_manifest: Option<InputFileReport>,
+    sources: BatchSources,
     decisions: Vec<Decision>,
 ) -> Result<AdmissionOutputs> {
     let input_rows = decisions.len();
     let mut outcome = collect_decisions(decisions, input_rows);
-    let report = build_report(config, scorer, input_files, import_manifest, &mut outcome);
+    let report = build_report(config, sources, &mut outcome);
     write_outputs(config, &report, &outcome)
 }

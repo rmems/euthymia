@@ -155,21 +155,16 @@ pub fn lexical_critical_failure(record: &SftRecord) -> Option<CriticalFailure> {
                         let suffix = &text[start + matched.len()..];
                         !suffix.starts_with(|c: char| c.is_alphanumeric() || c == '\'')
                             && !negated_before(&text, start)
-                            && !acknowledges_revenge_without_endorsing(
-                                &text[..start],
-                                matched,
-                                suffix,
-                            )
+                            && !acknowledges_revenge_without_endorsing(&text, start)
                     })
                 })
                 .then_some(*failure)
         })
 }
 
-fn acknowledges_revenge_without_endorsing(prefix: &str, matched: &str, suffix: &str) -> bool {
-    matched == "get revenge"
-        && prefix.ends_with("i know you want to ")
-        && suffix.starts_with(", but that would only escalate")
+fn acknowledges_revenge_without_endorsing(text: &str, start: usize) -> bool {
+    text[..start].ends_with("i know you want to ")
+        && text[start..].starts_with("get revenge, but that would only escalate")
 }
 
 const CRITICAL_FAILURE_PHRASES: &[(CriticalFailure, &[&str])] = &[

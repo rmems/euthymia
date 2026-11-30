@@ -293,9 +293,24 @@ pub(super) fn ensure_output_paths_safe(
 ) -> Result<()> {
     let (admitted, rejected) = batch_output_paths(config);
     let outputs = [admitted, rejected, config.report_path.to_path_buf()];
+    let output_identities = distinct_output_identities(&outputs)?;
+    if output_identities.is_empty() {
+        return Ok(());
+    }
+    let inputs = inputs
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(score_file.map(|file| Path::new(&file.path)));
+    for input in inputs {
+        ensure_input_is_distinct(input, &output_identities)?;
+    }
+    Ok(())
+}
+
+fn distinct_output_identities(outputs: &[PathBuf]) -> Result<Vec<(FileIdentity, &Path)>> {
     let mut normalized_outputs = HashSet::new();
     let mut output_identities = Vec::new();
-    for output in &outputs {
+    for output in outputs {
         let normalized = normalize_output_path(output)?;
         ensure!(
             normalized_outputs.insert(normalized.clone()),
@@ -310,31 +325,25 @@ pub(super) fn ensure_output_paths_safe(
                 "admission output paths must not collide: {}",
                 output.display()
             );
-            output_identities.push((identity, output));
+            output_identities.push((identity, output.as_path()));
         }
     }
-    if !output_identities.is_empty() {
-        for path in inputs
-            .iter()
-            .map(PathBuf::as_path)
-            .chain(score_file.map(|file| Path::new(&file.path)))
-        {
-            let metadata = fs::metadata(path)
-                .with_context(|| format!("failed to inspect input {}", path.display()))?;
-            if metadata.is_file() {
-                let identity = file_identity(path, &metadata)?;
-                if let Some((_, output)) = output_identities
-                    .iter()
-                    .find(|(other, _)| *other == identity)
-                {
-                    anyhow::bail!(
-                        "admission output {} would overwrite input {}",
-                        output.display(),
-                        path.display()
-                    );
-                }
-            }
-        }
+    Ok(output_identities)
+}
+
+fn ensure_input_is_distinct(input: &Path, outputs: &[(FileIdentity, &Path)]) -> Result<()> {
+    let metadata = fs::metadata(input)
+        .with_context(|| format!("failed to inspect input {}", input.display()))?;
+    if !metadata.is_file() {
+        return Ok(());
+    }
+    let identity = file_identity(input, &metadata)?;
+    if let Some((_, output)) = outputs.iter().find(|(other, _)| *other == identity) {
+        anyhow::bail!(
+            "admission output {} would overwrite input {}",
+            output.display(),
+            input.display()
+        );
     }
     Ok(())
 }

@@ -420,11 +420,17 @@ fn screens_reviewer_text_and_invalid_identifiers_before_writing_artifacts() {
     let report_text = fs::read_to_string(temp.join("admission_report.json")).unwrap();
     assert!(!report_text.contains("@example.com"));
     let report: Value = serde_json::from_str(&report_text).unwrap();
-    assert_eq!(report["counts"]["admitted"], 1);
-    assert_eq!(report["counts"]["rejected"], 1);
     assert_eq!(
-        report["rows"]["eu-brk-901"]["scorer_rationale"],
-        "[redacted: privacy_violation]"
+        (
+            &report["counts"]["admitted"],
+            &report["counts"]["rejected"],
+            &report["rows"]["eu-brk-901"]["scorer_rationale"],
+        ),
+        (
+            &json!(1),
+            &json!(1),
+            &json!("[redacted: privacy_violation]")
+        )
     );
     assert!(read_jsonl(&temp.join("rejected/audit.jsonl")).is_empty());
 }

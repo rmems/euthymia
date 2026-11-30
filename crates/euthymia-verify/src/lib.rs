@@ -27,7 +27,7 @@ pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_conte
 pub use output::{
     AdmissionCounts, AdmissionOutputs, AdmissionReport, RowVerdict, VerificationStatusName,
 };
-use output::{ensure_output_paths_safe, write_batch};
+use output::{BatchSources, ensure_output_paths_safe, write_batch};
 use screens::expected_negative_fixture_failure;
 pub use screens::{lexical_critical_failure, privacy_findings};
 
@@ -375,13 +375,18 @@ fn admit_decision(record: SftRecord, score: &ScoreEntry, run_date: &str) -> Deci
     }
 }
 
+struct ReviewContext {
+    run_date: String,
+    admission_authorized: bool,
+}
+
 fn score_decision(
     row: &BatchLine,
     record: SftRecord,
     scorer: &impl Scorer,
-    run_date: &str,
-    admission_authorized: bool,
+    review: &ReviewContext,
 ) -> Decision {
+    let run_date = &review.run_date;
     let Some(score) = scorer.score(&record.scenario_id) else {
         return reject(record, unscored_rejection(), run_date);
     };
@@ -402,7 +407,7 @@ fn score_decision(
     if let Some(spec) = score_rejection(score) {
         return reject(record, spec, run_date);
     }
-    if !admission_authorized {
+    if !review.admission_authorized {
         let spec = RejectSpec::gate(
             AdmissionRule::PrivacyViolation,
             "source eligibility requires a trusted import manifest".to_string(),
@@ -417,9 +422,9 @@ fn decide_row(
     row: &BatchLine,
     validator: &RecordValidator,
     scorer: &impl Scorer,
-    run_date: &str,
-    admission_authorized: bool,
+    review: &ReviewContext,
 ) -> Decision {
+    let run_date = &review.run_date;
     // Incoming verification is admission output, not candidate truth. Remove it
     // before validation and deserialization. The score still binds the exact input line.
     let validation_line = match admission_validation_line(&row.line) {
@@ -454,7 +459,7 @@ fn decide_row(
     if let Some(spec) = pre_score_rejection(&record) {
         return reject(record, spec, run_date);
     }
-    score_decision(row, record, scorer, run_date, admission_authorized)
+    score_decision(row, record, scorer, review)
 }
 
 /// Run admission for one batch and write admitted rows, rejected rows, and a
@@ -474,22 +479,22 @@ pub fn admit_batch(
         .import_manifest
         .map(|path| import::verify_import_manifest(path, &input_files))
         .transpose()?;
-    ensure_output_paths_safe(inputs, scorer.source().as_ref(), config)?;
+    let sources = BatchSources {
+        input_files,
+        score_file: scorer.source(),
+        import_manifest,
+    };
+    ensure_output_paths_safe(inputs, sources.score_file.as_ref(), config)?;
     let validator = RecordValidator::new(RecordKind::Sft)?;
-    let run_date = today_utc();
+    let review = ReviewContext {
+        run_date: today_utc(),
+        admission_authorized: sources.import_manifest.is_some(),
+    };
     let decisions: Vec<Decision> = rows
         .par_iter()
-        .map(|row| {
-            decide_row(
-                row,
-                &validator,
-                scorer,
-                &run_date,
-                import_manifest.is_some(),
-            )
-        })
+        .map(|row| decide_row(row, &validator, scorer, &review))
         .collect();
-    write_batch(config, scorer, input_files, import_manifest, decisions)
+    write_batch(config, sources, decisions)
 }
 
 /// Current UTC date as `YYYY-MM-DD`, implemented without a clock dependency

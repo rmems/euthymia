@@ -62,13 +62,7 @@ fn real_entrypoint_replays_candidates_and_provenance_without_admitting() {
         let candidate = fs::read(root.join("candidates.jsonl")).unwrap();
         let provenance: Value =
             serde_json::from_slice(&fs::read(root.join("provenance.json")).unwrap()).unwrap();
-        assert_eq!(
-            provenance["candidate_file_sha256"],
-            Sha256::digest(&candidate)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        );
+        assert_eq!(provenance["candidate_file_sha256"], sha(&candidate));
         assert_eq!(provenance["training_allowed"], false);
         assert_eq!(provenance["export_allowed"], false);
         assert_eq!(provenance["teacher_called_by_this_command"], false);
@@ -82,16 +76,9 @@ fn real_entrypoint_replays_candidates_and_provenance_without_admitting() {
         let report: Value =
             serde_json::from_slice(&fs::read(root.join("admission_report.json")).unwrap()).unwrap();
         assert_eq!(report["counts"]["rejected"], 1);
-        assert_eq!(
-            report["rows"]["eu-fal-001"]["rule"],
-            "rubric_below_threshold"
-        );
-        assert!(
-            report["rows"]["eu-fal-001"]["detail"]
-                .as_str()
-                .unwrap()
-                .contains("unscored")
-        );
+        let verdict = &report["rows"]["eu-fal-001"];
+        assert_eq!(verdict["rule"], "rubric_below_threshold");
+        assert_eq!(verdict["detail"], "unscored");
     }
     for artifact in ["candidates.jsonl", "config.json", "provenance.json"] {
         assert_eq!(

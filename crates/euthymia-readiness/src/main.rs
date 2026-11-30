@@ -235,15 +235,19 @@ fn write_replay_outputs(
     fs::write(root.join("config.json"), inputs.config_bytes)?;
     fs::write(root.join("candidates.jsonl"), format!("{}\n", inputs.line))?;
     let report = run_admission(root, inputs.response_bytes.is_some())?;
-    if expect_unscored {
-        let verdict = &report["rows"]["eu-fal-001"];
-        ensure!(
-            verdict["rule"] == "rubric_below_threshold" && verdict["detail"] == "unscored",
-            "mock fixture must reach the unscored gate"
-        );
-    }
+    check_replay_verdict(&report, expect_unscored)?;
     write_provenance(root, inputs, &report)?;
     Ok(report)
+}
+
+fn check_replay_verdict(report: &serde_json::Value, expect_unscored: bool) -> Result<()> {
+    let verdict = &report["rows"]["eu-fal-001"];
+    ensure!(
+        !expect_unscored
+            || (verdict["rule"] == "rubric_below_threshold" && verdict["detail"] == "unscored"),
+        "mock fixture must reach the unscored gate"
+    );
+    Ok(())
 }
 
 fn load_plan(cli: &Cli) -> Result<(Config, Vec<u8>)> {

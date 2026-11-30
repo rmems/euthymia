@@ -35,26 +35,13 @@ fn is_iso_date(value: &[u8]) -> bool {
         .all(u8::is_ascii_digit)
 }
 
-fn is_recent_year(value: &[u8]) -> bool {
-    matches!(value, [b'1', b'9', a, b] | [b'2', b'0', a, b] if a.is_ascii_digit() && b.is_ascii_digit())
-}
-
-fn is_year_range(value: &[u8]) -> bool {
-    let [first @ .., b'-', l1, l2, l3, l4] = value else {
-        return false;
-    };
-    let last = [*l1, *l2, *l3, *l4];
-    is_recent_year(first) && is_recent_year(&last) && first <= last.as_slice()
-}
-
 fn looks_like_phone(segment: &str) -> bool {
     let trimmed = segment.trim().trim_matches(TRAILING_PUNCTUATION);
     let numeric_reference = trimmed.trim_matches(['(', ')']).trim();
     let digits = trimmed.chars().filter(|c| c.is_ascii_digit()).count();
-    // ISO dates and year ranges are ordinary numeric references, not phone
-    // numbers. Other digit-dense segments receive conservative treatment.
-    let numeric_reference = numeric_reference.as_bytes();
-    digits >= 7 && !is_iso_date(numeric_reference) && !is_year_range(numeric_reference)
+    // ISO dates have a distinct shape. A four-four span can be a local
+    // phone number even when both groups look like recent years.
+    digits >= 7 && !is_iso_date(numeric_reference.as_bytes())
 }
 
 const URL_PREFIXES: &[&str] = &["http://", "https://", "www."];
@@ -232,8 +219,8 @@ mod tests {
     }
 
     #[test]
-    fn privacy_screen_ignores_dates_and_year_ranges() {
-        assert!(!privacy_findings("During 2020-2021, things changed.", "").contains(&"phone"));
+    fn privacy_screen_distinguishes_iso_dates_from_ambiguous_numbers() {
+        assert!(privacy_findings("Use 2020-2021 to reach me.", "").contains(&"phone"));
         assert!(!privacy_findings("The date (2026-11-27) matters here.", "").contains(&"phone"));
         assert!(!privacy_findings("I started in 2020", "2021 was different.").contains(&"phone"));
         assert!(privacy_findings("Try 6789-1234 tonight.", "").contains(&"phone"));

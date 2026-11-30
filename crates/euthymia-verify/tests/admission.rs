@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use euthymia_verify::admission_content_sha256;
+use euthymia_verify::{AdmissionConfig, FileScorer, admission_content_sha256, admit_batch};
 use serde_json::{Value, json};
 
 fn workspace_root() -> PathBuf {
@@ -101,9 +101,18 @@ fn write_gold_scores(temp: &Path, positive: &Path, negative: &Path) -> PathBuf {
 }
 
 fn admit_args(scores: &Path, batch: &str, output_root: &Path, inputs: &[&Path]) -> Vec<String> {
+    let manifest_path = scores.with_file_name("trusted-import.json");
+    let hashes: Vec<_> = inputs
+        .iter()
+        .map(|path| admission_content_sha256(&fs::read_to_string(path).unwrap()))
+        .collect();
+    let manifest = json!({"version": 1, "eligible_input_sha256": hashes});
+    fs::write(&manifest_path, manifest.to_string()).unwrap();
     let mut args = vec![
         "--scores".into(),
         scores.display().to_string(),
+        "--import-manifest".into(),
+        manifest_path.display().to_string(),
         "--batch".into(),
         batch.into(),
         "--output-root".into(),
@@ -111,6 +120,51 @@ fn admit_args(scores: &Path, batch: &str, output_root: &Path, inputs: &[&Path]) 
     ];
     args.extend(inputs.iter().map(|path| path.display().to_string()));
     args
+}
+
+#[test]
+fn changed_candidate_bytes_fail_even_with_a_matching_score() {
+    let temp = test_dir("import-manifest");
+    let batch = temp.join("candidate.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = row_with_id("eu-brk-901");
+    write_lines(&batch, &[row.to_string()]);
+    let args = admit_args(&scores, "import", &temp, &[&batch]);
+    let candidate = format!(" {}", row);
+    write_lines(&batch, std::slice::from_ref(&candidate));
+    write_lines(&scores, &[score_line(&candidate, 5, None)]);
+    let output = run_admit(&args);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("not approved by the import manifest")
+    );
+    assert!(!temp.join("admitted").exists());
+}
+
+#[test]
+fn library_verification_without_manifest_cannot_admit() {
+    let temp = test_dir("verify-only");
+    let batch = temp.join("candidate.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = row_with_id("eu-brk-901").to_string();
+    write_lines(&batch, std::slice::from_ref(&row));
+    write_lines(&scores, &[score_line(&row, 5, None)]);
+    let outputs = admit_batch(
+        &[batch],
+        &FileScorer::load(&scores).unwrap(),
+        &AdmissionConfig {
+            batch: "verify-only",
+            output_root: &temp,
+            report_path: &temp.join("report.json"),
+            import_manifest: None,
+        },
+    )
+    .unwrap();
+    assert!(read_jsonl(&outputs.admitted).is_empty());
+    assert_eq!(
+        read_jsonl(&outputs.rejected)[0]["response"],
+        "[redacted: privacy_violation]"
+    );
 }
 
 fn assert_admitted_metadata(admitted: &[Value]) {

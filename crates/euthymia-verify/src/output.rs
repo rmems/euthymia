@@ -49,6 +49,7 @@ pub struct AdmissionReport {
     pub contract_sections_evaluated: Vec<String>,
     pub input_files: Vec<InputFileReport>,
     pub score_file: Option<InputFileReport>,
+    pub import_manifest: Option<InputFileReport>,
     pub counts: AdmissionCounts,
     pub rows: BTreeMap<String, RowVerdict>,
 }
@@ -187,6 +188,7 @@ fn build_report(
     config: &AdmissionConfig<'_>,
     scorer: &impl Scorer,
     input_files: Vec<InputFileReport>,
+    import_manifest: Option<InputFileReport>,
     outcome: &mut BatchOutcome,
 ) -> AdmissionReport {
     let sections_evaluated: HashSet<&str> = outcome
@@ -206,6 +208,7 @@ fn build_report(
             .collect(),
         input_files,
         score_file: scorer.source(),
+        import_manifest,
         counts: outcome.counts.clone(),
         rows: std::mem::take(&mut outcome.rows),
     }
@@ -300,7 +303,8 @@ pub(super) fn ensure_output_paths_safe(
     let inputs = inputs
         .iter()
         .map(PathBuf::as_path)
-        .chain(score_file.map(|file| Path::new(&file.path)));
+        .chain(score_file.map(|file| Path::new(&file.path)))
+        .chain(config.import_manifest);
     for input in inputs {
         ensure_input_is_distinct(input, &output_identities)?;
     }
@@ -368,10 +372,11 @@ pub(super) fn write_batch(
     config: &AdmissionConfig<'_>,
     scorer: &impl Scorer,
     input_files: Vec<InputFileReport>,
+    import_manifest: Option<InputFileReport>,
     decisions: Vec<Decision>,
 ) -> Result<AdmissionOutputs> {
     let input_rows = decisions.len();
     let mut outcome = collect_decisions(decisions, input_rows);
-    let report = build_report(config, scorer, input_files, &mut outcome);
+    let report = build_report(config, scorer, input_files, import_manifest, &mut outcome);
     write_outputs(config, &report, &outcome)
 }

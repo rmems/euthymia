@@ -67,9 +67,22 @@ ignored and every verdict is re-derived.
 ```sh
 cargo run -p euthymia-verify --bin euthymia-admit -- \
   --scores path/to/scores.jsonl \
+  --import-manifest path/to/trusted-import.json \
   --batch batch-name \
   --output-root data \
   data/raw/candidates.jsonl
+```
+
+The import manifest must come from an operator-controlled source that has
+checked the origin of each candidate file. It approves complete files by
+lowercase SHA-256 of their exact bytes, including line endings. Check any
+approved file for private local-model conversations before adding its hash.
+Keep the manifest outside candidate-controlled inputs and storage.
+If any candidate file is missing from the manifest or has changed, the batch
+fails before producing outputs.
+
+```json
+{"version":1,"eligible_input_sha256":["<sha256 of the exact candidate file bytes>"]}
 ```
 
 The score file is JSONL keyed by `scenario_id`:
@@ -82,13 +95,13 @@ The score file is JSONL keyed by `scenario_id`:
 (excluding the line ending). If a candidate is edited after scoring, the hash no
 longer matches and the row fails closed instead of reusing a stale review.
 
-Rows admit only when they are schema-valid, privacy-passing, free of critical
-failures, and scored at least 4. Admitted rows are written to
+Rows admit only when their source is approved, they are schema-valid,
+privacy-passing, free of critical failures, and scored at least 4. Admitted rows are written to
 `data/admitted/<batch>.jsonl`; rejected rows are written to
 `data/rejected/<batch>.jsonl` when they are representable as records. The
 machine-readable `data/admission_report.json` records per-row verdicts, the
 firing rule, contract sections evaluated, per-rule counts, and sha256 hashes of
-all candidate input files and the score file. Rejected output is diagnostic
+all candidate input files, the import manifest, and the score file. Rejected output is diagnostic
 audit data, never training positive data.
 
 The report's rejection-rule vocabulary is `schema_invalid`,

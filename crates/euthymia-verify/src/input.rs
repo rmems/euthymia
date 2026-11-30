@@ -70,6 +70,16 @@ impl FileScorer {
     }
 }
 
+fn safe_scenario_id(id: &str) -> bool {
+    let [b'e', b'u', b'-', family @ .., b'-', a, b, c] = id.as_bytes() else {
+        return false;
+    };
+    matches!(
+        family,
+        b"brk" | b"ang" | b"dis" | b"rec" | b"jel" | b"bnd" | b"fal"
+    ) && [a, b, c].into_iter().all(u8::is_ascii_digit)
+}
+
 fn parse_score(line: &str) -> Result<ScoreEntry> {
     let entry: ScoreEntry = serde_json::from_str(line).context("invalid score-entry JSON")?;
     ensure!((1..=5).contains(&entry.score), "score must be in 1..=5");
@@ -141,6 +151,7 @@ fn read_input_file(path: &Path) -> Result<(InputFileReport, Vec<BatchLine>)> {
             line_number: index + 1,
             line: line.to_string(),
             scenario_id: record_id(line, RecordKind::Sft)
+                .filter(|id| safe_scenario_id(id))
                 .unwrap_or_else(|| format!("<unidentified:{}:{}>", path.display(), index + 1)),
         })
         .collect();

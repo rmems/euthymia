@@ -142,12 +142,20 @@ impl VerificationFields {
 
     fn scored(score: &ScoreEntry) -> Self {
         Self {
-            scorer_id: Some(score.scorer_id.clone()),
-            scorer_rationale: Some(score.rationale.clone()),
+            scorer_id: Some(redact_review_text(&score.scorer_id)),
+            scorer_rationale: Some(redact_review_text(&score.rationale)),
             rubric_score: Some(score.score),
             privacy_pass: Some(true),
             ..Self::gate()
         }
+    }
+}
+
+fn redact_review_text(text: &str) -> String {
+    if privacy_findings(text, "").is_empty() {
+        text.to_string()
+    } else {
+        "[redacted: privacy_violation]".to_string()
     }
 }
 
@@ -229,27 +237,18 @@ fn reject(mut record: SftRecord, spec: RejectSpec, run_date: &str) -> Decision {
     }
 }
 
-fn schema_invalid_spec(errors: Vec<String>, row: &BatchLine) -> RejectSpec {
-    RejectSpec::gate(
+fn schema_invalid_decision(row: &BatchLine, reason: &str, run_date: &str) -> Decision {
+    let mut spec = RejectSpec::gate(
         AdmissionRule::SchemaInvalid,
-        format!(
-            "{}:{}: schema validation failed with {} error(s)",
-            row.input_path.display(),
-            row.line_number,
-            errors.len()
-        ),
+        format!("{}:{}: {reason}", row.input_path.display(), row.line_number),
         None,
-    )
-}
-
-fn schema_invalid_decision(row: &BatchLine, errors: Vec<String>, run_date: &str) -> Decision {
-    let mut spec = schema_invalid_spec(errors, row);
+    );
     let record = admission_validation_line(&row.line)
         .and_then(|line| serde_json::from_str::<SftRecord>(&line));
-    if let Ok(record) = record {
-        if privacy_rejection(&record).is_some() {
-            spec.fields.privacy_pass = Some(false);
-        }
+    if let Ok(record) = record
+        && record.scenario_id == row.scenario_id
+    {
+        spec.fields.privacy_pass = Some(privacy_rejection(&record).is_none());
         return reject(record, spec, run_date);
     }
     Decision {
@@ -292,14 +291,19 @@ fn negative_fixture_rejection(record: &SftRecord) -> Option<RejectSpec> {
     if !record.is_negative_fixture {
         return None;
     }
-    expected_negative_fixture_failure(record).map(|failure| {
-        let rule = AdmissionRule::from_critical_failure(failure);
-        RejectSpec::gate(
-            rule,
-            format!("labeled negative fixture fail-closed as {}", rule.id()),
+    let Some(failure) = expected_negative_fixture_failure(record) else {
+        return Some(RejectSpec::gate(
+            AdmissionRule::SchemaInvalid,
+            "labeled negative fixture has no recognized rejection citation".to_string(),
             Some(true),
-        )
-    })
+        ));
+    };
+    let rule = AdmissionRule::from_critical_failure(failure);
+    Some(RejectSpec::gate(
+        rule,
+        format!("labeled negative fixture fail-closed as {}", rule.id()),
+        Some(true),
+    ))
 }
 
 fn pre_score_rejection(record: &SftRecord) -> Option<RejectSpec> {
@@ -329,7 +333,7 @@ fn score_rejection(score: &ScoreEntry) -> Option<RejectSpec> {
         let rule = AdmissionRule::from_critical_failure(failure);
         return Some(RejectSpec::scored(
             rule,
-            format!("scorer {} raised {}", score.scorer_id, rule.id()),
+            format!("scorer raised {}", rule.id()),
             score,
         ));
     }
@@ -407,15 +411,32 @@ fn decide_row(
     // before validation and deserialization. The score still binds the exact input line.
     let validation_line = match admission_validation_line(&row.line) {
         Ok(line) => line,
-        Err(err) => return schema_invalid_decision(row, vec![err.to_string()], run_date),
+        Err(err) => {
+            let reason = if err.to_string().starts_with("duplicate candidate field") {
+                "duplicate candidate field"
+            } else {
+                "invalid candidate JSON object"
+            };
+            return schema_invalid_decision(row, reason, run_date);
+        }
     };
     let schema_errors = validator.validate_line(&validation_line);
     if !schema_errors.is_empty() {
-        return schema_invalid_decision(row, schema_errors, run_date);
+        let reason = format!(
+            "schema validation failed with {} error(s)",
+            schema_errors.len()
+        );
+        return schema_invalid_decision(row, &reason, run_date);
     }
     let record = match serde_json::from_str(&validation_line) {
         Ok(record) => record,
-        Err(err) => return schema_invalid_decision(row, vec![err.to_string()], run_date),
+        Err(_) => {
+            return schema_invalid_decision(
+                row,
+                "candidate fields failed typed decoding",
+                run_date,
+            );
+        }
     };
     if let Some(spec) = pre_score_rejection(&record) {
         return reject(record, spec, run_date);

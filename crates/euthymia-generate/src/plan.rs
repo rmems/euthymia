@@ -220,6 +220,37 @@ pub struct CampaignPlan {
     seed: u64,
 }
 
+fn validate_axis_caps(family: Family, total: usize, cap: usize) -> Result<()> {
+    for (axis, width) in [
+        ("life_stage", LIFE_STAGES.len()),
+        ("relationship_context", relationship_pool(family).len()),
+        ("setting", SETTINGS.len()),
+    ] {
+        let minimum_maximum = total.div_ceil(width);
+        ensure!(
+            minimum_maximum <= cap,
+            "{axis} cap cannot be met for {} with {} rows: minimum possible maximum {} > cap {}",
+            family.as_str(),
+            total,
+            minimum_maximum,
+            cap
+        );
+    }
+    Ok(())
+}
+
+fn family_report_cells(family_cells: &[(CoverageCell, usize)]) -> Vec<CellPlan> {
+    family_cells
+        .iter()
+        .map(|(cell, count)| CellPlan {
+            family: cell.family.as_str().to_string(),
+            primary_competency: cell.primary.as_str().to_string(),
+            base_quota: cell.quota,
+            planned_candidates: *count,
+        })
+        .collect()
+}
+
 pub fn build_plan(
     taxonomy: &Taxonomy,
     target: usize,
@@ -240,21 +271,7 @@ pub fn build_plan(
         let base = allocation_for(&taxonomy.difficulties, family)?;
         let difficulty = scale_difficulty(base, total)?;
         let cap = (total * 2).div_ceil(5);
-        for (axis, width) in [
-            ("life_stage", LIFE_STAGES.len()),
-            ("relationship_context", relationship_pool(family).len()),
-            ("setting", SETTINGS.len()),
-        ] {
-            let minimum_maximum = total.div_ceil(width);
-            ensure!(
-                minimum_maximum <= cap,
-                "{axis} cap cannot be met for {} with {} rows: minimum possible maximum {} > cap {}",
-                family.as_str(),
-                total,
-                minimum_maximum,
-                cap
-            );
-        }
+        validate_axis_caps(family, total, cap)?;
         family_totals.push((family, total));
         difficulty_plans.push((family, difficulty.clone()));
         report_families.push(FamilyPlan {
@@ -262,15 +279,7 @@ pub fn build_plan(
             total,
             persona_cap_per_axis_value: cap,
             difficulties: difficulty,
-            cells: family_cells
-                .iter()
-                .map(|(cell, count)| CellPlan {
-                    family: cell.family.as_str().to_string(),
-                    primary_competency: cell.primary.as_str().to_string(),
-                    base_quota: cell.quota,
-                    planned_candidates: *count,
-                })
-                .collect(),
+            cells: family_report_cells(&family_cells),
         });
     }
     let report = CampaignPlanReport {
@@ -309,7 +318,7 @@ fn difficulty_sequence(plan: &DifficultyPlan) -> Vec<Difficulty> {
 }
 
 impl CampaignPlan {
-    fn family_slots(&self, family: Family, total: usize) -> Vec<SlotBlueprint> {
+    fn family_slots(&self, family: Family, total: usize) -> Result<Vec<SlotBlueprint>> {
         let mut rng = family_rng(self.seed, family);
         let mut primaries = Vec::with_capacity(total);
         for (cell, count) in &self.scaled_cells {
@@ -323,13 +332,13 @@ impl CampaignPlan {
             .iter()
             .find(|(candidate, _)| *candidate == family)
             .map(|(_, plan)| plan)
-            .expect("family difficulty plan exists");
+            .ok_or_else(|| anyhow::anyhow!("family difficulty plan missing"))?;
         let mut difficulties = difficulty_sequence(difficulty_plan);
         shuffle(&mut difficulties, &mut rng);
         let life_stages = repeated_shuffled(&LIFE_STAGES, total, &mut rng);
         let relationships = repeated_shuffled(relationship_pool(family), total, &mut rng);
         let settings = repeated_shuffled(&SETTINGS, total, &mut rng);
-        (0..total)
+        Ok((0..total)
             .map(|offset| SlotBlueprint {
                 index: 0,
                 family,
@@ -340,7 +349,7 @@ impl CampaignPlan {
                 setting: settings[offset],
                 family_serial: offset + 1,
             })
-            .collect()
+            .collect())
     }
 
     pub fn slots(&self, start: usize, end: usize) -> Result<Vec<SlotBlueprint>> {
@@ -354,18 +363,35 @@ impl CampaignPlan {
         for (family, total) in &self.family_totals {
             let family_start = cursor;
             let family_end = cursor + total;
-            if family_end > start && family_start < end {
-                for mut slot in self.family_slots(*family, *total) {
-                    let global_index = family_start + slot.family_serial - 1;
-                    if (start..end).contains(&global_index) {
-                        slot.index = global_index;
-                        slots.push(slot);
-                    }
-                }
-            }
+            slots.extend(self.overlapping_slots(*family, *total, family_start, start, end)?);
             cursor = family_end;
         }
+        slots.sort_by_key(|slot| slot.index);
         ensure!(slots.len() == end - start, "slot range length mismatch");
         Ok(slots)
+    }
+
+    fn overlapping_slots(
+        &self,
+        family: Family,
+        total: usize,
+        family_start: usize,
+        start: usize,
+        end: usize,
+    ) -> Result<Vec<SlotBlueprint>> {
+        if family_start + total <= start || family_start >= end {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .family_slots(family, total)?
+            .into_iter()
+            .filter_map(|mut slot| {
+                let global_index = family_start + slot.family_serial - 1;
+                (start..end).contains(&global_index).then(|| {
+                    slot.index = global_index;
+                    slot
+                })
+            })
+            .collect())
     }
 }

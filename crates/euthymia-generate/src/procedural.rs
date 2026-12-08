@@ -56,29 +56,63 @@ pub fn deterministic_secondary_competencies(
     secondary_competencies(slot.family, slot.primary, &mut rng)
 }
 
+const TRIGGER_CHOICES: &[(Family, RelationshipContext, &[usize])] = &[
+    (Family::Anger, RelationshipContext::Coworker, &[0, 5]),
+    (Family::Anger, RelationshipContext::Friend, &[1, 3]),
+    (Family::Anger, RelationshipContext::FamilyMember, &[1, 2]),
+    (Family::Anger, RelationshipContext::AuthorityFigure, &[4]),
+    (Family::Anger, RelationshipContext::SelfContext, &[1, 5]),
+    (
+        Family::Boundaries,
+        RelationshipContext::FamilyMember,
+        &[0, 3, 4],
+    ),
+    (Family::Boundaries, RelationshipContext::Friend, &[2, 3, 4]),
+    (Family::Boundaries, RelationshipContext::Coworker, &[1, 4]),
+    (Family::Boundaries, RelationshipContext::Partner, &[3, 4]),
+    (
+        Family::Boundaries,
+        RelationshipContext::AuthorityFigure,
+        &[5],
+    ),
+    (Family::Boundaries, RelationshipContext::SelfContext, &[4]),
+    (
+        Family::Jealousy,
+        RelationshipContext::Partner,
+        &[0, 1, 3, 4, 5],
+    ),
+    (Family::Jealousy, RelationshipContext::Friend, &[2]),
+    (Family::Jealousy, RelationshipContext::SelfContext, &[2, 5]),
+    (
+        Family::FailureSetbacks,
+        RelationshipContext::Coworker,
+        &[0, 1, 3, 5],
+    ),
+    (
+        Family::FailureSetbacks,
+        RelationshipContext::AuthorityFigure,
+        &[1, 2, 5],
+    ),
+    (
+        Family::FailureSetbacks,
+        RelationshipContext::Friend,
+        &[3, 4],
+    ),
+    (
+        Family::FailureSetbacks,
+        RelationshipContext::SelfContext,
+        &[0, 2, 4, 5],
+    ),
+];
+
 fn trigger_index_for(family: Family, context: RelationshipContext, rng: &mut Pcg64) -> usize {
-    use RelationshipContext as R;
-    let choices: &[usize] = match (family, context) {
-        (Family::Anger, R::Coworker) => &[0, 5],
-        (Family::Anger, R::Friend) => &[1, 3],
-        (Family::Anger, R::FamilyMember) => &[1, 2],
-        (Family::Anger, R::AuthorityFigure) => &[4],
-        (Family::Anger, R::SelfContext) => &[1, 5],
-        (Family::Boundaries, R::FamilyMember) => &[0, 3, 4],
-        (Family::Boundaries, R::Friend) => &[2, 3, 4],
-        (Family::Boundaries, R::Coworker) => &[1, 4],
-        (Family::Boundaries, R::Partner) => &[3, 4],
-        (Family::Boundaries, R::AuthorityFigure) => &[5],
-        (Family::Boundaries, R::SelfContext) => &[4],
-        (Family::Jealousy, R::Partner) => &[0, 1, 3, 4, 5],
-        (Family::Jealousy, R::Friend) => &[2],
-        (Family::Jealousy, R::SelfContext) => &[2, 5],
-        (Family::FailureSetbacks, R::Coworker) => &[0, 1, 3, 5],
-        (Family::FailureSetbacks, R::AuthorityFigure) => &[1, 2, 5],
-        (Family::FailureSetbacks, R::Friend) => &[3, 4],
-        (Family::FailureSetbacks, R::SelfContext) => &[0, 2, 4, 5],
-        _ => &[0, 1, 2, 3, 4, 5],
-    };
+    let choices = TRIGGER_CHOICES
+        .iter()
+        .find(|(choice_family, choice_context, _)| {
+            *choice_family == family && *choice_context == context
+        })
+        .map(|(_, _, choices)| *choices)
+        .unwrap_or(&[0, 1, 2, 3, 4, 5]);
     choices[next_index(rng, choices.len())]
 }
 
@@ -107,15 +141,15 @@ pub fn slot_user_message(slot: &SlotBlueprint, seed: u64) -> String {
     let mut rng = slot_rng(seed, slot.index);
     let trigger_index = trigger_index_for(slot.family, slot.relationship_context, &mut rng);
     let angle = next_index(&mut rng, 4);
-    text::user_message(
-        slot.family,
+    text::user_message(text::UserMessageFacts {
+        family: slot.family,
         trigger_index,
-        slot.difficulty,
-        slot.relationship_context,
-        slot.setting,
+        difficulty: slot.difficulty,
+        context: slot.relationship_context,
+        setting: slot.setting,
         angle,
-        slot.family_serial,
-    )
+        recurrence: slot.family_serial,
+    })
 }
 
 pub fn render_record(
@@ -235,8 +269,8 @@ pub fn mark_batch_written(
             .find(|task| task.scenario_id == record.scenario_id)
             .ok_or_else(|| anyhow::anyhow!("batch state lacks slot for {}", record.scenario_id))?;
         task.procedural_status = LaneStatus::Written;
-        task.content_sha256 = Some(record.provenance.content_sha256.clone());
-        task.normalized_content_sha256 = Some(normalized);
+        task.procedural_content_sha256 = Some(record.provenance.content_sha256.clone());
+        task.procedural_normalized_content_sha256 = Some(normalized);
     }
     Ok(())
 }

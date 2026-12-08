@@ -66,7 +66,14 @@ pub struct LoadedRights {
     pub sha256: String,
 }
 
-fn validate_permission(channel: &str, name: &str, permission: &Permission) -> Result<()> {
+struct PermissionContext<'a> {
+    channel: &'a str,
+    name: &'a str,
+}
+
+fn validate_permission(context: PermissionContext<'_>, permission: &Permission) -> Result<()> {
+    let channel = context.channel;
+    let name = context.name;
     if permission.status == RightsStatus::Approved {
         for (field, value) in [
             ("terms_reference", permission.terms_reference.as_deref()),
@@ -111,9 +118,27 @@ impl RightsRegistry {
         );
         for channel in CHANNELS {
             let entry = &self.channels[channel];
-            validate_permission(channel, "generation", &entry.permissions.generation)?;
-            validate_permission(channel, "distillation", &entry.permissions.distillation)?;
-            validate_permission(channel, "redistribution", &entry.permissions.redistribution)?;
+            validate_permission(
+                PermissionContext {
+                    channel,
+                    name: "generation",
+                },
+                &entry.permissions.generation,
+            )?;
+            validate_permission(
+                PermissionContext {
+                    channel,
+                    name: "distillation",
+                },
+                &entry.permissions.distillation,
+            )?;
+            validate_permission(
+                PermissionContext {
+                    channel,
+                    name: "redistribution",
+                },
+                &entry.permissions.redistribution,
+            )?;
         }
         Ok(())
     }

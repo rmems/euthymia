@@ -2,7 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use euthymia_generate::campaign::{
-    InputHashes, initialize_or_load, reconcile_usage, record_usage, reserve_export_budget,
+    InputHashes, UsageMetadata, initialize_or_load, reconcile_usage, record_usage,
+    reserve_export_budget,
 };
 use euthymia_generate::plan::build_plan;
 use euthymia_generate::taxonomy::load_taxonomy;
@@ -110,67 +111,88 @@ fn hashes(_config: &GenerationConfig) -> InputHashes {
     }
 }
 
-#[test]
-fn budget_ledger_is_exact_blocks_unknown_usage_and_never_invents_zero() {
-    let temp = tempfile::tempdir().unwrap();
+fn usage<'a>(
+    batch_id: &'a str,
+    currency_unit: &'a str,
+    source: &'a str,
+    timestamp: &'a str,
+) -> UsageMetadata<'a> {
+    UsageMetadata {
+        batch_id,
+        currency_unit,
+        source,
+        timestamp,
+    }
+}
+
+fn budget_config() -> GenerationConfig {
     let mut cfg = config(250, 25);
     cfg.budget.currency_unit = "hyperagent_credit".to_string();
     cfg.budget.estimated_cost_per_task_microcredits = Some(125);
     cfg.budget.reserve_per_task_microcredits = None;
     cfg.budget.campaign_ceiling_microcredits = Some(500);
     cfg.budget.batch_ceiling_microcredits = Some(500);
-    let mut campaign = initialize_or_load(temp.path(), &cfg, &hashes(&cfg)).unwrap();
+    cfg
+}
 
-    let reserved = reserve_export_budget(&mut campaign, &cfg, "batch-000001", 4).unwrap();
-    assert_eq!(reserved, 500);
-    assert_eq!(campaign.ledger.len(), 1);
-    assert!(
-        reserve_export_budget(&mut campaign, &cfg, "batch-000002", 1).is_err(),
-        "campaign ceiling stops further issuance"
-    );
+fn assert_invalid_usage_rejected(campaign: &mut euthymia_generate::campaign::CampaignState) {
     assert!(
         record_usage(
-            &mut campaign,
-            "batch-000001",
+            campaign,
+            usage(
+                "batch-000001",
+                "other_unit",
+                "operator evidence",
+                "2026-12-07T00:00:00Z",
+            ),
             Some(100),
-            "other_unit",
-            "operator evidence",
-            "2026-12-07T00:00:00Z"
         )
         .is_err(),
         "mismatched units fail"
     );
     assert!(
         record_usage(
-            &mut campaign,
-            "batch-999999",
+            campaign,
+            usage(
+                "batch-999999",
+                "hyperagent_credit",
+                "operator evidence",
+                "2026-12-07T00:00:00Z",
+            ),
             Some(100),
-            "hyperagent_credit",
-            "operator evidence",
-            "2026-12-07T00:00:00Z"
         )
         .is_err(),
         "unknown batches fail"
     );
     assert!(
         record_usage(
-            &mut campaign,
-            "batch-000001",
+            campaign,
+            usage(
+                "batch-000001",
+                "hyperagent_credit",
+                "operator evidence",
+                "2026-12-07T00:00:00",
+            ),
             Some(100),
-            "hyperagent_credit",
-            "operator evidence",
-            "2026-12-07T00:00:00"
         )
         .is_err(),
         "timezone-less timestamps fail"
     );
+}
+
+fn assert_unknown_usage_blocks(
+    campaign: &mut euthymia_generate::campaign::CampaignState,
+    cfg: &GenerationConfig,
+) {
     record_usage(
-        &mut campaign,
-        "batch-000001",
+        campaign,
+        usage(
+            "batch-000001",
+            "hyperagent_credit",
+            "operator observed missing usage evidence",
+            "2026-12-07T00:00:00Z",
+        ),
         None,
-        "hyperagent_credit",
-        "operator observed missing usage evidence",
-        "2026-12-07T00:00:00Z",
     )
     .unwrap();
     assert!(
@@ -181,15 +203,34 @@ fn budget_ledger_is_exact_blocks_unknown_usage_and_never_invents_zero() {
         "unknown usage remains unknown rather than zero"
     );
     assert!(
-        reserve_export_budget(&mut campaign, &cfg, "batch-000002", 1).is_err(),
+        reserve_export_budget(campaign, cfg, "batch-000002", 1).is_err(),
         "unknown usage blocks further issuance"
     );
+}
+
+#[test]
+fn budget_ledger_is_exact_blocks_unknown_usage_and_never_invents_zero() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = budget_config();
+    let mut campaign = initialize_or_load(temp.path(), &cfg, &hashes(&cfg)).unwrap();
+
+    let reserved = reserve_export_budget(&mut campaign, &cfg, "batch-000001", 4).unwrap();
+    assert_eq!(reserved, 500);
+    assert_eq!(campaign.ledger.len(), 1);
+    assert!(
+        reserve_export_budget(&mut campaign, &cfg, "batch-000002", 1).is_err(),
+        "campaign ceiling stops further issuance"
+    );
+    assert_invalid_usage_rejected(&mut campaign);
+    assert_unknown_usage_blocks(&mut campaign, &cfg);
     reconcile_usage(
         &mut campaign,
-        "batch-000001",
-        "hyperagent_credit",
-        "operator reconciliation",
-        "2026-12-07T01:00:00Z",
+        usage(
+            "batch-000001",
+            "hyperagent_credit",
+            "operator reconciliation",
+            "2026-12-07T01:00:00Z",
+        ),
     )
     .unwrap();
     assert!(
@@ -197,17 +238,23 @@ fn budget_ledger_is_exact_blocks_unknown_usage_and_never_invents_zero() {
         "ceiling still blocks even after reconciliation"
     );
     assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
+}
 
+#[test]
+fn observed_usage_replaces_prior_reserve_without_double_counting() {
     let replacement_temp = tempfile::tempdir().unwrap();
+    let cfg = budget_config();
     let mut replacement = initialize_or_load(replacement_temp.path(), &cfg, &hashes(&cfg)).unwrap();
     reserve_export_budget(&mut replacement, &cfg, "batch-000001", 2).unwrap();
     record_usage(
         &mut replacement,
-        "batch-000001",
+        usage(
+            "batch-000001",
+            "hyperagent_credit",
+            "operator provider receipt",
+            "2026-12-07T02:00:00Z",
+        ),
         Some(100),
-        "hyperagent_credit",
-        "operator provider receipt",
-        "2026-12-07T02:00:00Z",
     )
     .unwrap();
     assert_eq!(

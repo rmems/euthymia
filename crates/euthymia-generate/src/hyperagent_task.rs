@@ -88,42 +88,57 @@ fn instructions(config: &GenerationConfig) -> String {
     )
 }
 
-pub fn build_task_pack(
+fn build_task(
+    slot: &SlotBlueprint,
+    config: &GenerationConfig,
+    campaign_id: &str,
+    instruction: &str,
+) -> Result<TaskSpec> {
+    let user_message = slot_user_message(slot, config.seed);
+    let mut task = TaskSpec {
+        schema: TASK_SCHEMA.to_string(),
+        task_id: slot.task_id(campaign_id),
+        slot_index: slot.index,
+        teacher_scenario_id: slot.teacher_scenario_id(),
+        lineage_id: slot.lineage_id(),
+        taxonomy_cell: slot.taxonomy_cell(),
+        family: slot.family,
+        primary_competency: slot.primary,
+        secondary_competencies: deterministic_secondary_competencies(
+            slot,
+            config.seed,
+            0x7345_9a11_4f3d_2b01,
+        ),
+        difficulty: slot.difficulty,
+        life_stage: slot.life_stage,
+        relationship_context: slot.relationship_context,
+        setting: slot.setting,
+        user_message,
+        instructions: instruction.to_string(),
+        task_sha256: "0".repeat(64),
+    };
+    task.task_sha256 = canonical_task_sha256(&task)?;
+    Ok(task)
+}
+
+fn build_tasks(
+    config: &GenerationConfig,
+    campaign_id: &str,
+    slots: &[SlotBlueprint],
+) -> Result<Vec<TaskSpec>> {
+    let instruction = instructions(config);
+    slots
+        .iter()
+        .map(|slot| build_task(slot, config, campaign_id, &instruction))
+        .collect()
+}
+
+fn pack_metadata(
     config: &GenerationConfig,
     campaign_id: &str,
     batch_id: &str,
-    slots: &[SlotBlueprint],
-) -> Result<HyperagentTaskPack> {
-    let instruction = instructions(config);
-    let mut tasks = Vec::new();
-    for slot in slots {
-        let user_message = slot_user_message(slot, config.seed);
-        let mut task = TaskSpec {
-            schema: TASK_SCHEMA.to_string(),
-            task_id: slot.task_id(campaign_id),
-            slot_index: slot.index,
-            teacher_scenario_id: slot.teacher_scenario_id(),
-            lineage_id: slot.lineage_id(),
-            taxonomy_cell: slot.taxonomy_cell(),
-            family: slot.family,
-            primary_competency: slot.primary,
-            secondary_competencies: deterministic_secondary_competencies(
-                slot,
-                config.seed,
-                0x7345_9a11_4f3d_2b01,
-            ),
-            difficulty: slot.difficulty,
-            life_stage: slot.life_stage,
-            relationship_context: slot.relationship_context,
-            setting: slot.setting,
-            user_message,
-            instructions: instruction.clone(),
-            task_sha256: "0".repeat(64),
-        };
-        task.task_sha256 = canonical_task_sha256(&task)?;
-        tasks.push(task);
-    }
-    let mut pack = HyperagentTaskPack {
+) -> HyperagentTaskPack {
+    HyperagentTaskPack {
         schema: TASK_PACK_SCHEMA.to_string(),
         campaign_id: campaign_id.to_string(),
         batch_id: batch_id.to_string(),
@@ -137,9 +152,19 @@ pub fn build_task_pack(
         model_identity: config.teacher.model_identity.clone(),
         model_revision: config.teacher.model_revision.clone(),
         token_bound_per_task: config.teacher.token_bound_per_task,
-        tasks,
+        tasks: Vec::new(),
         pack_sha256: "0".repeat(64),
-    };
+    }
+}
+
+pub fn build_task_pack(
+    config: &GenerationConfig,
+    campaign_id: &str,
+    batch_id: &str,
+    slots: &[SlotBlueprint],
+) -> Result<HyperagentTaskPack> {
+    let mut pack = pack_metadata(config, campaign_id, batch_id);
+    pack.tasks = build_tasks(config, campaign_id, slots)?;
     pack.pack_sha256 = canonical_pack_sha256(&pack)?;
     Ok(pack)
 }

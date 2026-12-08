@@ -1,0 +1,262 @@
+use anyhow::{Result, bail, ensure};
+use euthymia_schema::records::SftRecordV2;
+use serde_json::json;
+
+use crate::campaign::{
+    BatchState, CampaignState, ImportedArtifactState, LaneStatus, normalized_text_hash,
+    register_content_hash,
+};
+use crate::hyperagent_task::HyperagentTaskPack;
+use crate::rights::LoadedRights;
+use crate::sha256_hex;
+
+use super::record::{RecordBuildInput, TeacherRecordContext};
+use super::types::{
+    ProviderEvidenceFile, WebEnvelope, WebIngestInput, WebIngestPaths, WebIngestResult,
+    WebManifest, read_bounded, strict_lf_lines,
+};
+use super::validate::{
+    load_checked_pack, load_manifest, load_provider_evidence, parse_envelopes,
+    validate_channel_rights,
+};
+
+pub fn load_rights_for_ingest(paths: &WebIngestPaths) -> Result<LoadedRights> {
+    crate::rights::load_rights(&paths.rights_registry)
+}
+
+fn idempotent_reimport(
+    campaign: &CampaignState,
+    batch: &BatchState,
+    artifact_sha256: &str,
+) -> Result<Option<WebIngestResult>> {
+    let Some(existing_batch) = campaign.artifact_index.get(artifact_sha256) else {
+        return Ok(None);
+    };
+    ensure!(
+        existing_batch == &batch.batch_id,
+        "duplicate artifact hash belongs to a different batch"
+    );
+    let already_imported = batch
+        .imported_artifacts
+        .iter()
+        .any(|artifact| artifact.artifact_sha256 == artifact_sha256);
+    if !already_imported {
+        return Ok(None);
+    }
+    Ok(Some(WebIngestResult {
+        records: Vec::new(),
+        report: json!({"schema":"euthymia-web-ingest-report-v1","status":"idempotent_reimport","artifact_sha256":artifact_sha256}),
+        quarantined: batch.quarantined,
+        idempotent_reimport: true,
+        rights_training_or_export_approved: batch.training_or_export_approved,
+    }))
+}
+
+struct IngestReportInput<'a> {
+    imported_records: usize,
+    task_count: usize,
+    complete: bool,
+    artifact_sha256: &'a str,
+    manifest_sha256: &'a str,
+    provider_sha256: Option<&'a str>,
+    rights_sha256: &'a str,
+    quarantined: bool,
+    eligible: bool,
+}
+
+fn ingest_report(input: IngestReportInput<'_>) -> serde_json::Value {
+    json!({
+        "schema": "euthymia-web-ingest-report-v1",
+        "status": if input.complete { "imported" } else { "partially_imported" },
+        "imported_records": input.imported_records,
+        "task_count": input.task_count,
+        "records_artifact_sha256": input.artifact_sha256,
+        "manifest_sha256": input.manifest_sha256,
+        "provider_evidence_sha256": input.provider_sha256,
+        "rights_registry_sha256": input.rights_sha256,
+        "quarantined": input.quarantined,
+        "review_status": "pending",
+        "training_eligible": false,
+        "export_eligible": false,
+        "rights_training_or_export_approved": input.eligible,
+        "note": "raw teacher output is unreviewed and non-trainable until independent admission"
+    })
+}
+
+struct PreparedArtifact {
+    rights: LoadedRights,
+    pack: HyperagentTaskPack,
+    artifact_sha256: String,
+    lines: Vec<String>,
+}
+
+struct ArtifactMetadata {
+    manifest: WebManifest,
+    manifest_sha256: String,
+    provider: Option<ProviderEvidenceFile>,
+    provider_sha256: Option<String>,
+    quarantined: bool,
+    envelopes: Vec<WebEnvelope>,
+}
+
+fn prepare_artifact(input: &WebIngestInput<'_>) -> Result<PreparedArtifact> {
+    let rights = load_rights_for_ingest(input.paths)?;
+    validate_channel_rights(input.config, &rights)?;
+    let pack = load_checked_pack(input, &rights)?;
+    let records_bytes = read_bounded(
+        &input.paths.records_jsonl,
+        "web records artifact",
+        input.config.limits.max_input_bytes,
+    )?;
+    let artifact_sha256 = sha256_hex(&records_bytes);
+    let lines = strict_lf_lines(&records_bytes, "web records artifact")?;
+    Ok(PreparedArtifact {
+        rights,
+        pack,
+        artifact_sha256,
+        lines,
+    })
+}
+
+fn artifact_metadata(
+    input: &WebIngestInput<'_>,
+    prepared: &PreparedArtifact,
+) -> Result<ArtifactMetadata> {
+    let (manifest, manifest_sha256) = load_manifest(
+        input,
+        &prepared.pack,
+        &prepared.artifact_sha256,
+        &prepared.lines,
+    )?;
+    let (provider, provider_sha256, quarantined) = load_provider_evidence(
+        input,
+        &prepared.rights,
+        &prepared.artifact_sha256,
+        &manifest,
+    )?;
+    let envelopes = parse_envelopes(&prepared.lines, &manifest, &prepared.pack)?;
+    Ok(ArtifactMetadata {
+        manifest,
+        manifest_sha256,
+        provider,
+        provider_sha256,
+        quarantined,
+        envelopes,
+    })
+}
+
+fn build_teacher_records(
+    input: &WebIngestInput<'_>,
+    prepared: &PreparedArtifact,
+    metadata: &ArtifactMetadata,
+) -> Result<Vec<SftRecordV2>> {
+    let shared = TeacherRecordContext {
+        provider: metadata.provider.as_ref(),
+        provider_sha256: metadata.provider_sha256.as_deref(),
+        rights: &prepared.rights,
+        artifact_sha256: &prepared.artifact_sha256,
+        manifest_sha256: &metadata.manifest_sha256,
+        config: input.config,
+        taxonomy_sha256: input.taxonomy_sha256,
+        run_id: &input.campaign.campaign_id,
+    };
+    RecordBuildInput {
+        pack: &prepared.pack,
+        manifest: &metadata.manifest,
+        shared,
+        batch: input.batch,
+        campaign: input.campaign,
+    }
+    .build_all(&metadata.envelopes)
+}
+
+fn ingest_result(
+    input: &WebIngestInput<'_>,
+    prepared: &PreparedArtifact,
+    metadata: &ArtifactMetadata,
+    records: Vec<SftRecordV2>,
+) -> WebIngestResult {
+    let eligible = prepared
+        .rights
+        .registry
+        .training_or_export_approved(&input.config.teacher.channel);
+    let report = ingest_report(IngestReportInput {
+        imported_records: records.len(),
+        task_count: prepared.pack.tasks.len(),
+        complete: metadata.envelopes.len() == prepared.pack.tasks.len(),
+        artifact_sha256: &prepared.artifact_sha256,
+        manifest_sha256: &metadata.manifest_sha256,
+        provider_sha256: metadata.provider_sha256.as_deref(),
+        rights_sha256: &prepared.rights.sha256,
+        quarantined: metadata.quarantined,
+        eligible,
+    });
+    WebIngestResult {
+        report,
+        records,
+        quarantined: metadata.quarantined,
+        idempotent_reimport: false,
+        rights_training_or_export_approved: eligible,
+    }
+}
+
+pub fn ingest(input: WebIngestInput<'_>) -> Result<WebIngestResult> {
+    let prepared = prepare_artifact(&input)?;
+    if let Some(result) =
+        idempotent_reimport(input.campaign, input.batch, &prepared.artifact_sha256)?
+    {
+        return Ok(result);
+    }
+    let metadata = artifact_metadata(&input, &prepared)?;
+    let records = build_teacher_records(&input, &prepared, &metadata)?;
+    Ok(ingest_result(&input, &prepared, &metadata, records))
+}
+
+pub struct ImportEvidence {
+    pub artifact_sha256: String,
+    pub manifest_sha256: String,
+    pub provider_sha256: Option<String>,
+    pub rights_sha256: String,
+    pub quarantined: bool,
+    pub training_or_export_approved: bool,
+}
+
+pub fn mark_batch_imported(
+    batch: &mut BatchState,
+    records: &[SftRecordV2],
+    campaign: &CampaignState,
+    evidence: ImportEvidence,
+) -> Result<()> {
+    for record in records {
+        let normalized = normalized_text_hash(&record.user_message, &record.response);
+        register_content_hash(campaign, &normalized, &record.scenario_id)?;
+        let task = batch
+            .tasks
+            .iter_mut()
+            .find(|task| task.teacher_scenario_id == record.scenario_id)
+            .ok_or_else(|| {
+                anyhow::anyhow!("batch state lacks teacher slot for {}", record.scenario_id)
+            })?;
+        if task.teacher_status == LaneStatus::Imported {
+            bail!("conflicting re-import for task {}", task.task_id);
+        }
+        task.teacher_status = LaneStatus::Imported;
+        task.teacher_content_sha256 = Some(record.provenance.content_sha256.clone());
+        task.teacher_normalized_content_sha256 = Some(normalized);
+    }
+    batch.imported_artifacts.push(ImportedArtifactState {
+        artifact_sha256: evidence.artifact_sha256,
+        manifest_sha256: evidence.manifest_sha256,
+        provider_evidence_sha256: evidence.provider_sha256,
+        rights_snapshot_sha256: evidence.rights_sha256,
+        quarantined: evidence.quarantined,
+        training_or_export_approved: evidence.training_or_export_approved,
+        imported_records: records.len(),
+    });
+    batch.quarantined |= evidence.quarantined;
+    batch.training_or_export_approved = batch
+        .imported_artifacts
+        .iter()
+        .all(|artifact| artifact.training_or_export_approved);
+    Ok(())
+}

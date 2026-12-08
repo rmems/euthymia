@@ -40,36 +40,55 @@ fn write_config(temp: &Path, adjust: impl FnOnce(&mut Value)) -> PathBuf {
     path
 }
 
+fn plan_args(config: &Path, state: &Path) -> Vec<String> {
+    vec![
+        "plan".into(),
+        "--config".into(),
+        config.display().to_string(),
+        "--state-dir".into(),
+        state.display().to_string(),
+    ]
+}
+
+fn procedural_args(config: &Path, state: &Path, raw: &Path, batch: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "procedural".into(),
+        "--config".into(),
+        config.display().to_string(),
+        "--state-dir".into(),
+        state.display().to_string(),
+        "--output-root".into(),
+        raw.display().to_string(),
+    ];
+    if let Some(batch) = batch {
+        args.extend(["--batch-id".into(), batch.into()]);
+    }
+    args
+}
+
+fn run_plan(root: &Path, config: &Path, state: &Path) {
+    assert_success(&run_generate(root, &plan_args(config, state)));
+}
+
+fn run_procedural(
+    root: &Path,
+    config: &Path,
+    state: &Path,
+    raw: &Path,
+    batch: Option<&str>,
+) -> Output {
+    run_generate(root, &procedural_args(config, state, raw, batch))
+}
+
 fn run_campaign(temp: &Path, config: &Path) -> String {
     let root = workspace_root();
     let state = temp.join("state");
     let raw = temp.join("raw");
     fs::create_dir(&raw).expect("raw root creates");
-    assert_success(&run_generate(
-        &root,
-        &[
-            "plan".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            state.display().to_string(),
-        ],
-    ));
+    run_plan(&root, config, &state);
     for index in 1..=10 {
-        assert_success(&run_generate(
-            &root,
-            &[
-                "procedural".into(),
-                "--config".into(),
-                config.display().to_string(),
-                "--state-dir".into(),
-                state.display().to_string(),
-                "--output-root".into(),
-                raw.display().to_string(),
-                "--batch-id".into(),
-                format!("batch-{index:06}"),
-            ],
-        ));
+        let batch = format!("batch-{index:06}");
+        assert_success(&run_procedural(&root, config, &state, &raw, Some(&batch)));
     }
     let mut all = String::new();
     for index in 1..=10 {
@@ -88,28 +107,18 @@ fn parse_rows(jsonl: &str) -> Vec<SftRecordV2> {
         .collect()
 }
 
-#[test]
-fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
-    let first = tempfile::tempdir().unwrap();
-    let second = tempfile::tempdir().unwrap();
-    let config = write_config(first.path(), |_| {});
-    let first_jsonl = run_campaign(first.path(), &config);
-    let second_jsonl = run_campaign(second.path(), &config);
-    assert_eq!(
-        first_jsonl, second_jsonl,
-        "same config reproduces exact bytes"
-    );
-    assert_eq!(first_jsonl.lines().count(), 250);
-
+fn assert_schema_valid(jsonl: &str) {
     let validator = RecordValidator::new(RecordKind::Sft).unwrap();
-    for line in first_jsonl.lines() {
+    for line in jsonl.lines() {
         assert!(
             validator.validate_line(line).is_empty(),
             "row must validate: {:?}",
             validator.validate_line(line)
         );
     }
-    let rows = parse_rows(&first_jsonl);
+}
+
+fn assert_unique_natural_rows(rows: &[SftRecordV2]) {
     let mut lineage_ids = std::collections::BTreeSet::new();
     assert!(
         rows.iter()
@@ -127,18 +136,17 @@ fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
             .all(|row| !row.user_message.contains("recurrence number")),
         "synthetic uniqueness metadata must not leak mechanically into the prompt"
     );
-    euthymia_generate::procedural::validate_axis_caps(
-        &rows,
-        &euthymia_generate::taxonomy::load_taxonomy(
-            &serde_json::from_value(
-                serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap(),
-            )
-            .unwrap(),
-            &workspace_root(),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+}
+
+fn generation_config(config: &Path) -> euthymia_generate::GenerationConfig {
+    serde_json::from_str(&fs::read_to_string(config).unwrap()).unwrap()
+}
+
+fn assert_quotas_and_axis_caps(rows: &[SftRecordV2], config: &Path) {
+    let taxonomy =
+        euthymia_generate::taxonomy::load_taxonomy(&generation_config(config), &workspace_root())
+            .unwrap();
+    euthymia_generate::procedural::validate_axis_caps(rows, &taxonomy).unwrap();
     for cell in euthymia_generate::taxonomy::parse_coverage(
         &fs::read(workspace_root().join("taxonomy/coverage-matrix.csv")).unwrap(),
     )
@@ -149,24 +157,26 @@ fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
             .filter(|row| row.family == cell.family && row.primary_competency == cell.primary)
             .count();
         assert_eq!(count, cell.quota, "taxonomy quota met");
-        assert!(rows.iter().all(|row| {
-            row.verification.as_ref().is_some_and(|verification| {
-                verification.status == euthymia_schema::enums::VerificationStatus::Pending
-            })
-        }));
     }
+    assert!(rows.iter().all(|row| {
+        row.verification.as_ref().is_some_and(|verification| {
+            verification.status == euthymia_schema::enums::VerificationStatus::Pending
+        })
+    }));
+}
 
-    let pooled = first.path().join("pooled.jsonl");
-    fs::write(&pooled, &first_jsonl).unwrap();
-    let scores = first.path().join("empty-scores.jsonl");
+fn assert_pre_admission(temp: &Path, jsonl: &str) {
+    let pooled = temp.join("pooled.jsonl");
+    fs::write(&pooled, jsonl).unwrap();
+    let scores = temp.join("empty-scores.jsonl");
     fs::write(&scores, "").unwrap();
     let outputs = admit_batch(
         &[pooled],
         &FileScorer::load(&scores).unwrap(),
         &AdmissionConfig {
             batch: "generated-smoke",
-            output_root: first.path(),
-            report_path: &first.path().join("admission-report.json"),
+            output_root: temp,
+            report_path: &temp.join("admission-report.json"),
             import_manifest: None,
         },
     )
@@ -188,91 +198,69 @@ fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
 }
 
 #[test]
-fn interrupted_campaign_resumes_without_rewriting_completed_batch() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = workspace_root();
-    let config = write_config(temp.path(), |_| {});
-    let state = temp.path().join("state");
-    let raw = temp.path().join("raw");
-    fs::create_dir(&raw).unwrap();
-    assert_success(&run_generate(
-        &root,
-        &[
-            "plan".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            state.display().to_string(),
-        ],
-    ));
-    for batch in ["batch-000001", "batch-000002"] {
-        assert_success(&run_generate(
-            &root,
-            &[
-                "procedural".into(),
-                "--config".into(),
-                config.display().to_string(),
-                "--state-dir".into(),
-                state.display().to_string(),
-                "--output-root".into(),
-                raw.display().to_string(),
-                "--batch-id".into(),
-                batch.into(),
-            ],
-        ));
-    }
-    let first_bytes = fs::read(raw.join("batch-000001-procedural/candidates.jsonl")).unwrap();
-    let repeat = run_generate(
-        &root,
-        &[
-            "procedural".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            state.display().to_string(),
-            "--output-root".into(),
-            raw.display().to_string(),
-            "--batch-id".into(),
-            "batch-000001".into(),
-        ],
+fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let config = write_config(first.path(), |_| {});
+    let first_jsonl = run_campaign(first.path(), &config);
+    let second_jsonl = run_campaign(second.path(), &config);
+    assert_eq!(
+        first_jsonl, second_jsonl,
+        "same config reproduces exact bytes"
     );
+    assert_eq!(first_jsonl.lines().count(), 250);
+    assert_schema_valid(&first_jsonl);
+    let rows = parse_rows(&first_jsonl);
+    assert_unique_natural_rows(&rows);
+    assert_quotas_and_axis_caps(&rows, &config);
+    assert_pre_admission(first.path(), &first_jsonl);
+}
+
+fn prepare_interrupted_campaign(temp: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let root = workspace_root();
+    let config = write_config(temp, |_| {});
+    let state = temp.join("state");
+    let raw = temp.join("raw");
+    fs::create_dir(&raw).unwrap();
+    run_plan(&root, &config, &state);
+    for batch in ["batch-000001", "batch-000002"] {
+        assert_success(&run_procedural(&root, &config, &state, &raw, Some(batch)));
+    }
+    (config, state, raw)
+}
+
+fn assert_committed_batch_rejected(config: &Path, state: &Path, raw: &Path, first_bytes: &[u8]) {
+    let root = workspace_root();
+    let repeat = run_procedural(&root, config, state, raw, Some("batch-000001"));
     assert!(!repeat.status.success());
     assert!(String::from_utf8_lossy(&repeat.stderr).contains("already committed"));
     assert_eq!(
         fs::read(raw.join("batch-000001-procedural/candidates.jsonl")).unwrap(),
         first_bytes
     );
+}
 
-    assert_success(&run_generate(
-        &root,
-        &[
-            "procedural".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            state.display().to_string(),
-            "--output-root".into(),
-            raw.display().to_string(),
-        ],
-    ));
+fn assert_changed_config_rejected(temp: &Path, state: &Path) {
+    let root = workspace_root();
+    let changed = write_config(temp, |config| config["seed"] = 43.into());
+    let incompatible = run_generate(&root, &plan_args(&changed, state));
+    assert!(!incompatible.status.success());
+    assert!(String::from_utf8_lossy(&incompatible.stderr).contains("configuration changed"));
+}
+
+#[test]
+fn interrupted_campaign_resumes_without_rewriting_completed_batch() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = workspace_root();
+    let (config, state, raw) = prepare_interrupted_campaign(temp.path());
+    let first_bytes = fs::read(raw.join("batch-000001-procedural/candidates.jsonl")).unwrap();
+    assert_committed_batch_rejected(&config, &state, &raw, &first_bytes);
+    assert_success(&run_procedural(&root, &config, &state, &raw, None));
     assert!(
         raw.join("batch-000003-procedural/candidates.jsonl")
             .exists()
     );
-
-    let changed = write_config(temp.path(), |config| config["seed"] = 43.into());
-    let incompatible = run_generate(
-        &root,
-        &[
-            "plan".into(),
-            "--config".into(),
-            changed.display().to_string(),
-            "--state-dir".into(),
-            state.display().to_string(),
-        ],
-    );
-    assert!(!incompatible.status.success());
-    assert!(String::from_utf8_lossy(&incompatible.stderr).contains("configuration changed"));
+    assert_changed_config_rejected(temp.path(), &state);
 }
 
 #[test]
@@ -300,69 +288,46 @@ fn copy_dir_recursive(source: &Path, destination: &Path) {
     }
 }
 
+fn produce_source_batch(temp: &Path, config: &Path) {
+    let root = workspace_root();
+    let state = temp.join("source-state");
+    let raw = temp.join("source-raw");
+    fs::create_dir(&raw).unwrap();
+    run_plan(&root, config, &state);
+    assert_success(&run_procedural(
+        &root,
+        config,
+        &state,
+        &raw,
+        Some("batch-000001"),
+    ));
+}
+
+fn prepare_recovery(temp: &Path, config: &Path) -> (PathBuf, PathBuf) {
+    let state = temp.join("recovery-state");
+    let raw = temp.join("recovery-raw");
+    fs::create_dir(&raw).unwrap();
+    run_plan(&workspace_root(), config, &state);
+    copy_dir_recursive(
+        &temp.join("source-raw/batch-000001-procedural"),
+        &raw.join("batch-000001-procedural"),
+    );
+    (state, raw)
+}
+
 #[test]
 fn completed_uncommitted_procedural_output_is_adopted_on_resume() {
     let temp = tempfile::tempdir().unwrap();
     let root = workspace_root();
     let config = write_config(temp.path(), |_| {});
-    let source_state = temp.path().join("source-state");
-    let source_raw = temp.path().join("source-raw");
-    fs::create_dir(&source_raw).unwrap();
-    assert_success(&run_generate(
+    produce_source_batch(temp.path(), &config);
+    let (state, raw) = prepare_recovery(temp.path(), &config);
+    assert_success(&run_procedural(
         &root,
-        &[
-            "plan".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            source_state.display().to_string(),
-        ],
-    ));
-    assert_success(&run_generate(
-        &root,
-        &[
-            "procedural".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            source_state.display().to_string(),
-            "--output-root".into(),
-            source_raw.display().to_string(),
-            "--batch-id".into(),
-            "batch-000001".into(),
-        ],
-    ));
-
-    let recovery_state = temp.path().join("recovery-state");
-    let recovery_raw = temp.path().join("recovery-raw");
-    fs::create_dir(&recovery_raw).unwrap();
-    assert_success(&run_generate(
-        &root,
-        &[
-            "plan".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            recovery_state.display().to_string(),
-        ],
-    ));
-    copy_dir_recursive(
-        &source_raw.join("batch-000001-procedural"),
-        &recovery_raw.join("batch-000001-procedural"),
-    );
-    assert_success(&run_generate(
-        &root,
-        &[
-            "procedural".into(),
-            "--config".into(),
-            config.display().to_string(),
-            "--state-dir".into(),
-            recovery_state.display().to_string(),
-            "--output-root".into(),
-            recovery_raw.display().to_string(),
-            "--batch-id".into(),
-            "batch-000001".into(),
-        ],
+        &config,
+        &state,
+        &raw,
+        Some("batch-000001"),
     ));
     let report = run_generate(
         &root,
@@ -371,7 +336,7 @@ fn completed_uncommitted_procedural_output_is_adopted_on_resume() {
             "--config".into(),
             config.display().to_string(),
             "--state-dir".into(),
-            recovery_state.display().to_string(),
+            state.display().to_string(),
         ],
     );
     assert_success(&report);

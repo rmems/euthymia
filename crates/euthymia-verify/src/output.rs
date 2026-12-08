@@ -139,54 +139,76 @@ fn empty_rule_counts() -> BTreeMap<String, usize> {
         .collect()
 }
 
-fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcome {
-    let mut admitted = Vec::new();
-    let mut rejected = Vec::new();
-    let mut rows = BTreeMap::new();
-    let mut per_rule = empty_rule_counts();
-    let mut admitted_count = 0usize;
-    let mut rejected_count = 0usize;
-    let mut schema_versions = BTreeSet::new();
+struct DecisionAccumulators {
+    admitted: Vec<SftRecordVersioned>,
+    rejected: Vec<SftRecordVersioned>,
+    rows: BTreeMap<String, RowVerdict>,
+    per_rule: BTreeMap<String, usize>,
+    admitted_count: usize,
+    rejected_count: usize,
+    schema_versions: BTreeSet<u32>,
+}
 
-    for mut decision in decisions {
-        if let Some(record) = decision.record.as_ref() {
-            schema_versions.insert(record.schema_version());
+impl DecisionAccumulators {
+    fn new() -> Self {
+        Self {
+            admitted: Vec::new(),
+            rejected: Vec::new(),
+            rows: BTreeMap::new(),
+            per_rule: empty_rule_counts(),
+            admitted_count: 0,
+            rejected_count: 0,
+            schema_versions: BTreeSet::new(),
         }
-        let output_written = decision.record.is_some();
-        match decision.verdict {
-            VerificationStatusName::Admitted => {
-                admitted_count += 1;
-                if let Some(record) = decision.record.take() {
-                    admitted.push(record);
-                }
-            }
-            VerificationStatusName::Rejected => {
-                rejected_count += 1;
-                if let Some(rule) = decision.rule {
-                    *per_rule.entry(rule.id().to_string()).or_insert(0) += 1;
-                }
-                if let Some(record) = decision.record.take() {
-                    rejected.push(record);
-                }
-            }
-        }
-        rows.insert(
-            decision.scenario_id.clone(),
-            row_verdict(decision, output_written),
-        );
     }
+}
 
+fn accumulate_decision(accumulators: &mut DecisionAccumulators, mut decision: Decision) {
+    accumulators.schema_versions.extend(
+        decision
+            .record
+            .as_ref()
+            .map(|record| record.schema_version()),
+    );
+    let output_written = decision.record.is_some();
+    match decision.verdict {
+        VerificationStatusName::Admitted => {
+            accumulators.admitted_count += 1;
+            accumulators.admitted.extend(decision.record.take());
+        }
+        VerificationStatusName::Rejected => {
+            accumulators.rejected_count += 1;
+            decision.rule.inspect(|rule| {
+                *accumulators
+                    .per_rule
+                    .entry(rule.id().to_string())
+                    .or_insert(0) += 1;
+            });
+            accumulators.rejected.extend(decision.record.take());
+        }
+    }
+    accumulators.rows.insert(
+        decision.scenario_id.clone(),
+        row_verdict(decision, output_written),
+    );
+}
+
+fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcome {
+    let mut accumulators = DecisionAccumulators::new();
+    for decision in decisions {
+        accumulate_decision(&mut accumulators, decision);
+    }
     BatchOutcome {
-        admitted,
-        rejected,
-        rows,
+        admitted: accumulators.admitted,
+        rejected: accumulators.rejected,
+        rows: accumulators.rows,
         counts: AdmissionCounts {
             input_rows,
-            admitted: admitted_count,
-            rejected: rejected_count,
-            per_rule,
+            admitted: accumulators.admitted_count,
+            rejected: accumulators.rejected_count,
+            per_rule: accumulators.per_rule,
         },
-        schema_versions,
+        schema_versions: accumulators.schema_versions,
     }
 }
 
@@ -269,19 +291,22 @@ fn existing_output_identity(path: &Path) -> Result<Option<FileIdentity>> {
     }
 }
 
-fn normalize_output_path(path: &Path) -> Result<PathBuf> {
-    let name = path.file_name().context("output must name a file")?;
-    let parent = path
+fn output_parent(path: &Path) -> Result<&Path> {
+    path.file_name().context("output must name a file")?;
+    Ok(path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+        .unwrap_or_else(|| Path::new(".")))
+}
+
+fn normalize_output_path(path: &Path) -> Result<PathBuf> {
+    let parent = output_parent(path)?;
     fs::create_dir_all(parent)
         .with_context(|| format!("failed to prepare output directory {}", parent.display()))?;
     match fs::symlink_metadata(path) {
         Ok(_) => normalize_existing_path(path),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            Ok(normalize_existing_path(parent)?.join(name))
-        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(normalize_existing_path(parent)?
+            .join(path.file_name().expect("validated by output_parent"))),
         Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
     }
 }

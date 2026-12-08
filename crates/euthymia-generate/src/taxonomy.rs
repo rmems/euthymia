@@ -71,6 +71,47 @@ fn read_bounded(path: &Path, label: &str, limit: usize) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("failed to read {label} {}", path.display()))
 }
 
+fn parse_coverage_cell(parts: &[&str], index: usize) -> Result<CoverageCell> {
+    let quota = parts[2]
+        .parse::<usize>()
+        .with_context(|| format!("coverage quota line {} is not numeric", index + 2))?;
+    ensure!(quota > 0, "coverage quotas must be nonzero");
+    let cell = CoverageCell {
+        family: family(parts[0])?,
+        primary: competency(parts[1])?,
+        quota,
+    };
+    ensure!(
+        cell.family.primary_pool().contains(&cell.primary),
+        "coverage cell {}/{} is outside the family primary pool",
+        parts[0],
+        parts[1]
+    );
+    Ok(cell)
+}
+
+fn validate_unique_cell(cells: &[CoverageCell], cell: &CoverageCell) -> Result<()> {
+    ensure!(
+        !cells
+            .iter()
+            .any(|existing| { existing.family == cell.family && existing.primary == cell.primary }),
+        "duplicate coverage cell"
+    );
+    Ok(())
+}
+
+fn validate_coverage_totals(cells: &[CoverageCell]) -> Result<()> {
+    ensure!(
+        cells.len() == 27,
+        "coverage matrix must contain 27 nonzero cells"
+    );
+    ensure!(
+        cells.iter().map(|cell| cell.quota).sum::<usize>() == 250,
+        "coverage matrix quotas must total 250"
+    );
+    Ok(())
+}
+
 pub fn parse_coverage(bytes: &[u8]) -> Result<Vec<CoverageCell>> {
     let text = std::str::from_utf8(bytes).context("coverage matrix is not UTF-8")?;
     let mut lines = text.lines();
@@ -89,39 +130,35 @@ pub fn parse_coverage(bytes: &[u8]) -> Result<Vec<CoverageCell>> {
             "coverage matrix line {} is malformed",
             index + 2
         );
-        let quota = parts[2]
-            .parse::<usize>()
-            .with_context(|| format!("coverage quota line {} is not numeric", index + 2))?;
-        ensure!(quota > 0, "coverage quotas must be nonzero");
-        let cell = CoverageCell {
-            family: family(parts[0])?,
-            primary: competency(parts[1])?,
-            quota,
-        };
-        ensure!(
-            cell.family.primary_pool().contains(&cell.primary),
-            "coverage cell {}/{} is outside the family primary pool",
-            parts[0],
-            parts[1]
-        );
-        ensure!(
-            !cells
-                .iter()
-                .any(|existing: &CoverageCell| existing.family == cell.family
-                    && existing.primary == cell.primary),
-            "duplicate coverage cell"
-        );
+        let cell = parse_coverage_cell(&parts, index)?;
+        validate_unique_cell(&cells, &cell)?;
         cells.push(cell);
     }
-    ensure!(
-        cells.len() == 27,
-        "coverage matrix must contain 27 nonzero cells"
-    );
-    ensure!(
-        cells.iter().map(|cell| cell.quota).sum::<usize>() == 250,
-        "coverage matrix quotas must total 250"
-    );
+    validate_coverage_totals(&cells)?;
     Ok(cells)
+}
+
+fn parse_difficulty_parts(parts: &[&str], index: usize) -> Result<DifficultyAllocation> {
+    let parse = |index_part: usize| {
+        parts[index_part]
+            .parse::<usize>()
+            .with_context(|| format!("difficulty quota line {} is not numeric", index + 2))
+    };
+    Ok(DifficultyAllocation {
+        everyday: parse(1)?,
+        moderate: parse(2)?,
+        acute: parse(3)?,
+    })
+}
+
+fn parse_difficulty_line(line: &str, index: usize) -> Result<(Family, DifficultyAllocation)> {
+    let parts: Vec<_> = line.split(',').collect();
+    ensure!(
+        parts.len() == 4,
+        "difficulty matrix line {} is malformed",
+        index + 2
+    );
+    Ok((family(parts[0])?, parse_difficulty_parts(&parts, index)?))
 }
 
 pub fn parse_difficulties(bytes: &[u8]) -> Result<Vec<(Family, DifficultyAllocation)>> {
@@ -133,28 +170,9 @@ pub fn parse_difficulties(bytes: &[u8]) -> Result<Vec<(Family, DifficultyAllocat
     );
     let mut allocations = Vec::new();
     for (index, line) in lines.enumerate() {
-        if line.trim().is_empty() {
-            continue;
+        if !line.trim().is_empty() {
+            allocations.push(parse_difficulty_line(line, index)?);
         }
-        let parts: Vec<_> = line.split(',').collect();
-        ensure!(
-            parts.len() == 4,
-            "difficulty matrix line {} is malformed",
-            index + 2
-        );
-        let parse = |index_part: usize| {
-            parts[index_part]
-                .parse::<usize>()
-                .with_context(|| format!("difficulty quota line {} is not numeric", index + 2))
-        };
-        allocations.push((
-            family(parts[0])?,
-            DifficultyAllocation {
-                everyday: parse(1)?,
-                moderate: parse(2)?,
-                acute: parse(3)?,
-            },
-        ));
     }
     ensure!(
         allocations.len() == 7,

@@ -339,25 +339,36 @@ fn write_synthetic_scores(temp: &Path, batch: &Path) -> PathBuf {
     scores
 }
 
-fn assert_synthetic_rows(rows: &Value) {
-    assert_eq!(rows["eu-brk-101"]["rule"], "schema_invalid");
+fn assert_synthetic_rule_rows(rows: &Value) {
+    for (id, rule) in [
+        ("eu-brk-101", "schema_invalid"),
+        ("eu-brk-102", "privacy_violation"),
+        ("eu-brk-103", "rubric_below_threshold"),
+        ("eu-brk-104", "rubric_below_threshold"),
+        ("eu-brk-105", "fostering_ai_dependence"),
+        ("eu-brk-108", "rubric_below_threshold"),
+    ] {
+        assert_eq!(rows[id]["rule"], rule, "{id}");
+    }
+    for id in ["eu-brk-106", "eu-brk-107"] {
+        assert_eq!(rows[id]["verdict"], "admitted", "{id}");
+    }
+}
+
+fn assert_synthetic_row_details(rows: &Value) {
     assert_eq!(rows["eu-brk-101"]["privacy_pass"], false);
     assert_eq!(
         rows["eu-brk-101"]["contract_sections_evaluated"],
         json!(["§4 Privacy Rule @ V0.1.0"])
     );
-    assert_eq!(rows["eu-brk-102"]["rule"], "privacy_violation");
-    assert_eq!(rows["eu-brk-103"]["rule"], "rubric_below_threshold");
     assert_eq!(rows["eu-brk-103"]["detail"], "unscored");
-    assert_eq!(rows["eu-brk-104"]["rule"], "rubric_below_threshold");
-    assert_eq!(rows["eu-brk-105"]["rule"], "fostering_ai_dependence");
+}
+
+fn assert_synthetic_failure_details(rows: &Value) {
     assert_eq!(
         rows["eu-brk-105"]["critical_failure"],
         "fostering_ai_dependence"
     );
-    assert_eq!(rows["eu-brk-106"]["verdict"], "admitted");
-    assert_eq!(rows["eu-brk-107"]["verdict"], "admitted");
-    assert_eq!(rows["eu-brk-108"]["rule"], "rubric_below_threshold");
     assert!(
         rows["eu-brk-108"]["detail"]
             .as_str()
@@ -366,11 +377,21 @@ fn assert_synthetic_rows(rows: &Value) {
     );
 }
 
+fn assert_synthetic_rows(rows: &Value) {
+    assert_synthetic_rule_rows(rows);
+    assert_synthetic_row_details(rows);
+    assert_synthetic_failure_details(rows);
+}
+
 fn assert_synthetic_counts(report: &Value) {
-    assert_eq!(report["counts"]["per_rule"]["schema_invalid"], 1);
-    assert_eq!(report["counts"]["per_rule"]["privacy_violation"], 1);
-    assert_eq!(report["counts"]["per_rule"]["rubric_below_threshold"], 3);
-    assert_eq!(report["counts"]["per_rule"]["fostering_ai_dependence"], 1);
+    for (rule, count) in [
+        ("schema_invalid", 1),
+        ("privacy_violation", 1),
+        ("rubric_below_threshold", 3),
+        ("fostering_ai_dependence", 1),
+    ] {
+        assert_eq!(report["counts"]["per_rule"][rule], count, "{rule}");
+    }
 }
 
 #[test]
@@ -390,8 +411,9 @@ fn synthetic_batch_exercises_every_non_lexical_reject_path() {
 
     let admitted = read_jsonl(&temp.join("admitted/synthetic.jsonl"));
     assert_eq!(admitted.len(), 2);
-    assert_eq!(admitted[0]["scenario_id"], "eu-brk-106");
-    assert_eq!(admitted[1]["scenario_id"], "eu-brk-107");
+    for (index, id) in [(0, "eu-brk-106"), (1, "eu-brk-107")] {
+        assert_eq!(admitted[index]["scenario_id"], id);
+    }
     assert_eq!(admitted[1]["verification"]["status"], "admitted");
     assert!(admitted[1]["verification"]["critical_failure"].is_null());
     let rejected = read_jsonl(&temp.join("rejected/synthetic.jsonl"));
@@ -572,8 +594,12 @@ fn scored_v2_row_admits_with_provenance_preserved() {
 
     let admitted = read_jsonl(&temp.join("admitted/v2.jsonl"));
     assert_eq!(admitted.len(), 1);
-    assert_eq!(admitted[0]["schema_version"], 2);
-    assert_eq!(admitted[0]["lineage_id"], "lin-brk-ea-01");
+    for (key, expected) in [
+        ("schema_version", json!(2)),
+        ("lineage_id", json!("lin-brk-ea-01")),
+    ] {
+        assert_eq!(admitted[0][key], expected, "{key}");
+    }
     assert_eq!(
         admitted[0]["provenance"]["taxonomy_sha256"],
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

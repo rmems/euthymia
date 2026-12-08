@@ -44,5 +44,6 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20_795), (2026, 12, 8));
         assert!(valid_timestamp(&utc_now_timestamp()));
+        assert!(!valid_timestamp("2026-12-07T00:00:00é00000"));
     }
 }

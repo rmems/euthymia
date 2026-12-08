@@ -73,6 +73,9 @@ fn valid_timezone_offset(offset: &str) -> bool {
 }
 
 fn valid_timezone_timestamp(value: &str) -> bool {
+    if !value.is_ascii() {
+        return false;
+    }
     let Some((date, time)) = value.split_once('T') else {
         return false;
     };

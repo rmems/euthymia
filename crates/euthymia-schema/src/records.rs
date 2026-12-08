@@ -384,16 +384,20 @@ pub enum SftRecordVersioned {
 
 impl<'de> Deserialize<'de> for SftRecordVersioned {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        let version = value
-            .get("schema_version")
-            .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| D::Error::custom("schema_version must be an integer"))?;
+        #[derive(Deserialize)]
+        struct VersionProbe {
+            schema_version: u64,
+        }
+
+        let raw = <&serde_json::value::RawValue>::deserialize(deserializer)?;
+        let version = serde_json::from_str::<VersionProbe>(raw.get())
+            .map_err(D::Error::custom)?
+            .schema_version;
         match version {
-            x if x == u64::from(CURRENT_SCHEMA_VERSION) => serde_json::from_value(value)
+            x if x == u64::from(CURRENT_SCHEMA_VERSION) => serde_json::from_str(raw.get())
                 .map(|record| Self::V1(Box::new(record)))
                 .map_err(D::Error::custom),
-            x if x == u64::from(SFT_V2_SCHEMA_VERSION) => serde_json::from_value(value)
+            x if x == u64::from(SFT_V2_SCHEMA_VERSION) => serde_json::from_str(raw.get())
                 .map(|record| Self::V2(Box::new(record)))
                 .map_err(D::Error::custom),
             other => Err(D::Error::custom(format!(

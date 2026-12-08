@@ -171,6 +171,19 @@ fn timestamp_without_timezone_is_rejected() {
 }
 
 #[test]
+fn non_ascii_timestamp_is_rejected_without_panic() {
+    let mut record = teacher_record();
+    record
+        .provenance
+        .teacher
+        .as_mut()
+        .unwrap()
+        .generated_at_timestamp = "2026-12-07T00:00:00é00000".to_string();
+    let errors = errors(&record);
+    assert!(errors.iter().any(|error| error.contains("timezone-aware")));
+}
+
+#[test]
 fn bad_hash_format_is_rejected() {
     let mut record = base_record();
     record.provenance.taxonomy_sha256 = "ABC".to_string();

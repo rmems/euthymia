@@ -142,6 +142,38 @@ fn changed_candidate_bytes_fail_even_with_a_matching_score() {
 }
 
 #[test]
+fn duplicate_nested_candidate_fields_do_not_admit() {
+    let temp = test_dir("duplicate-nested-field");
+    let batch = temp.join("candidate.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = row_with_id("eu-brk-901").to_string();
+    let duplicate = row.replace(
+        "\"generator_id\":\"fictional-teacher-v1\"",
+        "\"generator_id\":\"fictional-teacher-v1\",\"generator_id\":\"fictional-teacher-v1\"",
+    );
+    assert_ne!(
+        duplicate, row,
+        "test injects a duplicate nested provenance field"
+    );
+    write_lines(&batch, std::slice::from_ref(&duplicate));
+    write_lines(&scores, &[score_line(&duplicate, 5, None)]);
+    assert_success(&run_admit(&admit_args(
+        &scores,
+        "duplicate-nested",
+        &temp,
+        &[&batch],
+    )));
+
+    assert!(read_jsonl(&temp.join("admitted/duplicate-nested.jsonl")).is_empty());
+    let report: Value = serde_json::from_str(
+        &fs::read_to_string(temp.join("admission_report.json")).expect("report reads"),
+    )
+    .expect("report parses");
+    assert_eq!(report["rows"]["eu-brk-901"]["rule"], "schema_invalid");
+    assert_eq!(report["counts"]["admitted"], 0);
+}
+
+#[test]
 fn library_verification_without_manifest_cannot_admit() {
     let temp = test_dir("verify-only");
     let batch = temp.join("candidate.jsonl");

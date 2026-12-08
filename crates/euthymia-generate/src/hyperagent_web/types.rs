@@ -91,6 +91,7 @@ pub(crate) struct ProviderEvidenceFile {
     pub(crate) model_revision: Option<String>,
     pub(crate) records_artifact_sha256: Option<String>,
     pub(crate) thread_id: Option<String>,
+    pub(crate) run_id: Option<String>,
 }
 
 pub(super) fn read_bounded(path: &Path, label: &str, limit: usize) -> Result<Vec<u8>> {

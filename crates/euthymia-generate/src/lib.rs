@@ -29,10 +29,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub fn lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    euthymia_schema::validate::lowercase_sha256(value)
 }
 
 #[cfg(test)]

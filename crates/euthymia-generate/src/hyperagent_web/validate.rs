@@ -17,6 +17,7 @@ struct ProviderEvidenceRequest<'a> {
     bytes: Option<&'a [u8]>,
     artifact_sha256: &'a str,
     thread_id: &'a str,
+    run_id: Option<&'a str>,
     expected_model: &'a str,
     expected_revision: Option<&'a str>,
 }
@@ -39,39 +40,43 @@ fn validate_provider_core(evidence: &ProviderEvidenceFile, expected_model: &str)
     Ok(())
 }
 
+pub(super) struct ValidatedProviderEvidence {
+    pub(super) evidence: Option<ProviderEvidenceFile>,
+    pub(super) evidence_sha256: Option<String>,
+    pub(super) exact_artifact_binding: bool,
+    pub(super) quarantined: bool,
+}
+
 fn validate_provider_binding(
     evidence: &ProviderEvidenceFile,
     request: &ProviderEvidenceRequest<'_>,
-) -> Result<()> {
-    let artifact_bound = evidence
-        .records_artifact_sha256
-        .as_deref()
-        .is_some_and(|digest| digest == request.artifact_sha256);
-    let thread_bound = evidence
-        .thread_id
-        .as_deref()
-        .is_some_and(|thread| thread == request.thread_id);
-    if let Some(digest) = evidence.records_artifact_sha256.as_deref() {
+) -> Result<bool> {
+    let artifact_bound = if let Some(digest) = evidence.records_artifact_sha256.as_deref() {
         ensure!(
             lowercase_sha256(digest),
             "provider evidence artifact binding must be lowercase SHA-256"
         );
         ensure!(
-            artifact_bound,
+            digest == request.artifact_sha256,
             "provider evidence is not bound to the exact records artifact"
         );
-    }
-    if evidence.thread_id.is_some() {
+        true
+    } else {
+        false
+    };
+    if let Some(thread) = evidence.thread_id.as_deref() {
         ensure!(
-            thread_bound,
+            thread == request.thread_id,
             "provider evidence is not bound to the exact web thread"
         );
     }
-    ensure!(
-        artifact_bound || thread_bound,
-        "provider evidence must bind the exact thread or records artifact"
-    );
-    Ok(())
+    if let Some(run) = evidence.run_id.as_deref() {
+        ensure!(
+            Some(run) == request.run_id,
+            "provider evidence is not bound to the exact web run"
+        );
+    }
+    Ok(artifact_bound)
 }
 
 fn provider_revision_quarantined(
@@ -92,16 +97,26 @@ fn provider_revision_quarantined(
 
 fn validate_provider_evidence(
     request: ProviderEvidenceRequest<'_>,
-) -> Result<(Option<ProviderEvidenceFile>, Option<String>, bool)> {
+) -> Result<ValidatedProviderEvidence> {
     let Some(bytes) = request.bytes else {
-        return Ok((None, None, true));
+        return Ok(ValidatedProviderEvidence {
+            evidence: None,
+            evidence_sha256: None,
+            exact_artifact_binding: false,
+            quarantined: true,
+        });
     };
     let evidence_sha256 = sha256_hex(bytes);
     let evidence: ProviderEvidenceFile = load_json(bytes, "independent provider evidence")?;
     validate_provider_core(&evidence, request.expected_model)?;
-    validate_provider_binding(&evidence, &request)?;
-    let quarantined = provider_revision_quarantined(&evidence, request.expected_revision)?;
-    Ok((Some(evidence), Some(evidence_sha256), quarantined))
+    let exact_artifact_binding = validate_provider_binding(&evidence, &request)?;
+    let revision_quarantined = provider_revision_quarantined(&evidence, request.expected_revision)?;
+    Ok(ValidatedProviderEvidence {
+        evidence: Some(evidence),
+        evidence_sha256: Some(evidence_sha256),
+        exact_artifact_binding,
+        quarantined: revision_quarantined || !exact_artifact_binding,
+    })
 }
 
 struct ManifestValidation<'a> {
@@ -322,7 +337,7 @@ pub(super) fn load_provider_evidence(
     rights: &LoadedRights,
     artifact_sha256: &str,
     manifest: &WebManifest,
-) -> Result<(Option<ProviderEvidenceFile>, Option<String>, bool)> {
+) -> Result<ValidatedProviderEvidence> {
     let config = input.config;
     let provider_bytes = input
         .paths
@@ -339,6 +354,7 @@ pub(super) fn load_provider_evidence(
         bytes: provider_bytes.as_deref(),
         artifact_sha256,
         thread_id: &manifest.thread_id,
+        run_id: manifest.run_id.as_deref(),
         expected_model: &config.teacher.model_identity,
         expected_revision: registry_revision.or(config.teacher.model_revision.as_deref()),
     })

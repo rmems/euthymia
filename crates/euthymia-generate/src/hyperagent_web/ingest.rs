@@ -16,8 +16,8 @@ use super::types::{
     WebManifest, read_bounded, strict_lf_lines,
 };
 use super::validate::{
-    load_checked_pack, load_manifest, load_provider_evidence, parse_envelopes,
-    validate_channel_rights,
+    ValidatedProviderEvidence, load_checked_pack, load_manifest, load_provider_evidence,
+    parse_envelopes, validate_channel_rights,
 };
 
 pub fn load_rights_for_ingest(paths: &WebIngestPaths) -> Result<LoadedRights> {
@@ -27,8 +27,10 @@ pub fn load_rights_for_ingest(paths: &WebIngestPaths) -> Result<LoadedRights> {
 fn idempotent_reimport(
     campaign: &CampaignState,
     batch: &BatchState,
-    artifact_sha256: &str,
+    prepared: &PreparedArtifact,
+    metadata: &ArtifactMetadata,
 ) -> Result<Option<WebIngestResult>> {
+    let artifact_sha256 = prepared.artifact_sha256.as_str();
     let Some(existing_batch) = campaign.artifact_index.get(artifact_sha256) else {
         return Ok(None);
     };
@@ -36,16 +38,35 @@ fn idempotent_reimport(
         existing_batch == &batch.batch_id,
         "duplicate artifact hash belongs to a different batch"
     );
-    let already_imported = batch
+    let Some(existing) = batch
         .imported_artifacts
         .iter()
-        .any(|artifact| artifact.artifact_sha256 == artifact_sha256);
-    if !already_imported {
+        .find(|artifact| artifact.artifact_sha256 == artifact_sha256)
+    else {
         return Ok(None);
-    }
+    };
+    ensure!(
+        existing.manifest_sha256 == metadata.manifest_sha256,
+        "idempotent re-import manifest digest conflicts with the committed import"
+    );
+    ensure!(
+        existing.provider_evidence_sha256 == metadata.provider_sha256,
+        "idempotent re-import provider evidence digest conflicts with the committed import"
+    );
+    ensure!(
+        existing.rights_snapshot_sha256 == prepared.rights.sha256,
+        "idempotent re-import rights digest conflicts with the committed import"
+    );
     Ok(Some(WebIngestResult {
         records: Vec::new(),
-        report: json!({"schema":"euthymia-web-ingest-report-v1","status":"idempotent_reimport","artifact_sha256":artifact_sha256}),
+        report: json!({
+            "schema":"euthymia-web-ingest-report-v1",
+            "status":"idempotent_reimport",
+            "artifact_sha256":artifact_sha256,
+            "manifest_sha256":metadata.manifest_sha256,
+            "provider_evidence_sha256":metadata.provider_sha256,
+            "rights_registry_sha256":prepared.rights.sha256
+        }),
         quarantined: batch.quarantined,
         idempotent_reimport: true,
         rights_training_or_export_approved: batch.training_or_export_approved,
@@ -128,18 +149,24 @@ fn artifact_metadata(
         &prepared.artifact_sha256,
         &prepared.lines,
     )?;
-    let (provider, provider_sha256, quarantined) = load_provider_evidence(
+    let provider = load_provider_evidence(
         input,
         &prepared.rights,
         &prepared.artifact_sha256,
         &manifest,
     )?;
     let envelopes = parse_envelopes(&prepared.lines, &manifest, &prepared.pack)?;
+    let ValidatedProviderEvidence {
+        evidence,
+        evidence_sha256,
+        exact_artifact_binding,
+        quarantined,
+    } = provider;
     Ok(ArtifactMetadata {
         manifest,
         manifest_sha256,
-        provider,
-        provider_sha256,
+        provider: evidence.filter(|_| exact_artifact_binding),
+        provider_sha256: evidence_sha256,
         quarantined,
         envelopes,
     })
@@ -202,12 +229,10 @@ fn ingest_result(
 
 pub fn ingest(input: WebIngestInput<'_>) -> Result<WebIngestResult> {
     let prepared = prepare_artifact(&input)?;
-    if let Some(result) =
-        idempotent_reimport(input.campaign, input.batch, &prepared.artifact_sha256)?
-    {
+    let metadata = artifact_metadata(&input, &prepared)?;
+    if let Some(result) = idempotent_reimport(input.campaign, input.batch, &prepared, &metadata)? {
         return Ok(result);
     }
-    let metadata = artifact_metadata(&input, &prepared)?;
     let records = build_teacher_records(&input, &prepared, &metadata)?;
     Ok(ingest_result(&input, &prepared, &metadata, records))
 }

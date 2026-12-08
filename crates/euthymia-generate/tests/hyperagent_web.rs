@@ -144,6 +144,29 @@ fn exact_channel_rights_gate_export_and_are_never_inherited() {
 }
 
 #[test]
+fn web_task_pack_prompts_use_seed_driven_scenario_generation() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let config: euthymia_generate::GenerationConfig =
+        serde_json::from_str(&fs::read_to_string(&fixture.config).unwrap()).unwrap();
+    let taxonomy = euthymia_generate::taxonomy::load_taxonomy(&config, &workspace_root()).unwrap();
+    let plan = euthymia_generate::plan::build_plan(
+        &taxonomy,
+        config.campaign.target_candidates,
+        config.campaign.batch_size,
+        config.seed,
+    )
+    .unwrap();
+    let slots = plan.slots(0, 3).unwrap();
+    for (task, slot) in fixture.pack["tasks"].as_array().unwrap().iter().zip(&slots) {
+        assert_eq!(
+            task["user_message"],
+            euthymia_generate::procedural::slot_user_message(slot, config.seed)
+        );
+    }
+}
+
+#[test]
 fn valid_artifact_imports_v2_teacher_rows_and_idempotent_reimport_does_not_drift() {
     let temp = tempfile::tempdir().unwrap();
     let fixture = setup_export(temp.path());
@@ -165,11 +188,17 @@ fn valid_artifact_imports_v2_teacher_rows_and_idempotent_reimport_does_not_drift
     assert_eq!(run["export_eligible"], false);
     assert_eq!(run["quarantined"], false);
     assert!(import_dir.join("original-records.jsonl").exists());
-    assert_teacher_quota_progress(&report_json(&fixture.config, &fixture.state));
+    let report_before = report_json(&fixture.config, &fixture.state);
+    assert_teacher_quota_progress(&report_before);
 
     let again = run_generate(&ingest_args(&fixture, &records, &manifest, Some(&evidence)));
     assert_success(&again);
     assert!(String::from_utf8_lossy(&again.stdout).contains("idempotent re-import"));
+    assert_eq!(
+        report_json(&fixture.config, &fixture.state),
+        report_before,
+        "exact re-import causes no counter, ledger, or telemetry drift"
+    );
 }
 
 #[test]
@@ -245,4 +274,73 @@ fn missing_provider_evidence_quarantines_and_live_execution_is_fail_closed() {
     let output = run_generate(&["live-teacher".into()]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("not implemented"));
+}
+
+#[test]
+fn thread_only_provider_evidence_quarantines_and_is_not_copied_into_rows() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "thread-only.jsonl", &[0]);
+    mutate_provider_evidence(&evidence, |evidence_json| {
+        evidence_json["records_artifact_sha256"] = Value::Null;
+    });
+
+    assert_success(&run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&evidence),
+    )));
+    assert_eq!(read_import_run(&fixture, &hash)["quarantined"], true);
+    let import_dir = fixture
+        .raw
+        .join(format!("batch-000001-import-{}", &hash[..12]));
+    let imported_row: Value = serde_json::from_str(
+        fs::read_to_string(import_dir.join("candidates.jsonl"))
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(imported_row["provenance"]["teacher"]["provider_evidence"].is_null());
+}
+
+#[test]
+fn unchanged_jsonl_with_altered_evidence_is_rejected_without_rewriting_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "stable.jsonl", &[0, 1, 2]);
+    assert_success(&run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&evidence),
+    )));
+    let import_dir = fixture
+        .raw
+        .join(format!("batch-000001-import-{}", &hash[..12]));
+    let candidates_before = fs::read(import_dir.join("candidates.jsonl")).unwrap();
+    let run_before = fs::read(import_dir.join("run.json")).unwrap();
+    let report_before = report_json(&fixture.config, &fixture.state);
+
+    mutate_provider_evidence(&evidence, |evidence_json| {
+        evidence_json["source"] = "altered evidence source after import".into();
+    });
+    let output = run_generate(&ingest_args(&fixture, &records, &manifest, Some(&evidence)));
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("provider evidence digest conflicts"));
+    assert_eq!(
+        fs::read(import_dir.join("candidates.jsonl")).unwrap(),
+        candidates_before
+    );
+    assert_eq!(fs::read(import_dir.join("run.json")).unwrap(), run_before);
+    let report_after = report_json(&fixture.config, &fixture.state);
+    assert_eq!(
+        report_after["telemetry"]["teacher_imported_rows"],
+        report_before["telemetry"]["teacher_imported_rows"]
+    );
 }

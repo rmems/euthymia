@@ -19,6 +19,17 @@ pub enum Family {
 }
 
 impl Family {
+    /// Every family in schema order.
+    pub const ALL: [Self; 7] = [
+        Self::Breakups,
+        Self::Anger,
+        Self::DisciplineMotivation,
+        Self::Recovery,
+        Self::Jealousy,
+        Self::Boundaries,
+        Self::FailureSetbacks,
+    ];
+
     /// Stable snake_case family name used in taxonomy cells and reports.
     pub fn as_str(self) -> &'static str {
         match self {

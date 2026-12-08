@@ -4,92 +4,12 @@ use crate::enums::{GenerationSurface, GeneratorKind, TeacherChannel};
 use crate::records::{ProviderEvidenceV2, SftRecordV2, TeacherProvenanceV2};
 use crate::validate::{
     calendar_date_error, canonical_record_content_sha256, critical_failure_errors,
-    expected_rejection_error_fields, family_code_error, secondary_competency_error_fields,
-    valid_calendar_date, verification_date_error,
+    expected_rejection_error_fields, family_code_error, lowercase_sha256,
+    secondary_competency_error_fields, valid_timezone_timestamp, verification_date_error,
 };
-
-fn lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
 
 fn nonempty(value: &str) -> bool {
     !value.trim().is_empty() && value == value.trim()
-}
-
-fn two_digits(bytes: &[u8], start: usize) -> Option<u32> {
-    std::str::from_utf8(bytes.get(start..start + 2)?)
-        .ok()?
-        .parse()
-        .ok()
-}
-
-fn valid_clock_shape(bytes: &[u8]) -> bool {
-    bytes.len() >= 8
-        && bytes[2] == b':'
-        && bytes[5] == b':'
-        && [0, 1, 3, 4, 6, 7]
-            .into_iter()
-            .all(|index| bytes[index].is_ascii_digit())
-}
-
-fn valid_clock_values(bytes: &[u8]) -> bool {
-    two_digits(bytes, 0).is_some_and(|hour| hour < 24)
-        && two_digits(bytes, 3).is_some_and(|minute| minute < 60)
-        && two_digits(bytes, 6).is_some_and(|second| second < 60)
-}
-
-fn valid_fraction(bytes: &[u8]) -> bool {
-    bytes.len() > 9 && bytes[8] == b'.' && bytes[9..].iter().all(u8::is_ascii_digit)
-}
-
-fn valid_time_core(core: &str) -> bool {
-    let bytes = core.as_bytes();
-    if !valid_clock_shape(bytes) || !valid_clock_values(bytes) {
-        return false;
-    }
-    bytes.len() == 8 || valid_fraction(bytes)
-}
-
-fn valid_offset_shape(bytes: &[u8]) -> bool {
-    bytes.len() == 6
-        && matches!(bytes[0], b'+' | b'-')
-        && bytes[3] == b':'
-        && [1, 2, 4, 5]
-            .into_iter()
-            .all(|index| bytes[index].is_ascii_digit())
-}
-
-fn valid_offset_values(bytes: &[u8]) -> bool {
-    two_digits(bytes, 1).is_some_and(|hour| hour <= 23)
-        && two_digits(bytes, 4).is_some_and(|minute| minute < 60)
-}
-
-fn valid_timezone_offset(offset: &str) -> bool {
-    let bytes = offset.as_bytes();
-    valid_offset_shape(bytes) && valid_offset_values(bytes)
-}
-
-fn valid_timezone_timestamp(value: &str) -> bool {
-    if !value.is_ascii() {
-        return false;
-    }
-    let Some((date, time)) = value.split_once('T') else {
-        return false;
-    };
-    if !valid_calendar_date(date) {
-        return false;
-    }
-    if let Some(core) = time.strip_suffix('Z') {
-        return valid_time_core(core);
-    }
-    if time.len() > 6 {
-        let split = time.len() - 6;
-        return valid_time_core(&time[..split]) && valid_timezone_offset(&time[split..]);
-    }
-    false
 }
 
 struct TextField<'a> {
@@ -183,17 +103,22 @@ fn evidence_artifact_errors(
     evidence: &ProviderEvidenceV2,
 ) -> Vec<String> {
     let mut errors = Vec::new();
-    if let Some(artifact) = evidence.records_artifact_sha256.as_deref() {
-        errors.extend(hash_error(TextField::new(
-            "teacher.provider_evidence.records_artifact_sha256",
-            artifact,
-        )));
-        if artifact != teacher.records_artifact_sha256 {
-            errors.push(
-                "teacher.provider_evidence.records_artifact_sha256 does not match teacher.records_artifact_sha256"
-                    .to_string(),
-            );
-        }
+    let Some(artifact) = evidence.records_artifact_sha256.as_deref() else {
+        errors.push(
+            "teacher.provider_evidence.records_artifact_sha256 is required for artifact-bound evidence"
+                .to_string(),
+        );
+        return errors;
+    };
+    errors.extend(hash_error(TextField::new(
+        "teacher.provider_evidence.records_artifact_sha256",
+        artifact,
+    )));
+    if artifact != teacher.records_artifact_sha256 {
+        errors.push(
+            "teacher.provider_evidence.records_artifact_sha256 does not match teacher.records_artifact_sha256"
+                .to_string(),
+        );
     }
     errors
 }
@@ -204,30 +129,28 @@ fn evidence_binding_errors(
 ) -> Vec<String> {
     let mut errors = evidence_thread_errors(teacher, evidence);
     errors.extend(evidence_artifact_errors(teacher, evidence));
-    if evidence.thread_id.is_none() && evidence.records_artifact_sha256.is_none() {
-        errors.push(
-            "teacher.provider_evidence must bind thread_id or records_artifact_sha256".to_string(),
-        );
-    }
     errors
 }
 
 fn revision_evidence_errors(teacher: &TeacherProvenanceV2) -> Vec<String> {
-    match (&teacher.model_revision, &teacher.provider_evidence) {
-        (Some(revision), Some(evidence)) => {
-            let mut errors: Vec<_> =
-                nonempty_error(TextField::new("teacher.model_revision", revision))
-                    .into_iter()
-                    .collect();
-            errors.extend(evidence_core_errors(evidence));
-            errors.extend(evidence_binding_errors(teacher, evidence));
-            errors
-        }
-        (Some(_), None) => vec![
-            "teacher.model_revision requires independent teacher.provider_evidence".to_string(),
-        ],
-        (None, _) => Vec::new(),
+    let mut errors = Vec::new();
+    if let Some(evidence) = teacher.provider_evidence.as_ref() {
+        errors.extend(evidence_core_errors(evidence));
+        errors.extend(evidence_binding_errors(teacher, evidence));
     }
+    match (&teacher.model_revision, &teacher.provider_evidence) {
+        (Some(revision), Some(_)) => {
+            errors.extend(nonempty_error(TextField::new(
+                "teacher.model_revision",
+                revision,
+            )));
+        }
+        (Some(_), None) => errors.push(
+            "teacher.model_revision requires independent teacher.provider_evidence".to_string(),
+        ),
+        (None, _) => {}
+    }
+    errors
 }
 
 fn teacher_provenance_errors(teacher: &TeacherProvenanceV2) -> Vec<String> {

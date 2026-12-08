@@ -308,7 +308,8 @@ pub fn write_provider_evidence(spec: ProviderEvidenceSpec<'_>) -> PathBuf {
         "model_identity":"DeepSeek V4.1 Flash",
         "model_revision":spec.revision,
         "records_artifact_sha256":spec.artifact_binding.unwrap_or(spec.artifact_sha256),
-        "thread_id":spec.thread_id
+        "thread_id":spec.thread_id,
+        "run_id":"run-synthetic"
     });
     let path = spec.temp.join(format!(
         "provider-evidence-{}.json",
@@ -316,6 +317,14 @@ pub fn write_provider_evidence(spec: ProviderEvidenceSpec<'_>) -> PathBuf {
     ));
     fs::write(&path, serde_json::to_vec_pretty(&evidence).unwrap()).unwrap();
     path
+}
+
+pub fn mutate_provider_evidence(path: &Path, mutate: impl FnOnce(&mut Value)) {
+    let mut evidence: Value =
+        serde_json::from_str(&fs::read_to_string(path).expect("provider evidence reads"))
+            .expect("provider evidence parses");
+    mutate(&mut evidence);
+    fs::write(path, serde_json::to_vec_pretty(&evidence).unwrap()).unwrap();
 }
 
 pub fn evidence_for_artifact(temp: &Path, name: &str, artifact_sha256: &str) -> PathBuf {

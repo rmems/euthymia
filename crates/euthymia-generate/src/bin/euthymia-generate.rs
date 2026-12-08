@@ -7,8 +7,8 @@ use clap::{Args, Parser, Subcommand};
 use euthymia_generate::campaign::{
     AuditEventInput, CampaignState, InputHashes, LaneStatus, RetryRefusalInput, UsageMetadata,
     initialize_or_load, materialize_batch, normalized_text_hash, quality_report, reconcile_usage,
-    record_audit_event, record_retry_refusal, record_usage, refresh_summary, reserve_export_budget,
-    save_batch, save_campaign,
+    record_audit_event, record_retry_refusal, record_usage, reserve_export_budget,
+    save_batch_progress, save_campaign,
 };
 use euthymia_generate::hyperagent_task::{
     build_task_pack, download_instructions, validate_task_pack,
@@ -18,7 +18,7 @@ use euthymia_generate::hyperagent_web::{
 };
 use euthymia_generate::plan::{CampaignPlan, build_plan};
 use euthymia_generate::procedural::{
-    coverage_report, generate_batch_records, mark_batch_written, validate_records,
+    coverage_report, diversity_report, generate_batch_records, mark_batch_written, validate_records,
 };
 use euthymia_generate::rights::load_rights;
 use euthymia_generate::taxonomy::{Taxonomy, load_taxonomy};

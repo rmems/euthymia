@@ -686,3 +686,32 @@ fn privacy_rejected_v2_row_is_redacted_and_hash_consistent() {
         redacted.provenance.content_sha256
     );
 }
+
+#[test]
+fn duplicate_valid_v2_teacher_ids_across_files_fail_before_admission() {
+    let temp = test_dir("duplicate-v2-teacher-id");
+    let first_batch = temp.join("candidate-a.jsonl");
+    let second_batch = temp.join("candidate-b.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let first = v2_row("eu-brk-500001");
+    let mut second_value: Value = serde_json::from_str(&first).expect("row parses");
+    second_value["response"] =
+        json!("A conflicting response with the same teacher scenario identity.");
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(second_value.clone()).expect("conflicting v2 row parses");
+    second_value["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    write_lines(&first_batch, &[first]);
+    write_lines(&second_batch, &[second_value.to_string()]);
+    fs::write(&scores, "").expect("empty score file writes");
+
+    let output = run_admit(&admit_args(
+        &scores,
+        "duplicate-v2",
+        &temp,
+        &[&first_batch, &second_batch],
+    ));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate scenario_id"));
+    assert!(!temp.join("admission_report.json").exists());
+}

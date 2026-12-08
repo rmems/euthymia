@@ -211,3 +211,24 @@ fn content_hash_mismatch_is_rejected() {
             .any(|error| error.contains("does not match the canonical record content"))
     );
 }
+
+#[test]
+fn thread_only_provider_evidence_is_not_valid_schema_v2_evidence() {
+    let mut record = teacher_record();
+    record
+        .provenance
+        .teacher
+        .as_mut()
+        .unwrap()
+        .provider_evidence
+        .as_mut()
+        .unwrap()
+        .records_artifact_sha256 = None;
+    record.provenance.content_sha256 = canonical_record_content_sha256(&record);
+    let errors = errors(&record);
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("records_artifact_sha256 is required"))
+    );
+}

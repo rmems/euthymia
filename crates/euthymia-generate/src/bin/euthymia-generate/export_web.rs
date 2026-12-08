@@ -146,9 +146,7 @@ fn commit_export_batch(
     }
     batch.exported_artifact_sha256 = Some(commit.pack.pack_sha256.clone());
     batch.rights_snapshot_sha256 = Some(commit.rights_sha256.to_string());
-    refresh_summary(campaign, batch);
-    save_campaign(commit.state_dir, campaign)?;
-    save_batch(commit.state_dir, batch)
+    save_batch_progress(commit.state_dir, campaign, batch)
 }
 
 struct PreparedExport {

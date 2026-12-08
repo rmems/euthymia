@@ -24,6 +24,7 @@ pub fn refresh_summary(campaign: &mut CampaignState, batch: &BatchState) {
             + batch.count(|task| task.procedural_status, LaneStatus::Duplicate)
             + batch.duplicate_artifact_rows;
         summary.quarantined = batch.quarantined;
+        summary.checkpoint_generation = batch.generation;
     }
     recompute_telemetry(campaign);
 }
@@ -83,6 +84,7 @@ pub(crate) fn reset_summary(summary: &mut BatchSummary) {
     summary.rejected = 0;
     summary.duplicate = 0;
     summary.quarantined = false;
+    summary.checkpoint_generation = 0;
 }
 
 pub fn normalized_text_hash(user_message: &str, response: &str) -> String {

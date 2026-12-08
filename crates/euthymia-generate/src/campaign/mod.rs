@@ -14,5 +14,8 @@ pub use state::{
     CampaignState, ImportedArtifactState, InputHashes, LaneStatus, LedgerEntry, TaskState,
     Telemetry,
 };
-pub use store::{initialize_or_load, load_batch, materialize_batch, save_batch, save_campaign};
+pub use store::{
+    initialize_or_load, load_batch, materialize_batch, save_batch, save_batch_progress,
+    save_campaign,
+};
 pub use telemetry::{normalized_text_hash, refresh_summary, register_content_hash};

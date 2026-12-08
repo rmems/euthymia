@@ -163,7 +163,10 @@ impl DecisionAccumulators {
     }
 }
 
-fn accumulate_decision(accumulators: &mut DecisionAccumulators, mut decision: Decision) {
+fn accumulate_decision(
+    accumulators: &mut DecisionAccumulators,
+    mut decision: Decision,
+) -> Result<()> {
     accumulators.schema_versions.extend(
         decision
             .record
@@ -187,18 +190,23 @@ fn accumulate_decision(accumulators: &mut DecisionAccumulators, mut decision: De
             accumulators.rejected.extend(decision.record.take());
         }
     }
-    accumulators.rows.insert(
-        decision.scenario_id.clone(),
-        row_verdict(decision, output_written),
+    let scenario_id = decision.scenario_id.clone();
+    ensure!(
+        accumulators
+            .rows
+            .insert(scenario_id.clone(), row_verdict(decision, output_written))
+            .is_none(),
+        "duplicate admission report row for {scenario_id}"
     );
+    Ok(())
 }
 
-fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcome {
+fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> Result<BatchOutcome> {
     let mut accumulators = DecisionAccumulators::new();
     for decision in decisions {
-        accumulate_decision(&mut accumulators, decision);
+        accumulate_decision(&mut accumulators, decision)?;
     }
-    BatchOutcome {
+    Ok(BatchOutcome {
         admitted: accumulators.admitted,
         rejected: accumulators.rejected,
         rows: accumulators.rows,
@@ -209,7 +217,7 @@ fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcom
             per_rule: accumulators.per_rule,
         },
         schema_versions: accumulators.schema_versions,
-    }
+    })
 }
 
 pub(super) struct BatchSources {
@@ -409,7 +417,7 @@ pub(super) fn write_batch(
     decisions: Vec<Decision>,
 ) -> Result<AdmissionOutputs> {
     let input_rows = decisions.len();
-    let mut outcome = collect_decisions(decisions, input_rows);
+    let mut outcome = collect_decisions(decisions, input_rows)?;
     let report = build_report(config, sources, &mut outcome);
     write_outputs(config, &report, &outcome)
 }

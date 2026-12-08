@@ -49,7 +49,6 @@ fn record_ingest_failure(
     if kind == "ingest_conflict_rejected" {
         batch.duplicate_artifact_rows = batch.duplicate_artifact_rows.saturating_add(affected_rows);
     }
-    refresh_summary(campaign, batch);
     let audit_detail = audit_rejection_detail(&detail, exact_row_count);
     record_audit_event(
         campaign,
@@ -60,8 +59,7 @@ fn record_ingest_failure(
             timestamp: &utc_now_timestamp(),
         },
     );
-    save_campaign(context.state_dir, campaign)?;
-    save_batch(context.state_dir, batch)
+    save_batch_progress(context.state_dir, campaign, batch)
 }
 
 fn imported_jsonl(
@@ -193,9 +191,7 @@ fn commit_imported_batch(
         commit.artifact_sha256.to_string(),
         commit.batch_id.to_string(),
     );
-    refresh_summary(campaign, batch);
-    save_campaign(commit.state_dir, campaign)?;
-    save_batch(commit.state_dir, batch)
+    save_batch_progress(commit.state_dir, campaign, batch)
 }
 
 fn load_ingest_batch(

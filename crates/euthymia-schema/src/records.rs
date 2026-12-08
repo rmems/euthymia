@@ -31,6 +31,32 @@ pub const SCENARIO_ID_V2_PATTERN: &str = r"^eu-(brk|ang|dis|rec|jel|bnd|fal)-[0-
 /// `pair_id` pattern for DPO records (D8).
 pub const PAIR_ID_PATTERN: &str = r"^eu-dpo-[0-9]{3}$";
 
+fn valid_sft_scenario_id(id: &str, min_digits: usize, max_digits: usize) -> bool {
+    let Some((prefix, digits)) = id.rsplit_once('-') else {
+        return false;
+    };
+    let valid_family = prefix.strip_prefix("eu-").is_some_and(|code| {
+        crate::enums::Family::ALL
+            .iter()
+            .any(|family| family.id_code() == code)
+    });
+    valid_family
+        && (min_digits..=max_digits).contains(&digits.len())
+        && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Validate the strict schema-v1 SFT scenario identifier contract.
+pub fn valid_sft_scenario_id_v1(id: &str) -> bool {
+    valid_sft_scenario_id(id, 3, 3)
+}
+
+/// Validate the schema-v2 SFT scenario identifier contract. The v2 contract is
+/// a strict superset of v1 IDs, so mixed-version admission input uses this to
+/// detect duplicates before dispatching each row to its exact schema.
+pub fn valid_sft_scenario_id_v2(id: &str) -> bool {
+    valid_sft_scenario_id(id, 3, 7)
+}
+
 /// ISO calendar date (`YYYY-MM-DD`) for provenance/verification timestamps.
 const ISO_DATE_PATTERN: &str = r"^\d{4}-\d{2}-\d{2}$";
 

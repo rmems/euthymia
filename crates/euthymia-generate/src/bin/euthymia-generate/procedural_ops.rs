@@ -3,6 +3,7 @@ use super::*;
 struct ProceduralArtifacts {
     jsonl: String,
     coverage_bytes: Vec<u8>,
+    diversity_bytes: Vec<u8>,
     run_bytes: Vec<u8>,
 }
 
@@ -39,6 +40,7 @@ fn validate_procedural_novelty(
 
 fn procedural_artifacts(
     records: &[euthymia_schema::records::SftRecordV2],
+    slots: &[euthymia_generate::plan::SlotBlueprint],
     config: &GenerationConfig,
     taxonomy: &Taxonomy,
     facts: ProceduralRunFacts<'_>,
@@ -49,6 +51,8 @@ fn procedural_artifacts(
         "procedural batch exceeds configured output byte bound"
     );
     let coverage_bytes = serde_json::to_vec_pretty(&coverage_report(records, taxonomy))?;
+    let diversity_bytes =
+        serde_json::to_vec_pretty(&diversity_report(records, slots, config.seed))?;
     let run_bytes = serde_json::to_vec_pretty(&json!({
         "schema":"euthymia-generation-run-v1",
         "campaign_id":facts.campaign_id,
@@ -69,6 +73,7 @@ fn procedural_artifacts(
     Ok(ProceduralArtifacts {
         jsonl,
         coverage_bytes,
+        diversity_bytes,
         run_bytes,
     })
 }
@@ -87,6 +92,10 @@ fn write_procedural_artifacts(
                 output_dir.join("coverage-report.json"),
                 &artifacts.coverage_bytes,
             )?;
+            fs::write(
+                output_dir.join("diversity-report.json"),
+                &artifacts.diversity_bytes,
+            )?;
             fs::write(output_dir.join("run.json"), &artifacts.run_bytes)?;
             Ok(())
         },
@@ -100,6 +109,11 @@ fn write_procedural_artifacts(
                 &output_dir.join("coverage-report.json"),
                 &artifacts.coverage_bytes,
                 "coverage report",
+            )?;
+            ensure_file_bytes(
+                &output_dir.join("diversity-report.json"),
+                &artifacts.diversity_bytes,
+                "diversity report",
             )?;
             ensure_file_bytes(
                 &output_dir.join("run.json"),
@@ -123,9 +137,7 @@ fn commit_procedural_batch(
             record.scenario_id.clone(),
         );
     }
-    refresh_summary(campaign, batch);
-    save_campaign(state_dir, campaign)?;
-    save_batch(state_dir, batch)
+    save_batch_progress(state_dir, campaign, batch)
 }
 
 struct PreparedProcedural {
@@ -205,9 +217,11 @@ fn prepare_procedural(args: &ProceduralArgs) -> Result<PreparedProcedural> {
         batch_id: &batch_id,
         hashes: &hashes,
     })?;
+    let slots = plan.slots(batch.slot_start, batch.slot_end)?;
     let run_id = run_id(&config, &hashes);
     let artifacts = procedural_artifacts(
         &records,
+        &slots,
         &config,
         &taxonomy,
         ProceduralRunFacts {

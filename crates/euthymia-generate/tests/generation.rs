@@ -176,6 +176,57 @@ fn assert_quotas_and_axis_caps(rows: &[SftRecordV2], config: &Path) {
     }));
 }
 
+fn assert_campaign_diversity(rows: &[SftRecordV2], config: &Path) {
+    let generation = generation_config(config);
+    let taxonomy =
+        euthymia_generate::taxonomy::load_taxonomy(&generation, &workspace_root()).unwrap();
+    let plan = euthymia_generate::plan::build_plan(
+        &taxonomy,
+        generation.campaign.target_candidates,
+        generation.campaign.batch_size,
+        generation.seed,
+    )
+    .unwrap();
+    let slots = plan
+        .slots(0, generation.campaign.target_candidates)
+        .unwrap();
+    let report = euthymia_generate::procedural::diversity_report(rows, &slots, generation.seed);
+    assert_eq!(report["row_count"], 250);
+    assert_eq!(report["exact_prompts"]["unique"], 250);
+    assert_eq!(report["prompt_template_combinations"]["unique"], 250);
+    assert!(
+        report["exact_responses"]["unique"].as_u64().unwrap() >= 245,
+        "exact responses remain meaningfully unique: {report}"
+    );
+    assert!(
+        report["response_template_combinations"]["unique"]
+            .as_u64()
+            .unwrap()
+            >= 245,
+        "response template combinations remain meaningfully diverse: {report}"
+    );
+    assert!(
+        report["repeated_phrases"]["unique_long_clauses"]
+            .as_u64()
+            .unwrap()
+            > 500,
+        "long-clause inventory is much broader than the original templates: {report}"
+    );
+    assert!(
+        report["repeated_phrases"]["max_repetition"]
+            .as_u64()
+            .unwrap()
+            <= 75,
+        "long-clause repetition stays well below the old hundred-row level: {report}"
+    );
+    assert!(
+        report["limitations"]
+            .as_str()
+            .unwrap()
+            .contains("not a substitute for teacher or human-authored variety")
+    );
+}
+
 fn assert_pre_admission(temp: &Path, jsonl: &str) {
     let pooled = temp.join("pooled.jsonl");
     fs::write(&pooled, jsonl).unwrap();
@@ -223,6 +274,7 @@ fn procedural_campaign_is_reproducible_schema_valid_and_pre_admission() {
     assert_schema_valid(&first_jsonl);
     let rows = parse_rows(&first_jsonl);
     assert_unique_natural_rows(&rows);
+    assert_campaign_diversity(&rows, &config);
     assert_quotas_and_axis_caps(&rows, &config);
     assert_pre_admission(first.path(), &first_jsonl);
 }

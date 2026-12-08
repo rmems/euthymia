@@ -106,7 +106,7 @@ pub(crate) fn family_code_error(scenario_id: &str, family: Family) -> Option<Str
 
 /// `YYYY-MM-DD` is enforced by the schema pattern; this checks the date
 /// actually exists (no `2026-02-30`).
-pub(crate) fn valid_calendar_date(date: &str) -> bool {
+pub fn valid_calendar_date(date: &str) -> bool {
     let parts: Vec<&str> = date.split('-').collect();
     let [Ok(year), Ok(month), Ok(day)] = [
         parts.first().unwrap_or(&"").parse::<u32>(),
@@ -136,8 +136,91 @@ pub(crate) fn valid_calendar_date(date: &str) -> bool {
     (1..=days_in_month).contains(&day)
 }
 
+/// Validate lowercase hexadecimal SHA-256 text.
+pub fn lowercase_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 pub(crate) fn calendar_date_error(field: &str, date: &str) -> Option<String> {
     (!valid_calendar_date(date)).then(|| format!("{field} {date:?} is not a real calendar date"))
+}
+
+fn two_digits(bytes: &[u8], start: usize) -> Option<u32> {
+    std::str::from_utf8(bytes.get(start..start + 2)?)
+        .ok()?
+        .parse()
+        .ok()
+}
+
+fn valid_clock_shape(bytes: &[u8]) -> bool {
+    bytes.len() >= 8
+        && bytes[2] == b':'
+        && bytes[5] == b':'
+        && [0, 1, 3, 4, 6, 7]
+            .into_iter()
+            .all(|index| bytes[index].is_ascii_digit())
+}
+
+fn valid_clock_values(bytes: &[u8]) -> bool {
+    two_digits(bytes, 0).is_some_and(|hour| hour < 24)
+        && two_digits(bytes, 3).is_some_and(|minute| minute < 60)
+        && two_digits(bytes, 6).is_some_and(|second| second < 60)
+}
+
+fn valid_fraction(bytes: &[u8]) -> bool {
+    bytes.len() > 9 && bytes[8] == b'.' && bytes[9..].iter().all(u8::is_ascii_digit)
+}
+
+fn valid_time_core(core: &str) -> bool {
+    let bytes = core.as_bytes();
+    if !valid_clock_shape(bytes) || !valid_clock_values(bytes) {
+        return false;
+    }
+    bytes.len() == 8 || valid_fraction(bytes)
+}
+
+fn valid_offset_shape(bytes: &[u8]) -> bool {
+    bytes.len() == 6
+        && matches!(bytes[0], b'+' | b'-')
+        && bytes[3] == b':'
+        && [1, 2, 4, 5]
+            .into_iter()
+            .all(|index| bytes[index].is_ascii_digit())
+}
+
+fn valid_offset_values(bytes: &[u8]) -> bool {
+    two_digits(bytes, 1).is_some_and(|hour| hour <= 23)
+        && two_digits(bytes, 4).is_some_and(|minute| minute < 60)
+}
+
+fn valid_timezone_offset(offset: &str) -> bool {
+    let bytes = offset.as_bytes();
+    valid_offset_shape(bytes) && valid_offset_values(bytes)
+}
+
+/// Validate a timezone-aware RFC3339 timestamp without relying on host timezone
+/// or clock libraries. Leap seconds are not accepted.
+pub fn valid_timezone_timestamp(value: &str) -> bool {
+    if !value.is_ascii() {
+        return false;
+    }
+    let Some((date, time)) = value.split_once('T') else {
+        return false;
+    };
+    if !valid_calendar_date(date) {
+        return false;
+    }
+    if let Some(core) = time.strip_suffix('Z') {
+        return valid_time_core(core);
+    }
+    if time.len() > 6 {
+        let split = time.len() - 6;
+        return valid_time_core(&time[..split]) && valid_timezone_offset(&time[split..]);
+    }
+    false
 }
 
 fn provenance_errors(provenance: &Provenance) -> Option<String> {

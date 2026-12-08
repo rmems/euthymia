@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use euthymia_schema::enums::CriticalFailure;
+use euthymia_schema::records::valid_sft_scenario_id_v2;
 use euthymia_schema::validator::{RecordKind, record_id};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -73,16 +74,6 @@ impl FileScorer {
         let entries = parse_score_entries(&text, path)?;
         Ok(Self { entries, source })
     }
-}
-
-fn safe_scenario_id(id: &str) -> bool {
-    let [b'e', b'u', b'-', family @ .., b'-', a, b, c] = id.as_bytes() else {
-        return false;
-    };
-    matches!(
-        family,
-        b"brk" | b"ang" | b"dis" | b"rec" | b"jel" | b"bnd" | b"fal"
-    ) && [a, b, c].into_iter().all(u8::is_ascii_digit)
 }
 
 fn parse_score(line: &str) -> Result<ScoreEntry> {
@@ -156,7 +147,7 @@ fn read_input_file(path: &Path) -> Result<(InputFileReport, Vec<BatchLine>)> {
             line_number: index + 1,
             line: line.to_string(),
             scenario_id: record_id(line, RecordKind::Sft)
-                .filter(|id| safe_scenario_id(id))
+                .filter(|id| valid_sft_scenario_id_v2(id))
                 .unwrap_or_else(|| format!("<unidentified:{}:{}>", path.display(), index + 1)),
         })
         .collect();

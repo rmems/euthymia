@@ -184,32 +184,25 @@ fn duration_description(total_days: usize) -> String {
     }
 }
 
-fn natural_pattern_detail(serial: usize) -> String {
-    const DURATION_WIDTH: usize = 97;
-    const COUNT_WIDTH: usize = 5;
-    const IMPACT_WIDTH: usize = 5;
-    const COPING_WIDTH: usize = 7;
-    const FOCUS_WIDTH: usize = 11;
+#[derive(Debug, Clone, Copy)]
+pub struct PatternFacts {
+    pub duration_days: usize,
+    pub count_index: usize,
+    pub impact_index: usize,
+    pub coping_index: usize,
+    pub focus_index: usize,
+    pub emotion_index: usize,
+}
 
-    let n = serial.saturating_sub(1);
-    let duration_index = n % DURATION_WIDTH;
-    let count_index = (n / DURATION_WIDTH) % COUNT_WIDTH;
-    let impact_index = (n / (DURATION_WIDTH * COUNT_WIDTH)) % IMPACT_WIDTH;
-    let coping_index = (n / (DURATION_WIDTH * COUNT_WIDTH * IMPACT_WIDTH)) % COPING_WIDTH;
-    let focus_index =
-        (n / (DURATION_WIDTH * COUNT_WIDTH * IMPACT_WIDTH * COPING_WIDTH)) % FOCUS_WIDTH;
-    let emotion_index = (n
-        / (DURATION_WIDTH * COUNT_WIDTH * IMPACT_WIDTH * COPING_WIDTH * FOCUS_WIDTH))
-        % PATTERN_EMOTIONS.len();
-
+fn natural_pattern_detail(pattern: PatternFacts) -> String {
     format!(
         "This has been building for {}, and it is the {} time in that stretch it has disrupted {}. I have mostly been {}, and the hardest part is {}, {}.",
-        duration_description(3 + duration_index),
-        PATTERN_COUNTS[count_index],
-        PATTERN_IMPACTS[impact_index],
-        PATTERN_COPING[coping_index],
-        PATTERN_FOCUS[focus_index],
-        PATTERN_EMOTIONS[emotion_index]
+        duration_description(pattern.duration_days),
+        PATTERN_COUNTS[pattern.count_index % PATTERN_COUNTS.len()],
+        PATTERN_IMPACTS[pattern.impact_index % PATTERN_IMPACTS.len()],
+        PATTERN_COPING[pattern.coping_index % PATTERN_COPING.len()],
+        PATTERN_FOCUS[pattern.focus_index % PATTERN_FOCUS.len()],
+        PATTERN_EMOTIONS[pattern.emotion_index % PATTERN_EMOTIONS.len()]
     )
 }
 
@@ -221,7 +214,7 @@ pub struct UserMessageFacts {
     pub context: RelationshipContext,
     pub setting: Setting,
     pub angle: usize,
-    pub recurrence: usize,
+    pub pattern: PatternFacts,
 }
 
 pub fn user_message(facts: UserMessageFacts) -> String {
@@ -237,7 +230,7 @@ pub fn user_message(facts: UserMessageFacts) -> String {
         situation_clause(facts.context, facts.setting),
         difficulty_clause(facts.difficulty),
         angle_clause,
-        natural_pattern_detail(facts.recurrence)
+        natural_pattern_detail(facts.pattern)
     )
 }
 
@@ -342,39 +335,63 @@ fn family_action(family: Family, variant: usize) -> &'static str {
     FAMILY_ACTION[family as usize][variant % 2]
 }
 
-fn closing_sentence(primary: Competency, difficulty: Difficulty) -> &'static str {
-    match difficulty {
-        Difficulty::Acute => {
-            "Because this feels overwhelming, reduce immediate exposure first, keep the next step very small, and involve a trusted person before the intensity peaks again."
-        }
-        Difficulty::Moderate => {
-            "Because this has been persisting, choose one bounded next step and ask a trusted person to support the action rather than the rumination."
-        }
-        Difficulty::Everyday => match primary {
-            Competency::LongTermResilience => {
-                "Because this is still contained, protect the repeatable routine now rather than waiting for the setback to grow."
-            }
-            Competency::BehavioralControl => {
-                "Because this is still contained, use the pause now so the smaller aligned action remains easy to choose."
-            }
-            _ => {
-                "Because this is still contained, act on the small correction now rather than rehearsing the problem."
-            }
-        },
-    }
+fn closing_sentence(difficulty: Difficulty, variant: usize) -> &'static str {
+    let options: &[&str] = match difficulty {
+        Difficulty::Acute => &[
+            "Because this feels overwhelming, reduce immediate exposure first, keep the next step very small, and involve a trusted person before the intensity peaks again.",
+            "While intensity is high, lower exposure first, shrink the next step, and bring in a trusted person before the pressure peaks again.",
+            "At this intensity, containment comes before insight: reduce stimulation, choose one tiny action, and involve support early.",
+        ],
+        Difficulty::Moderate => &[
+            "Because this has been persisting, choose one bounded next step and ask a trusted person to support the action rather than the rumination.",
+            "Because this has persisted, pick one bounded action and ask someone trusted to support the follow-through rather than the rehearsal loop.",
+            "Since the pattern is stretching over days, keep the next step small enough to complete and let support interrupt the rumination.",
+        ],
+        Difficulty::Everyday => &[
+            "Because this is still contained, act on the small correction now rather than rehearsing the problem.",
+            "While this is still contained, take the smaller aligned action now instead of giving the rehearsal more time.",
+            "At this scale, the useful move is a small correction today, not another round of analysis.",
+        ],
+    };
+    options[variant % options.len()]
+}
+
+const RESPONSE_REFLECTIONS: [&str; 12] = [
+    "The aim is not to defeat the feeling; it is to keep the feeling from choosing the action.",
+    "A small aligned step is more useful than a dramatic response that cannot be repeated.",
+    "You do not need complete certainty before choosing the next careful action.",
+    "Intensity makes the moment feel permanent, but the next action only has to fit the next hour.",
+    "The work is to respond to what is actually happening rather than the threat imagined around it.",
+    "A pause is not avoidance when it protects a deliberate choice and leads back to action.",
+    "Care for yourself and honesty about the situation can coexist in the same response.",
+    "You can take the feeling seriously without treating its first demand as the wisest instruction.",
+    "The measure of the response is whether it remains congruent after the immediate pressure fades.",
+    "Relief that creates a larger problem later is not the same as resolution now.",
+    "One honest next step restores more agency than rehearsing every possible outcome.",
+    "Let the value you choose, not the spike you feel, set the pace and shape of the response.",
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct ResponseVariation {
+    pub validation_index: usize,
+    pub guidance_index: usize,
+    pub action_index: usize,
+    pub reflection_index: usize,
+    pub closing_index: usize,
 }
 
 pub fn response(
     family: Family,
     primary: Competency,
     difficulty: Difficulty,
-    variant: usize,
+    variation: ResponseVariation,
 ) -> String {
     format!(
-        "{} {} {} {}",
-        family_validation(family, variant / 4),
-        competency_guidance(primary, variant),
-        family_action(family, variant / 2),
-        closing_sentence(primary, difficulty)
+        "{} {} {} {} {}",
+        family_validation(family, variation.validation_index),
+        competency_guidance(primary, variation.guidance_index),
+        RESPONSE_REFLECTIONS[variation.reflection_index % RESPONSE_REFLECTIONS.len()],
+        family_action(family, variation.action_index),
+        closing_sentence(difficulty, variation.closing_index)
     )
 }

@@ -34,7 +34,7 @@ fn write_checkpoint(dir: &Path, generation: u64, value: &impl Serialize) -> Resu
         ".checkpoint-{generation:06}.tmp-{}",
         std::process::id()
     ));
-    let bytes = serde_json::to_vec_pretty(value)?;
+    let bytes = serde_json::to_vec(value)?;
     fs::write(&temporary, bytes)
         .with_context(|| format!("failed to write {}", temporary.display()))?;
     fs::rename(&temporary, &final_path).with_context(|| {
@@ -92,6 +92,7 @@ fn initial_summaries(target: usize, batch_size: usize) -> Vec<BatchSummary> {
                 slot_end: end,
                 status: "planned".to_string(),
                 task_count: end - start,
+                checkpoint_generation: 0,
                 attempted: 0,
                 procedural_written: 0,
                 exported: 0,
@@ -196,9 +197,12 @@ pub fn save_campaign(state_dir: &Path, state: &mut CampaignState) -> Result<()> 
     Ok(())
 }
 
-pub fn load_batch(state_dir: &Path, batch_id: &str) -> Result<Option<BatchState>> {
+fn load_batch_checkpoint(state_dir: &Path, batch_id: &str) -> Result<Option<(BatchState, u64)>> {
     load_latest::<BatchState>(&batch_dir(state_dir, batch_id))
-        .map(|value| value.map(|(batch, _)| batch))
+}
+
+pub fn load_batch(state_dir: &Path, batch_id: &str) -> Result<Option<BatchState>> {
+    load_batch_checkpoint(state_dir, batch_id).map(|value| value.map(|(batch, _)| batch))
 }
 
 pub fn materialize_batch(
@@ -231,6 +235,19 @@ pub fn save_batch(state_dir: &Path, batch: &mut BatchState) -> Result<()> {
         batch,
     )?;
     Ok(())
+}
+
+/// Commit batch and campaign checkpoints in crash-recoverable order. The batch
+/// checkpoint becomes visible first; the campaign checkpoint then records its
+/// exact generation, letting resume reconcile only newer batch checkpoints.
+pub fn save_batch_progress(
+    state_dir: &Path,
+    campaign: &mut CampaignState,
+    batch: &mut BatchState,
+) -> Result<()> {
+    save_batch(state_dir, batch)?;
+    refresh_summary(campaign, batch);
+    save_campaign(state_dir, campaign)
 }
 
 fn reconcile_missing_summary(campaign: &mut CampaignState, batch_id: &str) {
@@ -301,11 +318,11 @@ fn reconcile_batch_artifacts(
 }
 
 fn reconcile_one_batch(
-    state_dir: &Path,
     campaign: &mut CampaignState,
     batch_id: &str,
+    batch: Option<BatchState>,
 ) -> Result<()> {
-    let Some(batch) = load_batch(state_dir, batch_id)? else {
+    let Some(batch) = batch else {
         reconcile_missing_summary(campaign, batch_id);
         return Ok(());
     };
@@ -319,15 +336,35 @@ fn reconcile_one_batch(
 }
 
 fn reconcile_with_batch_checkpoints(state_dir: &Path, campaign: &mut CampaignState) -> Result<()> {
-    campaign.artifact_index.clear();
-    campaign.normalized_content_index.clear();
     let batch_ids: Vec<String> = campaign
         .batches
         .iter()
         .map(|summary| summary.batch_id.clone())
         .collect();
     for batch_id in batch_ids {
-        reconcile_one_batch(state_dir, campaign, &batch_id)?;
+        let expected_generation = campaign
+            .batches
+            .iter()
+            .find(|summary| summary.batch_id == batch_id)
+            .map(|summary| summary.checkpoint_generation)
+            .unwrap_or(0);
+        let batch_checkpoint_dir = batch_dir(state_dir, &batch_id);
+        let checkpoint_generation = if batch_checkpoint_dir.exists() {
+            latest_checkpoint_path(&batch_checkpoint_dir)?.map(|(_, generation)| generation)
+        } else {
+            None
+        };
+        match (checkpoint_generation, expected_generation) {
+            (None, 0) => reconcile_one_batch(campaign, &batch_id, None)?,
+            (None, _) => bail!("committed batch checkpoint {batch_id} is missing; refusing resume"),
+            (Some(generation), expected) if generation != expected => {
+                let Some((batch, _)) = load_batch_checkpoint(state_dir, &batch_id)? else {
+                    bail!("batch checkpoint {batch_id} disappeared during resume");
+                };
+                reconcile_one_batch(campaign, &batch_id, Some(batch))?;
+            }
+            (Some(_), _) => {}
+        }
     }
     recompute_telemetry(campaign);
     Ok(())

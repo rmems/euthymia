@@ -91,7 +91,13 @@ every nonzero family/competency taxonomy cell, preserves exact quotas at the
 larger targets. The offline tests exercise capacity planning for 250, 1,000,
 5,000, 20,000, 50,000, and 100,000 candidates without materializing a corpus.
 Generation and export operate one bounded batch at a time rather than loading a
-whole campaign into memory.
+whole campaign into memory. Capacity-planning tests cover up to 1,000,000
+candidates; that is planning capacity, not proof of operational generation at
+that scale. Synthetic checkpoint-resume tests currently provide operational
+evidence at 1K, 10K, and 100K candidate capacity without generating a real
+dataset. Checkpoint storage and the campaign-wide duplicate indexes still grow
+linearly with committed candidates; larger production use needs measurement on
+the operator's target hardware before being treated as proven capacity.
 
 State is versioned and append-only:
 
@@ -102,7 +108,12 @@ State is versioned and append-only:
   entries, and statuses are stable across resume;
 - changing the config, taxonomy, contract, template descriptor, or generation
   implementation makes resume fail closed. Create a new state directory or a
-  reviewed versioned amendment instead.
+  reviewed versioned amendment instead;
+- batch checkpoints commit before the campaign checkpoint that records their
+  exact generation. Resume reconciles only missing or newer batch checkpoints
+  instead of reparsing every committed batch. This is crash-window recovery,
+  not protection against an operator or attacker editing checkpoint files in
+  place.
 
 ## Procedural lane: offline smoke
 
@@ -123,11 +134,21 @@ cargo run -p euthymia-schema --bin euthymia-validate -- sft \
 ```
 
 The batch directory contains compact LF JSONL candidates, a coverage report,
-and `run.json`. Candidates carry schema version 2, deterministic provenance,
+a diversity report, and `run.json`. Candidates carry schema version 2,
+deterministic provenance,
 taxonomy cell/hash, run ID, canonical content SHA-256, and
 `verification.status = pending`. Re-running the same command with the same state
 and configuration reproduces the same bytes in a fresh independent output root.
 Re-running a committed batch into the same output directory is refused.
+
+The diversity report counts exact prompts/responses, prompt/response template
+combinations, and repeated long clauses. Procedural diversity is deliberately
+bounded: it varies seed-selected curated axes such as trigger, duration,
+recurrence, impact, coping behavior, focus, emotion, validation, guidance,
+reflection, action, and closing. Exact diversity is high at the 250-row
+calibration scale, but the finite clause inventory becomes increasingly visible
+at larger scales. Procedural output is a controlled calibration/backbone lane,
+not a substitute for teacher-generated or human-authored variety.
 
 Omit `--batch-id` to select the first unfinished batch. A completed batch is
 never rewritten. Output batches are assembled in a hidden staging directory and
@@ -227,10 +248,12 @@ cargo run -p euthymia-generate -- ingest-web \
 it does not make the rows trainable or exportable. When present, the evidence
 must use schema `euthymia-hyperagent-web-provider-evidence-v1`, be independent
 of the generated artifact, bind the exact artifact SHA-256, match the thread ID
-when present, and match the exact configured/registered revision. Evidence with
-no revision claim, or a revision claim without a configured/registered
-expectation, remains quarantined rather than fail-open. A display model name is
-never revision evidence.
+and run ID when present, and match the exact configured/registered revision. Thread-only
+evidence is insufficient for a non-quarantined import: the exact records
+artifact digest is required. Such insufficient evidence is not copied into
+candidate provenance as valid evidence. Evidence with no revision claim, or a
+revision claim without a configured/registered expectation, remains quarantined
+rather than fail-open. A display model name is never revision evidence.
 
 Import validates before writing candidates:
 
@@ -253,8 +276,11 @@ A failed import writes no candidate output. Successful rows remain raw schema v2
 candidates with pending verification. Import output copies the original records,
 manifest, and provider evidence byte-for-byte beside `candidates.jsonl` and
 writes `run.json` with rights/eligibility/quarantine facts. Re-importing the
-same final artifact is idempotent; importing a conflicting artifact for an
-already imported task fails closed and remains visible in checkpoints/reports.
+same final artifact is idempotent only after the incoming manifest, provider
+evidence, and rights evidence have been validated and their digests match the
+committed import. Altered evidence for unchanged JSONL is a conflict, not a
+silent success. Importing a conflicting artifact for an already imported task
+fails closed and remains visible in checkpoints/reports.
 
 ## Usage ledger and reconciliation
 

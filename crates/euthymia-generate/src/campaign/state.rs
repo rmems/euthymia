@@ -166,6 +166,8 @@ pub struct BatchSummary {
     pub status: String,
     pub task_count: usize,
     #[serde(default)]
+    pub checkpoint_generation: u64,
+    #[serde(default)]
     pub attempted: usize,
     pub procedural_written: usize,
     pub exported: usize,

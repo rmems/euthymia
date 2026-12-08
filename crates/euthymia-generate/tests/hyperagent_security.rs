@@ -214,3 +214,38 @@ fn artifact_tampering_fallback_unknown_fields_and_bad_evidence_fail_before_write
     assert_rejection_audit(&fixture);
     assert_no_import_output(&fixture);
 }
+
+#[test]
+fn provider_evidence_reused_across_artifacts_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (_first_records, _first_manifest, first_hash, first_evidence) =
+        write_standard_artifact(temp.path(), &fixture, "first.jsonl", &[0]);
+    let (second_records, second_manifest, second_hash, _second_evidence) =
+        write_standard_artifact(temp.path(), &fixture, "second.jsonl", &[1]);
+    assert_ne!(first_hash, second_hash);
+
+    let output = run_generate(&ingest_args(
+        &fixture,
+        &second_records,
+        &second_manifest,
+        Some(&first_evidence),
+    ));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not bound"));
+}
+
+#[test]
+fn provider_evidence_with_wrong_run_identity_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, _hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "run-evidence.jsonl", &[0]);
+    mutate_provider_evidence(&evidence, |evidence_json| {
+        evidence_json["run_id"] = "different-run".into();
+    });
+
+    let output = run_generate(&ingest_args(&fixture, &records, &manifest, Some(&evidence)));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exact web run"));
+}

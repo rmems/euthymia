@@ -240,25 +240,27 @@ struct WrittenImport {
     evidence: ImportEvidence,
 }
 
-fn write_imported_output(
-    result: &euthymia_generate::hyperagent_web::WebIngestResult,
-    config: &GenerationConfig,
-    paths: &WebIngestPaths,
-    output_root: &Path,
-    batch_id: &str,
-) -> Result<WrittenImport> {
-    let jsonl = imported_jsonl(result, config)?;
-    let artifact_sha256 = report_hash(result, "records_artifact_sha256")?.to_string();
-    let ingest_run_bytes = serde_json::to_vec_pretty(&result.report)?;
+struct ImportedOutputContext<'a> {
+    result: &'a euthymia_generate::hyperagent_web::WebIngestResult,
+    config: &'a GenerationConfig,
+    paths: &'a WebIngestPaths,
+    output_root: &'a Path,
+    batch_id: &'a str,
+}
+
+fn write_imported_output(context: ImportedOutputContext<'_>) -> Result<WrittenImport> {
+    let jsonl = imported_jsonl(context.result, context.config)?;
+    let artifact_sha256 = report_hash(context.result, "records_artifact_sha256")?.to_string();
+    let ingest_run_bytes = serde_json::to_vec_pretty(&context.result.report)?;
     let output_dir = write_import_output(ImportOutputInput {
-        paths,
-        output_root,
-        batch_id,
+        paths: context.paths,
+        output_root: context.output_root,
+        batch_id: context.batch_id,
         artifact_sha256: &artifact_sha256,
         jsonl: &jsonl,
         run_bytes: &ingest_run_bytes,
     })?;
-    let evidence = import_evidence(result, &artifact_sha256)?;
+    let evidence = import_evidence(context.result, &artifact_sha256)?;
     Ok(WrittenImport {
         artifact_sha256,
         output_dir,
@@ -287,7 +289,13 @@ pub(super) fn ingest_web_command(args: IngestWebArgs) -> Result<()> {
         println!("artifact already imported for {batch_id}; idempotent re-import made no changes");
         return Ok(());
     }
-    let written = write_imported_output(&result, &config, &paths, &output_root, &batch_id)?;
+    let written = write_imported_output(ImportedOutputContext {
+        result: &result,
+        config: &config,
+        paths: &paths,
+        output_root: &output_root,
+        batch_id: &batch_id,
+    })?;
     commit_imported_batch(
         &mut campaign,
         &mut batch,

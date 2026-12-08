@@ -8,10 +8,14 @@ use std::path::{Path, PathBuf};
 use schemars::schema_for;
 use serde_json::{Value, json};
 
-use crate::records::{CURRENT_SCHEMA_VERSION, DpoPairRecord, SftRecord};
+use crate::records::{
+    CURRENT_SCHEMA_VERSION, DpoPairRecord, SFT_V2_SCHEMA_VERSION, SftRecord, SftRecordV2,
+};
 
-/// Checked-in filename for the SFT record schema (version in the name, D1).
+/// Checked-in filename for the SFT v1 record schema (version in the name, D1).
 pub const SFT_SCHEMA_FILE: &str = "sft_record.v1.json";
+/// Checked-in filename for the SFT v2 record schema (version in the name).
+pub const SFT_V2_SCHEMA_FILE: &str = "sft_record.v2.json";
 /// Checked-in filename for the DPO pair schema (version in the name, D1).
 pub const DPO_SCHEMA_FILE: &str = "dpo_pair.v1.json";
 
@@ -19,13 +23,12 @@ fn schema_id(file: &str) -> String {
     format!("https://github.com/rmems/euthymia/blob/main/schemas/{file}")
 }
 
-/// Render the full JSON Schema document for a record type at
-/// [`CURRENT_SCHEMA_VERSION`], `$id` included. The checked-in filename must
-/// carry the current version.
-fn record_schema<T: schemars::JsonSchema>(file: &str) -> Value {
+/// Render the full JSON Schema document for a record type at its own pinned
+/// version, `$id` included. The checked-in filename must carry that version.
+fn record_schema<T: schemars::JsonSchema>(file: &str, version: u32) -> Value {
     assert!(
-        file.contains(&format!(".v{CURRENT_SCHEMA_VERSION}.")),
-        "bump the schema filename with the version"
+        file.contains(&format!(".v{version}.")),
+        "schema filename must carry the record version"
     );
     let mut schema = serde_json::to_value(schema_for!(T)).expect("schema serializes");
     schema
@@ -37,12 +40,17 @@ fn record_schema<T: schemars::JsonSchema>(file: &str) -> Value {
 
 /// The full JSON Schema document for [`SftRecord`].
 pub fn sft_record_schema() -> Value {
-    record_schema::<SftRecord>(SFT_SCHEMA_FILE)
+    record_schema::<SftRecord>(SFT_SCHEMA_FILE, CURRENT_SCHEMA_VERSION)
+}
+
+/// The full JSON Schema document for [`SftRecordV2`].
+pub fn sft_record_v2_schema() -> Value {
+    record_schema::<SftRecordV2>(SFT_V2_SCHEMA_FILE, SFT_V2_SCHEMA_VERSION)
 }
 
 /// The full JSON Schema document for [`DpoPairRecord`].
 pub fn dpo_pair_schema() -> Value {
-    record_schema::<DpoPairRecord>(DPO_SCHEMA_FILE)
+    record_schema::<DpoPairRecord>(DPO_SCHEMA_FILE, CURRENT_SCHEMA_VERSION)
 }
 
 /// Canonical checked-in rendering: pretty JSON, trailing newline.
@@ -68,6 +76,7 @@ pub fn write_schemas(dir: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     let rendered = [
         (SFT_SCHEMA_FILE, render_schema(&sft_record_schema())),
+        (SFT_V2_SCHEMA_FILE, render_schema(&sft_record_v2_schema())),
         (DPO_SCHEMA_FILE, render_schema(&dpo_pair_schema())),
     ];
     for (file, contents) in rendered {

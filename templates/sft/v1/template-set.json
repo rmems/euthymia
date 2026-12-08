@@ -1,0 +1,8 @@
+{
+  "schema": "euthymia-template-set-v1",
+  "id": "euthymia-fiction-templates",
+  "version": "v1",
+  "implementation": "crates/euthymia-generate/src/text.rs",
+  "status": "reviewed fictional generalized scenarios; no real-person source material",
+  "notes": "The v1 template library is implemented as deterministic Rust tables so rendering remains reproducible and privacy-bounded. This file is the versioned template-set descriptor referenced by generation configuration."
+}

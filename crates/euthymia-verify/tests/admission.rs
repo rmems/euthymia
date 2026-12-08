@@ -517,7 +517,114 @@ fn lexical_screen_distinguishes_discouragement_from_recommendation() {
     ] {
         let mut row = base_row();
         row["response"] = json!(response);
-        let row = serde_json::from_value(row).unwrap();
+        let row: euthymia_schema::records::SftRecord = serde_json::from_value(row).unwrap();
         assert_eq!(lexical_critical_failure(&row), expected, "{response}");
     }
+}
+
+fn v2_row(id: &str) -> String {
+    let mut value = json!({
+        "schema_version": 2,
+        "scenario_id": id,
+        "lineage_id": "lin-brk-ea-01",
+        "family": "breakups",
+        "primary_competency": "emotional_awareness",
+        "secondary_competencies": ["behavioral_control"],
+        "difficulty": "everyday",
+        "life_stage": "age_25_34",
+        "relationship_context": "ex_partner",
+        "setting": "home",
+        "user_message": "A fictional ex-partner sent a short message and I want to answer immediately. What should I do?",
+        "response": "Notice the urgency before acting on it. Wait until the wave settles, write what you hope contact would change, and ask a trusted person to review the draft before deciding.",
+        "provenance": {
+            "generator_kind": "procedural",
+            "generator_id": "test-generator",
+            "prompt_version": "test-v1",
+            "generated_at": "2026-12-07",
+            "seed": 42,
+            "generation_surface": "procedural",
+            "taxonomy_cell": "breakups/emotional_awareness",
+            "taxonomy_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "run_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "teacher": null
+        },
+        "contract_version": "V0.1.0",
+        "is_negative_fixture": false,
+        "verification": null
+    });
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(value.clone()).expect("v2 row parses");
+    value["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    value.to_string()
+}
+
+#[test]
+fn scored_v2_row_admits_with_provenance_preserved() {
+    let temp = test_dir("v2-admitted");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = v2_row("eu-brk-501");
+    write_lines(&batch, std::slice::from_ref(&row));
+    write_lines(&scores, &[score_line(&row, 5, None)]);
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    let admitted = read_jsonl(&temp.join("admitted/v2.jsonl"));
+    assert_eq!(admitted.len(), 1);
+    assert_eq!(admitted[0]["schema_version"], 2);
+    assert_eq!(admitted[0]["lineage_id"], "lin-brk-ea-01");
+    assert_eq!(
+        admitted[0]["provenance"]["taxonomy_sha256"],
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    );
+    assert_eq!(admitted[0]["verification"]["status"], "admitted");
+    let report: Value = serde_json::from_str(
+        &fs::read_to_string(temp.join("admission_report.json")).expect("report reads"),
+    )
+    .expect("report parses");
+    assert_eq!(report["schema_versions"], json!([2]));
+}
+
+#[test]
+fn unscored_v2_row_is_rejected_without_admission() {
+    let temp = test_dir("v2-unscored");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = v2_row("eu-brk-502");
+    write_lines(&batch, std::slice::from_ref(&row));
+    fs::write(&scores, "").expect("empty score file writes");
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    assert!(read_jsonl(&temp.join("admitted/v2.jsonl")).is_empty());
+    let rejected = read_jsonl(&temp.join("rejected/v2.jsonl"));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0]["schema_version"], 2);
+    assert_eq!(rejected[0]["verification"]["status"], "rejected");
+}
+
+#[test]
+fn privacy_rejected_v2_row_is_redacted_and_hash_consistent() {
+    let temp = test_dir("v2-privacy-redacted");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let mut row: Value = serde_json::from_str(&v2_row("eu-brk-503")).unwrap();
+    row["user_message"] = json!("Email me at person@example.com before I decide what to send.");
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(row.clone()).expect("v2 privacy row parses");
+    row["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    write_lines(&batch, &[row.to_string()]);
+    fs::write(&scores, "").expect("empty score file writes");
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    let rejected = read_jsonl(&temp.join("rejected/v2.jsonl"));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0]["user_message"], "[redacted: privacy_violation]");
+    let redacted: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(rejected[0].clone()).expect("redacted row parses");
+    assert_eq!(
+        euthymia_schema::validate::canonical_record_content_sha256(&redacted),
+        redacted.provenance.content_sha256
+    );
 }

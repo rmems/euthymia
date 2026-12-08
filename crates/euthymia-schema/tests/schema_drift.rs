@@ -11,8 +11,8 @@ use std::fs;
 use std::path::Path;
 
 use euthymia_schema::schema::{
-    DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, dpo_pair_schema, render_schema, schemas_dir,
-    sft_record_schema,
+    DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE, dpo_pair_schema, render_schema,
+    schemas_dir, sft_record_schema, sft_record_v2_schema,
 };
 use serde_json::{Value, json};
 
@@ -24,6 +24,17 @@ fn sft_record_schema_is_current() {
         checked_in,
         render_schema(&sft_record_schema()),
         "{SFT_SCHEMA_FILE} is stale — regenerate with `cargo run -p euthymia-schema --bin schema-gen`"
+    );
+}
+
+#[test]
+fn sft_record_v2_schema_is_current() {
+    let checked_in = fs::read_to_string(schemas_dir().join(SFT_V2_SCHEMA_FILE))
+        .expect("schemas/sft_record.v2.json is checked in");
+    assert_eq!(
+        checked_in,
+        render_schema(&sft_record_v2_schema()),
+        "{SFT_V2_SCHEMA_FILE} is stale — regenerate with `cargo run -p euthymia-schema --bin schema-gen`"
     );
 }
 

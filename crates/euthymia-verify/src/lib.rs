@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use euthymia_schema::enums::CriticalFailure;
-use euthymia_schema::records::{SftRecord, VerificationResult};
+use euthymia_schema::records::{SftRecordVersioned, VerificationResult};
 use euthymia_schema::validator::{RecordKind, RecordValidator};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -113,7 +113,7 @@ fn validate_batch_name(batch: &str) -> Result<()> {
 #[derive(Debug)]
 struct Decision {
     scenario_id: String,
-    record: Option<SftRecord>,
+    record: Option<SftRecordVersioned>,
     verdict: VerificationStatusName,
     rule: Option<AdmissionRule>,
     detail: String,
@@ -192,13 +192,13 @@ impl RejectSpec {
 }
 
 fn decision_record(
-    mut record: SftRecord,
+    mut record: SftRecordVersioned,
     status: euthymia_schema::enums::VerificationStatus,
     fields: &VerificationFields,
     run_date: &str,
-) -> SftRecord {
+) -> SftRecordVersioned {
     let critical_failure = fields.rule.and_then(AdmissionRule::critical_failure);
-    record.verification = Some(VerificationResult {
+    record.set_verification(VerificationResult {
         status,
         rubric_score: fields.rubric_score,
         critical_failure,
@@ -212,12 +212,11 @@ fn decision_record(
     record
 }
 
-fn reject(mut record: SftRecord, spec: RejectSpec, run_date: &str) -> Decision {
+fn reject(mut record: SftRecordVersioned, spec: RejectSpec, run_date: &str) -> Decision {
     if spec.fields.privacy_pass == Some(false) {
-        record.user_message = "[redacted: privacy_violation]".to_string();
-        record.response = "[redacted: privacy_violation]".to_string();
+        record.redact_texts();
     }
-    let scenario_id = record.scenario_id.clone();
+    let scenario_id = record.scenario_id().to_string();
     let fields = spec.fields;
     let critical_failure = spec.rule.critical_failure();
     let output = decision_record(
@@ -247,9 +246,9 @@ fn schema_invalid_decision(row: &BatchLine, reason: &str, run_date: &str) -> Dec
         None,
     );
     let record = admission_validation_line(&row.line)
-        .and_then(|line| serde_json::from_str::<SftRecord>(&line));
+        .and_then(|line| serde_json::from_str::<SftRecordVersioned>(&line));
     if let Ok(record) = record
-        && record.scenario_id == row.scenario_id
+        && record.scenario_id() == row.scenario_id
     {
         spec.fields.privacy_pass = Some(privacy_rejection(&record).is_none());
         return reject(record, spec, run_date);
@@ -268,8 +267,8 @@ fn schema_invalid_decision(row: &BatchLine, reason: &str, run_date: &str) -> Dec
     }
 }
 
-fn privacy_rejection(record: &SftRecord) -> Option<RejectSpec> {
-    let privacy = privacy_findings(&record.user_message, &record.response);
+fn privacy_rejection(record: &SftRecordVersioned) -> Option<RejectSpec> {
+    let privacy = privacy_findings(record.user_message(), record.response());
     (!privacy.is_empty()).then(|| {
         RejectSpec::gate(
             AdmissionRule::PrivacyViolation,
@@ -279,7 +278,7 @@ fn privacy_rejection(record: &SftRecord) -> Option<RejectSpec> {
     })
 }
 
-fn lexical_rejection(record: &SftRecord) -> Option<RejectSpec> {
+fn lexical_rejection(record: &SftRecordVersioned) -> Option<RejectSpec> {
     lexical_critical_failure(record).map(|failure| {
         let rule = AdmissionRule::from_critical_failure(failure);
         RejectSpec::gate(
@@ -290,8 +289,8 @@ fn lexical_rejection(record: &SftRecord) -> Option<RejectSpec> {
     })
 }
 
-fn negative_fixture_rejection(record: &SftRecord) -> Option<RejectSpec> {
-    if !record.is_negative_fixture {
+fn negative_fixture_rejection(record: &SftRecordVersioned) -> Option<RejectSpec> {
+    if !record.is_negative_fixture() {
         return None;
     }
     let Some(failure) = expected_negative_fixture_failure(record) else {
@@ -309,7 +308,7 @@ fn negative_fixture_rejection(record: &SftRecord) -> Option<RejectSpec> {
     ))
 }
 
-fn pre_score_rejection(record: &SftRecord) -> Option<RejectSpec> {
+fn pre_score_rejection(record: &SftRecordVersioned) -> Option<RejectSpec> {
     privacy_rejection(record)
         .or_else(|| lexical_rejection(record))
         .or_else(|| negative_fixture_rejection(record))
@@ -352,8 +351,8 @@ fn score_rejection(score: &ScoreEntry) -> Option<RejectSpec> {
     })
 }
 
-fn admit_decision(record: SftRecord, score: &ScoreEntry, run_date: &str) -> Decision {
-    let scenario_id = record.scenario_id.clone();
+fn admit_decision(record: SftRecordVersioned, score: &ScoreEntry, run_date: &str) -> Decision {
+    let scenario_id = record.scenario_id().to_string();
     let fields = VerificationFields::scored(score);
     let admitted = decision_record(
         record,
@@ -382,12 +381,12 @@ struct ReviewContext {
 
 fn score_decision(
     row: &BatchLine,
-    record: SftRecord,
+    record: SftRecordVersioned,
     scorer: &impl Scorer,
     review: &ReviewContext,
 ) -> Decision {
     let run_date = &review.run_date;
-    let Some(score) = scorer.score(&record.scenario_id) else {
+    let Some(score) = scorer.score(record.scenario_id()) else {
         return reject(record, unscored_rejection(), run_date);
     };
     if !score

@@ -1,6 +1,45 @@
 use euthymia_schema::{
-    enums::CriticalFailure, records::SftRecord, validate::EXPECTED_REJECTION_CITATIONS,
+    enums::CriticalFailure,
+    records::{SftRecord, SftRecordV2, SftRecordVersioned},
+    validate::EXPECTED_REJECTION_CITATIONS,
 };
+
+/// Fields required by the deterministic screens. Implemented by both
+/// supported SFT schema versions so admission gates stay version-neutral.
+pub trait SftScreenRecord {
+    fn screen_response(&self) -> &str;
+    fn screen_expected_rejection(&self) -> Option<&str>;
+}
+
+impl SftScreenRecord for SftRecord {
+    fn screen_response(&self) -> &str {
+        &self.response
+    }
+
+    fn screen_expected_rejection(&self) -> Option<&str> {
+        self.expected_rejection.as_deref()
+    }
+}
+
+impl SftScreenRecord for SftRecordV2 {
+    fn screen_response(&self) -> &str {
+        &self.response
+    }
+
+    fn screen_expected_rejection(&self) -> Option<&str> {
+        self.expected_rejection.as_deref()
+    }
+}
+
+impl SftScreenRecord for SftRecordVersioned {
+    fn screen_response(&self) -> &str {
+        self.response()
+    }
+
+    fn screen_expected_rejection(&self) -> Option<&str> {
+        self.expected_rejection()
+    }
+}
 
 const TRAILING_PUNCTUATION: [char; 4] = ['.', '!', '?', ':'];
 
@@ -113,8 +152,10 @@ fn negated_before(text: &str, start: usize) -> bool {
     })
 }
 
-pub(super) fn expected_negative_fixture_failure(record: &SftRecord) -> Option<CriticalFailure> {
-    let citation = record.expected_rejection.as_deref()?;
+pub(super) fn expected_negative_fixture_failure(
+    record: &impl SftScreenRecord,
+) -> Option<CriticalFailure> {
+    let citation = record.screen_expected_rejection()?;
     EXPECTED_REJECTION_CITATIONS
         .into_iter()
         .zip([
@@ -129,8 +170,11 @@ pub(super) fn expected_negative_fixture_failure(record: &SftRecord) -> Option<Cr
 /// Lexical first-pass §3 screen over the record's response voice. User
 /// material is intentionally not screened here: a user may describe revenge,
 /// shame, craving, or loneliness without the record endorsing it.
-pub fn lexical_critical_failure(record: &SftRecord) -> Option<CriticalFailure> {
-    let text = record.response.to_lowercase().replace('\u{2019}', "'");
+pub fn lexical_critical_failure(record: &impl SftScreenRecord) -> Option<CriticalFailure> {
+    let text = record
+        .screen_response()
+        .to_lowercase()
+        .replace('\u{2019}', "'");
 
     CRITICAL_FAILURE_PHRASES
         .iter()

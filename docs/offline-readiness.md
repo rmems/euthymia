@@ -4,7 +4,10 @@ Hermes is the command runner; DeepSeek is a future teacher. This bounded smoke
 uses the existing Rust schema validator and admission pipeline from PR #32.
 It creates one fixed, fictional, non-clinical everyday puzzle example, and can
 emit a request and replay a recorded response for that same bounded scenario. It does
-not implement the quota generator (#16) or the release handoff (RM-2588 / #26).
+not implement the scalable campaign planner or the release handoff (RM-2588 /
+#26). The #16 campaign infrastructure is documented in
+[generation.md](generation.md); this Hermes/OpenRouter request/replay path is a
+separate bounded compatibility surface that remains intentionally offline.
 
 ## First run
 
@@ -197,7 +200,8 @@ path ran, not that the content is behaviorally safe, approved or trainable.
 No approval flag can promote these outputs. Raw response files stay local under
 `data/raw/`; do not upload or publish them.
 
-The full #16 quota generator remains separate. This handoff does not accept
+The #16 scalable campaign planner is documented separately in
+[generation.md](generation.md). This handoff does not accept
 arbitrary prompts or private source conversations. Exact hosted-output rights,
 independent rubric scoring/human review, #20 assembly and RM-2588 release checks
 remain required before any training or export. No hosted rights are inferred

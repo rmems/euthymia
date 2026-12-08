@@ -19,6 +19,19 @@ pub enum Family {
 }
 
 impl Family {
+    /// Stable snake_case family name used in taxonomy cells and reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Breakups => "breakups",
+            Self::Anger => "anger",
+            Self::DisciplineMotivation => "discipline_motivation",
+            Self::Recovery => "recovery",
+            Self::Jealousy => "jealousy",
+            Self::Boundaries => "boundaries",
+            Self::FailureSetbacks => "failure_setbacks",
+        }
+    }
+
     /// The family code used inside `scenario_id` / `pair_id` values (D8).
     pub fn id_code(self) -> &'static str {
         match self {
@@ -129,6 +142,20 @@ pub enum Competency {
     LongTermResilience,
 }
 
+impl Competency {
+    /// Stable snake_case competency name used in taxonomy cells and reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::EmotionalAwareness => "emotional_awareness",
+            Self::CognitiveDiscipline => "cognitive_discipline",
+            Self::PersonalAccountability => "personal_accountability",
+            Self::BehavioralControl => "behavioral_control",
+            Self::HealthyBoundaries => "healthy_boundaries",
+            Self::LongTermResilience => "long_term_resilience",
+        }
+    }
+}
+
 /// Scenario difficulty — taxonomy "Difficulty quotas" (#12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -220,4 +247,31 @@ pub enum VerificationStatus {
     Pending,
     Admitted,
     Rejected,
+}
+
+/// Exact generation surface for schema v2 rows. Surface identity is never
+/// pooled across routes, even when the underlying model is the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationSurface {
+    Procedural,
+    HyperagentWeb,
+    HyperagentMcpThread,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+    MergeGateway,
+    DeepseekApi,
+}
+
+/// Exact teacher channel inside schema v2 teacher provenance. Channel identity
+/// is never pooled or inherited across routes, even for the same model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TeacherChannel {
+    HyperagentWeb,
+    HyperagentMcpThread,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+    MergeGateway,
+    DeepseekApi,
 }

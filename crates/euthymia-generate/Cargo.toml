@@ -1,0 +1,22 @@
+[package]
+name = "euthymia-generate"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic SFT candidate generation and gated teacher artifact ingestion"
+
+[dependencies]
+euthymia-schema = { path = "../euthymia-schema" }
+euthymia-verify = { path = "../euthymia-verify" }
+serde.workspace = true
+serde_json.workspace = true
+rand_pcg.workspace = true
+rand_core.workspace = true
+sha2.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

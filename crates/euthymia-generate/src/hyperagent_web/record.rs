@@ -85,11 +85,15 @@ fn teacher_provenance_v2(
     })
 }
 
+struct ProvenanceArtifacts<'a> {
+    envelope: &'a WebEnvelope,
+    pack: &'a HyperagentTaskPack,
+    manifest: &'a WebManifest,
+    task: &'a crate::hyperagent_task::TaskSpec,
+}
+
 fn provenance_v2(
-    envelope: &WebEnvelope,
-    pack: &HyperagentTaskPack,
-    manifest: &WebManifest,
-    task: &crate::hyperagent_task::TaskSpec,
+    artifacts: ProvenanceArtifacts<'_>,
     context: &TeacherRecordContext<'_>,
 ) -> Result<ProvenanceV2> {
     let config = context.config;
@@ -97,14 +101,19 @@ fn provenance_v2(
         generator_kind: GeneratorKind::Teacher,
         generator_id: config.teacher.model_identity.clone(),
         prompt_version: config.prompt_version.clone(),
-        generated_at: envelope.generated_at[..10].to_string(),
+        generated_at: artifacts.envelope.generated_at[..10].to_string(),
         seed: None,
         generation_surface: GenerationSurface::HyperagentWeb,
-        taxonomy_cell: task.taxonomy_cell.clone(),
+        taxonomy_cell: artifacts.task.taxonomy_cell.clone(),
         taxonomy_sha256: context.taxonomy_sha256.to_string(),
         run_id: context.run_id.to_string(),
         content_sha256: "0".repeat(64),
-        teacher: Some(teacher_provenance_v2(envelope, pack, manifest, context)?),
+        teacher: Some(teacher_provenance_v2(
+            artifacts.envelope,
+            artifacts.pack,
+            artifacts.manifest,
+            context,
+        )?),
     })
 }
 
@@ -145,7 +154,15 @@ fn teacher_record(
         setting: task.setting,
         user_message: envelope.record.user_message.clone(),
         response: envelope.record.response.clone(),
-        provenance: provenance_v2(envelope, pack, manifest, task, &context)?,
+        provenance: provenance_v2(
+            ProvenanceArtifacts {
+                envelope,
+                pack,
+                manifest,
+                task,
+            },
+            &context,
+        )?,
         contract_version: ContractVersion,
         is_negative_fixture: false,
         expected_rejection: None,

@@ -70,14 +70,19 @@ fn run_plan(root: &Path, config: &Path, state: &Path) {
     assert_success(&run_generate(root, &plan_args(config, state)));
 }
 
-fn run_procedural(
-    root: &Path,
-    config: &Path,
-    state: &Path,
-    raw: &Path,
-    batch: Option<&str>,
-) -> Output {
-    run_generate(root, &procedural_args(config, state, raw, batch))
+struct ProceduralRun<'a> {
+    root: &'a Path,
+    config: &'a Path,
+    state: &'a Path,
+    raw: &'a Path,
+    batch: Option<&'a str>,
+}
+
+fn run_procedural(run: ProceduralRun<'_>) -> Output {
+    run_generate(
+        run.root,
+        &procedural_args(run.config, run.state, run.raw, run.batch),
+    )
 }
 
 fn run_campaign(temp: &Path, config: &Path) -> String {
@@ -88,7 +93,13 @@ fn run_campaign(temp: &Path, config: &Path) -> String {
     run_plan(&root, config, &state);
     for index in 1..=10 {
         let batch = format!("batch-{index:06}");
-        assert_success(&run_procedural(&root, config, &state, &raw, Some(&batch)));
+        assert_success(&run_procedural(ProceduralRun {
+            root: &root,
+            config,
+            state: &state,
+            raw: &raw,
+            batch: Some(&batch),
+        }));
     }
     let mut all = String::new();
     for index in 1..=10 {
@@ -224,14 +235,26 @@ fn prepare_interrupted_campaign(temp: &Path) -> (PathBuf, PathBuf, PathBuf) {
     fs::create_dir(&raw).unwrap();
     run_plan(&root, &config, &state);
     for batch in ["batch-000001", "batch-000002"] {
-        assert_success(&run_procedural(&root, &config, &state, &raw, Some(batch)));
+        assert_success(&run_procedural(ProceduralRun {
+            root: &root,
+            config: &config,
+            state: &state,
+            raw: &raw,
+            batch: Some(batch),
+        }));
     }
     (config, state, raw)
 }
 
 fn assert_committed_batch_rejected(config: &Path, state: &Path, raw: &Path, first_bytes: &[u8]) {
     let root = workspace_root();
-    let repeat = run_procedural(&root, config, state, raw, Some("batch-000001"));
+    let repeat = run_procedural(ProceduralRun {
+        root: &root,
+        config,
+        state,
+        raw,
+        batch: Some("batch-000001"),
+    });
     assert!(!repeat.status.success());
     assert!(String::from_utf8_lossy(&repeat.stderr).contains("already committed"));
     assert_eq!(
@@ -255,7 +278,13 @@ fn interrupted_campaign_resumes_without_rewriting_completed_batch() {
     let (config, state, raw) = prepare_interrupted_campaign(temp.path());
     let first_bytes = fs::read(raw.join("batch-000001-procedural/candidates.jsonl")).unwrap();
     assert_committed_batch_rejected(&config, &state, &raw, &first_bytes);
-    assert_success(&run_procedural(&root, &config, &state, &raw, None));
+    assert_success(&run_procedural(ProceduralRun {
+        root: &root,
+        config: &config,
+        state: &state,
+        raw: &raw,
+        batch: None,
+    }));
     assert!(
         raw.join("batch-000003-procedural/candidates.jsonl")
             .exists()
@@ -294,13 +323,13 @@ fn produce_source_batch(temp: &Path, config: &Path) {
     let raw = temp.join("source-raw");
     fs::create_dir(&raw).unwrap();
     run_plan(&root, config, &state);
-    assert_success(&run_procedural(
-        &root,
+    assert_success(&run_procedural(ProceduralRun {
+        root: &root,
         config,
-        &state,
-        &raw,
-        Some("batch-000001"),
-    ));
+        state: &state,
+        raw: &raw,
+        batch: Some("batch-000001"),
+    }));
 }
 
 fn prepare_recovery(temp: &Path, config: &Path) -> (PathBuf, PathBuf) {
@@ -322,13 +351,13 @@ fn completed_uncommitted_procedural_output_is_adopted_on_resume() {
     let config = write_config(temp.path(), |_| {});
     produce_source_batch(temp.path(), &config);
     let (state, raw) = prepare_recovery(temp.path(), &config);
-    assert_success(&run_procedural(
-        &root,
-        &config,
-        &state,
-        &raw,
-        Some("batch-000001"),
-    ));
+    assert_success(&run_procedural(ProceduralRun {
+        root: &root,
+        config: &config,
+        state: &state,
+        raw: &raw,
+        batch: Some("batch-000001"),
+    }));
     let report = run_generate(
         &root,
         &[

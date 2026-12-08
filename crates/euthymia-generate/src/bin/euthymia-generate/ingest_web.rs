@@ -13,6 +13,7 @@ struct IngestFailureContext<'a> {
     config: &'a GenerationConfig,
     paths: &'a WebIngestPaths,
     batch_id: &'a str,
+    taxonomy_sha256: &'a str,
 }
 
 fn rejection_kind(detail: &str) -> &'static str {
@@ -213,18 +214,16 @@ fn load_ingest_batch(
 }
 
 fn ingest_or_record_failure(
-    paths: &WebIngestPaths,
-    taxonomy_sha256: &str,
     context: &IngestFailureContext<'_>,
     campaign: &mut CampaignState,
     batch: &mut euthymia_generate::campaign::BatchState,
 ) -> Result<euthymia_generate::hyperagent_web::WebIngestResult> {
     let input = euthymia_generate::hyperagent_web::WebIngestInput {
-        paths,
+        paths: context.paths,
         config: context.config,
         campaign,
         batch,
-        taxonomy_sha256,
+        taxonomy_sha256: context.taxonomy_sha256,
     };
     match ingest(input) {
         Ok(result) => Ok(result),
@@ -274,13 +273,12 @@ pub(super) fn ingest_web_command(args: IngestWebArgs) -> Result<()> {
     let output_root = args.output_root;
     let batch_id = args.batch_id;
     let result = ingest_or_record_failure(
-        &paths,
-        &taxonomy.taxonomy_sha256,
         &IngestFailureContext {
             state_dir: &state_dir,
             config: &config,
             paths: &paths,
             batch_id: &batch_id,
+            taxonomy_sha256: &taxonomy.taxonomy_sha256,
         },
         &mut campaign,
         &mut batch,

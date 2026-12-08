@@ -169,20 +169,26 @@ fn select_procedural_batch(
     Ok((batch_id, batch))
 }
 
+struct ValidRecordInput<'a> {
+    config: &'a GenerationConfig,
+    campaign: &'a CampaignState,
+    plan: &'a euthymia_generate::plan::CampaignPlan,
+    taxonomy: &'a Taxonomy,
+    batch: &'a euthymia_generate::campaign::BatchState,
+    batch_id: &'a str,
+    hashes: &'a InputHashes,
+}
+
 fn generate_valid_records(
-    config: &GenerationConfig,
-    campaign: &CampaignState,
-    plan: &euthymia_generate::plan::CampaignPlan,
-    taxonomy: &Taxonomy,
-    batch: &euthymia_generate::campaign::BatchState,
-    batch_id: &str,
-    hashes: &InputHashes,
+    input: ValidRecordInput<'_>,
 ) -> Result<Vec<euthymia_schema::records::SftRecordV2>> {
-    let slots = plan.slots(batch.slot_start, batch.slot_end)?;
-    let run_id = run_id(config, hashes);
-    let records = generate_batch_records(&slots, config, taxonomy, &run_id)?;
+    let slots = input
+        .plan
+        .slots(input.batch.slot_start, input.batch.slot_end)?;
+    let run_id = run_id(input.config, input.hashes);
+    let records = generate_batch_records(&slots, input.config, input.taxonomy, &run_id)?;
     validate_records(&records)?;
-    validate_procedural_novelty(&records, campaign, batch_id)?;
+    validate_procedural_novelty(&records, input.campaign, input.batch_id)?;
     Ok(records)
 }
 
@@ -190,9 +196,15 @@ fn prepare_procedural(args: &ProceduralArgs) -> Result<PreparedProcedural> {
     let (config, campaign, plan, taxonomy, hashes) = procedural_input_context(args)?;
     let (batch_id, batch) =
         select_procedural_batch(&args.state_dir, &campaign, &plan, args.batch_id.clone())?;
-    let records = generate_valid_records(
-        &config, &campaign, &plan, &taxonomy, &batch, &batch_id, &hashes,
-    )?;
+    let records = generate_valid_records(ValidRecordInput {
+        config: &config,
+        campaign: &campaign,
+        plan: &plan,
+        taxonomy: &taxonomy,
+        batch: &batch,
+        batch_id: &batch_id,
+        hashes: &hashes,
+    })?;
     let run_id = run_id(&config, &hashes);
     let artifacts = procedural_artifacts(
         &records,

@@ -317,6 +317,15 @@ fn difficulty_sequence(plan: &DifficultyPlan) -> Vec<Difficulty> {
     sequence
 }
 
+#[derive(Clone, Copy)]
+struct SlotOverlap {
+    family: Family,
+    total: usize,
+    family_start: usize,
+    start: usize,
+    end: usize,
+}
+
 impl CampaignPlan {
     fn family_slots(&self, family: Family, total: usize) -> Result<Vec<SlotBlueprint>> {
         let mut rng = family_rng(self.seed, family);
@@ -363,7 +372,13 @@ impl CampaignPlan {
         for (family, total) in &self.family_totals {
             let family_start = cursor;
             let family_end = cursor + total;
-            slots.extend(self.overlapping_slots(*family, *total, family_start, start, end)?);
+            slots.extend(self.overlapping_slots(SlotOverlap {
+                family: *family,
+                total: *total,
+                family_start,
+                start,
+                end,
+            })?);
             cursor = family_end;
         }
         slots.sort_by_key(|slot| slot.index);
@@ -371,26 +386,23 @@ impl CampaignPlan {
         Ok(slots)
     }
 
-    fn overlapping_slots(
-        &self,
-        family: Family,
-        total: usize,
-        family_start: usize,
-        start: usize,
-        end: usize,
-    ) -> Result<Vec<SlotBlueprint>> {
-        if family_start + total <= start || family_start >= end {
+    fn overlapping_slots(&self, overlap: SlotOverlap) -> Result<Vec<SlotBlueprint>> {
+        if overlap.family_start + overlap.total <= overlap.start
+            || overlap.family_start >= overlap.end
+        {
             return Ok(Vec::new());
         }
         Ok(self
-            .family_slots(family, total)?
+            .family_slots(overlap.family, overlap.total)?
             .into_iter()
             .filter_map(|mut slot| {
-                let global_index = family_start + slot.family_serial - 1;
-                (start..end).contains(&global_index).then(|| {
-                    slot.index = global_index;
-                    slot
-                })
+                let global_index = overlap.family_start + slot.family_serial - 1;
+                (overlap.start..overlap.end)
+                    .contains(&global_index)
+                    .then(|| {
+                        slot.index = global_index;
+                        slot
+                    })
             })
             .collect())
     }

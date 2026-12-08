@@ -123,15 +123,13 @@ impl IngestWebArgs {
 }
 
 #[derive(Args)]
-struct RecordUsageArgs {
+struct UsageCommonArgs {
     #[arg(long)]
     config: PathBuf,
     #[arg(long)]
     state_dir: PathBuf,
     #[arg(long)]
     batch_id: String,
-    #[arg(long)]
-    amount_microcredits: Option<u64>,
     #[arg(long)]
     currency_unit: String,
     #[arg(long)]
@@ -141,19 +139,17 @@ struct RecordUsageArgs {
 }
 
 #[derive(Args)]
+struct RecordUsageArgs {
+    #[command(flatten)]
+    common: UsageCommonArgs,
+    #[arg(long)]
+    amount_microcredits: Option<u64>,
+}
+
+#[derive(Args)]
 struct ReconcileUsageArgs {
-    #[arg(long)]
-    config: PathBuf,
-    #[arg(long)]
-    state_dir: PathBuf,
-    #[arg(long)]
-    batch_id: String,
-    #[arg(long)]
-    currency_unit: String,
-    #[arg(long)]
-    source: String,
-    #[arg(long)]
-    timestamp: String,
+    #[command(flatten)]
+    common: UsageCommonArgs,
 }
 
 #[derive(Args)]
@@ -203,64 +199,55 @@ fn plan_command(config_path: PathBuf, state_dir: PathBuf) -> Result<()> {
     Ok(())
 }
 
-fn record_usage_command(args: RecordUsageArgs) -> Result<()> {
-    let config_path = args.config;
-    let state_dir = args.state_dir;
-    let batch_id = args.batch_id;
-    let amount = args.amount_microcredits;
-    let unit = args.currency_unit;
-    let source = args.source;
-    let timestamp = args.timestamp;
-    let (config, mut campaign, _plan, _taxonomy) = load_campaign_context(&config_path, &state_dir)?;
+fn usage_metadata(common: &UsageCommonArgs) -> UsageMetadata<'_> {
+    UsageMetadata {
+        batch_id: &common.batch_id,
+        currency_unit: &common.currency_unit,
+        source: &common.source,
+        timestamp: &common.timestamp,
+    }
+}
+
+fn load_usage_campaign(common: &UsageCommonArgs, operation: &str) -> Result<CampaignState> {
+    let (config, campaign, _plan, _taxonomy) =
+        load_campaign_context(&common.config, &common.state_dir)?;
     ensure!(
-        unit == config.budget.currency_unit,
-        "usage currency unit does not match the owner-configured campaign unit"
+        common.currency_unit == config.budget.currency_unit,
+        "{operation} currency unit does not match the owner-configured campaign unit"
     );
+    Ok(campaign)
+}
+
+fn record_usage_command(args: RecordUsageArgs) -> Result<()> {
+    let common = args.common;
+    let mut campaign = load_usage_campaign(&common, "usage")?;
     record_usage(
         &mut campaign,
-        UsageMetadata {
-            batch_id: &batch_id,
-            currency_unit: &unit,
-            source: &source,
-            timestamp: &timestamp,
-        },
-        amount,
+        usage_metadata(&common),
+        args.amount_microcredits,
     )?;
-    save_campaign(&state_dir, &mut campaign)?;
+    save_campaign(&common.state_dir, &mut campaign)?;
     println!(
-        "recorded {} usage for {batch_id}",
-        if amount.is_some() {
+        "recorded {} usage for {}",
+        if args.amount_microcredits.is_some() {
             "observed"
         } else {
             "unknown"
-        }
+        },
+        common.batch_id
     );
     Ok(())
 }
 
 fn reconcile_usage_command(args: ReconcileUsageArgs) -> Result<()> {
-    let config_path = args.config;
-    let state_dir = args.state_dir;
-    let batch_id = args.batch_id;
-    let unit = args.currency_unit;
-    let source = args.source;
-    let timestamp = args.timestamp;
-    let (config, mut campaign, _plan, _taxonomy) = load_campaign_context(&config_path, &state_dir)?;
-    ensure!(
-        unit == config.budget.currency_unit,
-        "reconciliation currency unit does not match the owner-configured campaign unit"
+    let common = args.common;
+    let mut campaign = load_usage_campaign(&common, "reconciliation")?;
+    reconcile_usage(&mut campaign, usage_metadata(&common))?;
+    save_campaign(&common.state_dir, &mut campaign)?;
+    println!(
+        "recorded operator usage reconciliation for {}",
+        common.batch_id
     );
-    reconcile_usage(
-        &mut campaign,
-        UsageMetadata {
-            batch_id: &batch_id,
-            currency_unit: &unit,
-            source: &source,
-            timestamp: &timestamp,
-        },
-    )?;
-    save_campaign(&state_dir, &mut campaign)?;
-    println!("recorded operator usage reconciliation for {batch_id}");
     Ok(())
 }
 

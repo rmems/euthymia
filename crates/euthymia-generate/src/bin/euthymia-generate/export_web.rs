@@ -186,27 +186,33 @@ fn select_export_batch(
     Ok((batch_id, batch))
 }
 
+struct CheckedExportInput<'a> {
+    config: &'a GenerationConfig,
+    batch: &'a euthymia_generate::campaign::BatchState,
+    plan: &'a euthymia_generate::plan::CampaignPlan,
+    batch_id: &'a str,
+    rights_sha256: &'a str,
+}
+
 fn checked_export_artifacts(
-    config: &GenerationConfig,
     campaign: &mut CampaignState,
-    batch: &euthymia_generate::campaign::BatchState,
-    plan: &euthymia_generate::plan::CampaignPlan,
-    batch_id: &str,
-    rights_sha256: &str,
+    input: CheckedExportInput<'_>,
 ) -> Result<(
     euthymia_generate::hyperagent_task::HyperagentTaskPack,
     ExportArtifacts,
 )> {
-    let slots = plan.slots(batch.slot_start, batch.slot_end)?;
-    let pack = build_task_pack(config, &campaign.campaign_id, batch_id, &slots)?;
-    validate_task_pack(&pack, config.limits.max_task_bytes)?;
-    let reserved = reserve_export_budget(campaign, config, batch_id, pack.tasks.len())?;
+    let slots = input
+        .plan
+        .slots(input.batch.slot_start, input.batch.slot_end)?;
+    let pack = build_task_pack(input.config, &campaign.campaign_id, input.batch_id, &slots)?;
+    validate_task_pack(&pack, input.config.limits.max_task_bytes)?;
+    let reserved = reserve_export_budget(campaign, input.config, input.batch_id, pack.tasks.len())?;
     let artifacts = export_artifacts(
         &pack,
         ExportRunFacts {
             campaign_id: &campaign.campaign_id,
-            batch_id,
-            rights_sha256,
+            batch_id: input.batch_id,
+            rights_sha256: input.rights_sha256,
             reserved_microcredits: reserved,
         },
     )?;
@@ -222,12 +228,14 @@ fn prepare_export(args: &ExportWebArgs) -> Result<PreparedExport> {
         bail!("batch {batch_id} already has an exported task pack; refusing duplicate issuance");
     }
     let (pack, artifacts) = checked_export_artifacts(
-        &config,
         &mut campaign,
-        &batch,
-        &plan,
-        &batch_id,
-        &rights.sha256,
+        CheckedExportInput {
+            config: &config,
+            batch: &batch,
+            plan: &plan,
+            batch_id: &batch_id,
+            rights_sha256: &rights.sha256,
+        },
     )?;
     Ok(PreparedExport {
         campaign,

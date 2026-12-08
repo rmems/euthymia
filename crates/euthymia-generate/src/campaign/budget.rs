@@ -4,7 +4,7 @@ use anyhow::{Result, bail, ensure};
 
 use crate::{GenerationConfig, utc_now_timestamp, valid_timestamp};
 
-use super::state::{AuditEvent, CampaignState, LedgerEntry};
+use super::state::{AuditEvent, BatchState, CampaignState, LedgerEntry};
 
 fn batch_liability_microcredits(campaign: &CampaignState) -> BTreeMap<String, (u128, u128)> {
     let mut totals: BTreeMap<String, (u128, u128)> = BTreeMap::new();
@@ -74,6 +74,29 @@ fn validate_budget_ceiling(config: &GenerationConfig, liability: u128, amount: u
     Ok(())
 }
 
+struct ReserveRecord<'a> {
+    batch_id: &'a str,
+    amount: u64,
+    note: &'a str,
+}
+
+fn push_reserve(
+    campaign: &mut CampaignState,
+    config: &GenerationConfig,
+    reserve: ReserveRecord<'_>,
+) {
+    campaign.ledger.push(LedgerEntry {
+        sequence: campaign.ledger.len() as u64 + 1,
+        kind: "reserve".to_string(),
+        batch_id: Some(reserve.batch_id.to_string()),
+        amount_microcredits: Some(reserve.amount),
+        currency_unit: config.budget.currency_unit.clone(),
+        source: "owner_configured_estimate".to_string(),
+        timestamp: utc_now_timestamp(),
+        note: Some(reserve.note.to_string()),
+    });
+}
+
 pub fn reserve_export_budget(
     campaign: &mut CampaignState,
     config: &GenerationConfig,
@@ -100,20 +123,49 @@ pub fn reserve_export_budget(
         return Ok(amount);
     }
     validate_budget_ceiling(config, campaign_liability_microcredits(campaign), amount)?;
-    campaign.ledger.push(LedgerEntry {
-        sequence: campaign.ledger.len() as u64 + 1,
-        kind: "reserve".to_string(),
-        batch_id: Some(batch_id.to_string()),
-        amount_microcredits: Some(amount),
-        currency_unit: config.budget.currency_unit.clone(),
-        source: "owner_configured_estimate".to_string(),
-        timestamp: utc_now_timestamp(),
-        note: Some(
-            "local issuance reserve; manual web execution cannot enforce remote provider spend"
-                .to_string(),
-        ),
-    });
+    push_reserve(
+        campaign,
+        config,
+        ReserveRecord {
+            batch_id,
+            amount,
+            note: "local issuance reserve; manual web execution cannot enforce remote provider spend",
+        },
+    );
     Ok(amount)
+}
+
+pub(crate) fn ensure_reconciled_export_reserve(
+    campaign: &mut CampaignState,
+    config: &GenerationConfig,
+    batch: &BatchState,
+) -> Result<()> {
+    let Some(amount) = batch.export_reserve_microcredits else {
+        return Ok(());
+    };
+    ensure!(
+        batch.exported_artifact_sha256.is_some(),
+        "batch {} records an export reserve without an exported artifact",
+        batch.batch_id
+    );
+    if let Some(existing) = existing_batch_reserve(campaign, &batch.batch_id)? {
+        ensure!(
+            existing == amount,
+            "existing budget reserve for batch {} is missing, duplicated, or inconsistent",
+            batch.batch_id
+        );
+        return Ok(());
+    }
+    push_reserve(
+        campaign,
+        config,
+        ReserveRecord {
+            batch_id: &batch.batch_id,
+            amount,
+            note: "recovered issuance reserve from exported batch checkpoint after interrupted commit",
+        },
+    );
+    Ok(())
 }
 
 pub struct AuditEventInput<'a> {

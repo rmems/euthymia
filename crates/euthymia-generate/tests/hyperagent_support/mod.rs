@@ -319,12 +319,15 @@ pub fn write_provider_evidence(spec: ProviderEvidenceSpec<'_>) -> PathBuf {
     path
 }
 
+pub fn mutate_json_file(path: &Path, mutate: impl FnOnce(&mut Value)) {
+    let mut value: Value =
+        serde_json::from_str(&fs::read_to_string(path).expect("JSON reads")).expect("JSON parses");
+    mutate(&mut value);
+    fs::write(path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+}
+
 pub fn mutate_provider_evidence(path: &Path, mutate: impl FnOnce(&mut Value)) {
-    let mut evidence: Value =
-        serde_json::from_str(&fs::read_to_string(path).expect("provider evidence reads"))
-            .expect("provider evidence parses");
-    mutate(&mut evidence);
-    fs::write(path, serde_json::to_vec_pretty(&evidence).unwrap()).unwrap();
+    mutate_json_file(path, mutate);
 }
 
 pub fn evidence_for_artifact(temp: &Path, name: &str, artifact_sha256: &str) -> PathBuf {

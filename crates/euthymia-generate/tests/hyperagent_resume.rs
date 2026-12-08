@@ -207,3 +207,54 @@ fn procedural_and_teacher_alternates_count_once_for_quota_coverage() {
     assert_shared_lineage_counted_once(&report);
     assert_independent_lane_hash_state(&fixture);
 }
+
+#[test]
+fn interrupted_export_commit_recovers_reservation_and_enforces_ceiling() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = write_config(temp.path());
+    mutate_json_file(&config, |config_json| {
+        config_json["budget"]["reserve_per_task_microcredits"] = 25.into();
+        config_json["budget"]["campaign_ceiling_microcredits"] = 75.into();
+    });
+    let rights = write_rights(temp.path(), "approved", false);
+    let state = temp.path().join("crash-state");
+    let raw = temp.path().join("crash-raw");
+    fs::create_dir(&raw).unwrap();
+    assert_success(&run_generate(&plan_args(&config, &state)));
+    assert_success(&run_generate(&export_args(
+        recovery_cli(&config, &state, &raw, &rights),
+        "batch-000001",
+    )));
+
+    let committed_campaign = state.join("campaign/checkpoint-000002.json");
+    assert!(committed_campaign.exists());
+    fs::remove_file(committed_campaign).unwrap();
+
+    let report = report_json(&config, &state);
+    let reserves: Vec<_> = report["budget"]["ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "reserve")
+        .collect();
+    assert_eq!(reserves.len(), 1, "recovered report: {report}");
+    assert_eq!(reserves[0]["amount_microcredits"], 75);
+    assert!(
+        reserves[0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("recovered issuance reserve")
+    );
+
+    let output = run_generate(&export_args(
+        recovery_cli(&config, &state, &raw, &rights),
+        "batch-000002",
+    ));
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("campaign budget ceiling"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!raw.join("batch-000002-export").exists());
+}

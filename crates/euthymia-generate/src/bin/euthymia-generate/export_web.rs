@@ -60,6 +60,7 @@ struct ExportArtifacts {
     pack_bytes: Vec<u8>,
     instructions: String,
     run_bytes: Vec<u8>,
+    reserved_microcredits: u64,
 }
 
 struct ExportRunFacts<'a> {
@@ -72,8 +73,15 @@ struct ExportRunFacts<'a> {
 fn export_artifacts(
     pack: &euthymia_generate::hyperagent_task::HyperagentTaskPack,
     facts: ExportRunFacts<'_>,
+    max_input_bytes: usize,
 ) -> Result<ExportArtifacts> {
     let pack_bytes = serde_json::to_vec_pretty(pack)?;
+    ensure!(
+        pack_bytes.len() <= max_input_bytes,
+        "serialized task pack is {} bytes, exceeding max_input_bytes {}",
+        pack_bytes.len(),
+        max_input_bytes
+    );
     let instructions = download_instructions(pack);
     let run_bytes = serde_json::to_vec_pretty(&json!({
         "schema":"euthymia-web-export-run-v1",
@@ -90,6 +98,7 @@ fn export_artifacts(
         pack_bytes,
         instructions,
         run_bytes,
+        reserved_microcredits: facts.reserved_microcredits,
     })
 }
 
@@ -134,6 +143,7 @@ struct ExportCommit<'a> {
     state_dir: &'a Path,
     pack: &'a euthymia_generate::hyperagent_task::HyperagentTaskPack,
     rights_sha256: &'a str,
+    reserved_microcredits: u64,
 }
 
 fn commit_export_batch(
@@ -145,6 +155,7 @@ fn commit_export_batch(
         task.teacher_status = LaneStatus::Exported;
     }
     batch.exported_artifact_sha256 = Some(commit.pack.pack_sha256.clone());
+    batch.export_reserve_microcredits = Some(commit.reserved_microcredits);
     batch.rights_snapshot_sha256 = Some(commit.rights_sha256.to_string());
     save_batch_progress(commit.state_dir, campaign, batch)
 }
@@ -213,6 +224,7 @@ fn checked_export_artifacts(
             rights_sha256: input.rights_sha256,
             reserved_microcredits: reserved,
         },
+        input.config.limits.max_input_bytes,
     )?;
     Ok((pack, artifacts))
 }
@@ -257,6 +269,7 @@ pub(super) fn export_web_tasks_command(args: ExportWebArgs) -> Result<()> {
             state_dir: &state_dir,
             pack: &prepared.pack,
             rights_sha256: &prepared.rights_sha256,
+            reserved_microcredits: prepared.artifacts.reserved_microcredits,
         },
     )?;
     println!(

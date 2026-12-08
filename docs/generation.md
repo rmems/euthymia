@@ -189,7 +189,10 @@ and `run.json`. Export requires exact-channel generation approval;
 approval on OpenRouter, MCP, Merge Gateway, or the direct API is irrelevant to
 `hyperagent_web`. The configured model/revision must match the rights registry
 when that registry pins them. A batch with an exported pack cannot be issued
-again, so retrying export does not duplicate tasks.
+again, so retrying export does not duplicate tasks. The complete serialized
+`task-pack.json` must fit `limits.max_input_bytes`; oversized packs fail before
+output publication or checkpoint commitment even when every individual task fits
+`limits.max_task_bytes`.
 
 Budget reservation happens before the pack is written. An explicit
 `reserve_per_task_microcredits` (including an owner-chosen zero) is the reserve
@@ -201,7 +204,10 @@ reserve becomes the batch liability. The local ledger can limit further
 task-pack issuance, but manual website execution cannot enforce provider-side
 spend or guarantee a hard remote spending cap. The owner must observe usage
 independently and reconcile it before issuing more packs. Unknown usage is a
-blocking unknown, never zero.
+blocking unknown, never zero. The exported batch checkpoint records the reserve
+amount; if interruption occurs after that batch checkpoint but before the
+campaign checkpoint, resume reconstructs the matching reserve before further
+issuance and fails closed on inconsistent existing ledger evidence.
 
 ## Manual website execution and download contract
 

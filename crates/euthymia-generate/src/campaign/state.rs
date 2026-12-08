@@ -95,6 +95,8 @@ pub struct BatchState {
     pub tasks: Vec<TaskState>,
     pub exported_artifact_sha256: Option<String>,
     #[serde(default)]
+    pub export_reserve_microcredits: Option<u64>,
+    #[serde(default)]
     pub imported_artifacts: Vec<ImportedArtifactState>,
     pub quarantined: bool,
     #[serde(default)]
@@ -120,6 +122,7 @@ impl BatchState {
                 .map(|slot| TaskState::from_slot(slot, campaign_id))
                 .collect(),
             exported_artifact_sha256: None,
+            export_reserve_microcredits: None,
             imported_artifacts: Vec::new(),
             quarantined: false,
             training_or_export_approved: false,

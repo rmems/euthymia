@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::plan::{CampaignPlan, batch_count, batch_id};
 use crate::{GenerationConfig, utc_now_timestamp};
 
+use super::budget::ensure_reconciled_export_reserve;
 use super::state::{
     BatchState, BatchSummary, CAMPAIGN_BATCH_SCHEMA, CAMPAIGN_STATE_SCHEMA, CampaignState,
     InputHashes, LaneStatus, Telemetry,
@@ -145,7 +146,7 @@ fn resume_existing_campaign(
     };
     validate_resumed_state(&state, config, hashes)?;
     state.generation = generation;
-    reconcile_with_batch_checkpoints(state_dir, &mut state)?;
+    reconcile_with_batch_checkpoints(state_dir, &mut state, config)?;
     Ok(Some(state))
 }
 
@@ -319,6 +320,7 @@ fn reconcile_batch_artifacts(
 
 fn reconcile_one_batch(
     campaign: &mut CampaignState,
+    config: &GenerationConfig,
     batch_id: &str,
     batch: Option<BatchState>,
 ) -> Result<()> {
@@ -332,7 +334,8 @@ fn reconcile_one_batch(
     );
     refresh_summary(campaign, &batch);
     reconcile_task_content_hashes(campaign, &batch)?;
-    reconcile_batch_artifacts(campaign, &batch, batch_id)
+    reconcile_batch_artifacts(campaign, &batch, batch_id)?;
+    ensure_reconciled_export_reserve(campaign, config, &batch)
 }
 
 fn expected_checkpoint_generation(campaign: &CampaignState, batch_id: &str) -> u64 {
@@ -362,29 +365,34 @@ fn changed_checkpoint_batch(state_dir: &Path, batch_id: &str) -> Result<BatchSta
 fn reconcile_batch_checkpoint(
     state_dir: &Path,
     campaign: &mut CampaignState,
+    config: &GenerationConfig,
     batch_id: &str,
 ) -> Result<()> {
     let expected_generation = expected_checkpoint_generation(campaign, batch_id);
     let checkpoint_generation = batch_checkpoint_generation(state_dir, batch_id)?;
     match (checkpoint_generation, expected_generation) {
-        (None, 0) => reconcile_one_batch(campaign, batch_id, None),
+        (None, 0) => reconcile_one_batch(campaign, config, batch_id, None),
         (None, _) => bail!("committed batch checkpoint {batch_id} is missing; refusing resume"),
         (Some(generation), expected) if generation != expected => {
             let batch = changed_checkpoint_batch(state_dir, batch_id)?;
-            reconcile_one_batch(campaign, batch_id, Some(batch))
+            reconcile_one_batch(campaign, config, batch_id, Some(batch))
         }
         (Some(_), _) => Ok(()),
     }
 }
 
-fn reconcile_with_batch_checkpoints(state_dir: &Path, campaign: &mut CampaignState) -> Result<()> {
+fn reconcile_with_batch_checkpoints(
+    state_dir: &Path,
+    campaign: &mut CampaignState,
+    config: &GenerationConfig,
+) -> Result<()> {
     let batch_ids: Vec<String> = campaign
         .batches
         .iter()
         .map(|summary| summary.batch_id.clone())
         .collect();
     for batch_id in batch_ids {
-        reconcile_batch_checkpoint(state_dir, campaign, &batch_id)?;
+        reconcile_batch_checkpoint(state_dir, campaign, config, &batch_id)?;
     }
     recompute_telemetry(campaign);
     Ok(())

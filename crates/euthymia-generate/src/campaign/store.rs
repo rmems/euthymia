@@ -335,6 +335,48 @@ fn reconcile_one_batch(
     reconcile_batch_artifacts(campaign, &batch, batch_id)
 }
 
+fn expected_checkpoint_generation(campaign: &CampaignState, batch_id: &str) -> u64 {
+    campaign
+        .batches
+        .iter()
+        .find(|summary| summary.batch_id == batch_id)
+        .map(|summary| summary.checkpoint_generation)
+        .unwrap_or(0)
+}
+
+fn batch_checkpoint_generation(state_dir: &Path, batch_id: &str) -> Result<Option<u64>> {
+    let checkpoint_dir = batch_dir(state_dir, batch_id);
+    match checkpoint_dir.exists() {
+        true => latest_checkpoint_path(&checkpoint_dir)
+            .map(|path| path.map(|(_, generation)| generation)),
+        false => Ok(None),
+    }
+}
+
+fn changed_checkpoint_batch(state_dir: &Path, batch_id: &str) -> Result<BatchState> {
+    load_batch_checkpoint(state_dir, batch_id)?
+        .map(|(batch, _)| batch)
+        .ok_or_else(|| anyhow::anyhow!("batch checkpoint {batch_id} disappeared during resume"))
+}
+
+fn reconcile_batch_checkpoint(
+    state_dir: &Path,
+    campaign: &mut CampaignState,
+    batch_id: &str,
+) -> Result<()> {
+    let expected_generation = expected_checkpoint_generation(campaign, batch_id);
+    let checkpoint_generation = batch_checkpoint_generation(state_dir, batch_id)?;
+    match (checkpoint_generation, expected_generation) {
+        (None, 0) => reconcile_one_batch(campaign, batch_id, None),
+        (None, _) => bail!("committed batch checkpoint {batch_id} is missing; refusing resume"),
+        (Some(generation), expected) if generation != expected => {
+            let batch = changed_checkpoint_batch(state_dir, batch_id)?;
+            reconcile_one_batch(campaign, batch_id, Some(batch))
+        }
+        (Some(_), _) => Ok(()),
+    }
+}
+
 fn reconcile_with_batch_checkpoints(state_dir: &Path, campaign: &mut CampaignState) -> Result<()> {
     let batch_ids: Vec<String> = campaign
         .batches
@@ -342,29 +384,7 @@ fn reconcile_with_batch_checkpoints(state_dir: &Path, campaign: &mut CampaignSta
         .map(|summary| summary.batch_id.clone())
         .collect();
     for batch_id in batch_ids {
-        let expected_generation = campaign
-            .batches
-            .iter()
-            .find(|summary| summary.batch_id == batch_id)
-            .map(|summary| summary.checkpoint_generation)
-            .unwrap_or(0);
-        let batch_checkpoint_dir = batch_dir(state_dir, &batch_id);
-        let checkpoint_generation = if batch_checkpoint_dir.exists() {
-            latest_checkpoint_path(&batch_checkpoint_dir)?.map(|(_, generation)| generation)
-        } else {
-            None
-        };
-        match (checkpoint_generation, expected_generation) {
-            (None, 0) => reconcile_one_batch(campaign, &batch_id, None)?,
-            (None, _) => bail!("committed batch checkpoint {batch_id} is missing; refusing resume"),
-            (Some(generation), expected) if generation != expected => {
-                let Some((batch, _)) = load_batch_checkpoint(state_dir, &batch_id)? else {
-                    bail!("batch checkpoint {batch_id} disappeared during resume");
-                };
-                reconcile_one_batch(campaign, &batch_id, Some(batch))?;
-            }
-            (Some(_), _) => {}
-        }
+        reconcile_batch_checkpoint(state_dir, campaign, &batch_id)?;
     }
     recompute_telemetry(campaign);
     Ok(())

@@ -11,6 +11,7 @@ struct ProceduralRunFacts<'a> {
     campaign_id: &'a str,
     batch_id: &'a str,
     run_id: &'a str,
+    slots: &'a [euthymia_generate::plan::SlotBlueprint],
     hashes: &'a InputHashes,
     taxonomy_sha256: &'a str,
     row_count: usize,
@@ -40,7 +41,6 @@ fn validate_procedural_novelty(
 
 fn procedural_artifacts(
     records: &[euthymia_schema::records::SftRecordV2],
-    slots: &[euthymia_generate::plan::SlotBlueprint],
     config: &GenerationConfig,
     taxonomy: &Taxonomy,
     facts: ProceduralRunFacts<'_>,
@@ -52,7 +52,7 @@ fn procedural_artifacts(
     );
     let coverage_bytes = serde_json::to_vec_pretty(&coverage_report(records, taxonomy))?;
     let diversity_bytes =
-        serde_json::to_vec_pretty(&diversity_report(records, slots, config.seed))?;
+        serde_json::to_vec_pretty(&diversity_report(records, facts.slots, config.seed))?;
     let run_bytes = serde_json::to_vec_pretty(&json!({
         "schema":"euthymia-generation-run-v1",
         "campaign_id":facts.campaign_id,
@@ -221,13 +221,13 @@ fn prepare_procedural(args: &ProceduralArgs) -> Result<PreparedProcedural> {
     let run_id = run_id(&config, &hashes);
     let artifacts = procedural_artifacts(
         &records,
-        &slots,
         &config,
         &taxonomy,
         ProceduralRunFacts {
             campaign_id: &campaign.campaign_id,
             batch_id: &batch_id,
             run_id: &run_id,
+            slots: &slots,
             hashes: &hashes,
             taxonomy_sha256: &taxonomy.taxonomy_sha256,
             row_count: records.len(),

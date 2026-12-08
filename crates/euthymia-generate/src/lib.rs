@@ -8,6 +8,7 @@ pub mod hyperagent_task;
 pub mod hyperagent_web;
 pub mod plan;
 pub mod procedural;
+mod procedural_diversity;
 pub mod rights;
 pub mod taxonomy;
 pub mod text;

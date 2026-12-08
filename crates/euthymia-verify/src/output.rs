@@ -1,10 +1,10 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use euthymia_schema::records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, SftRecord};
+use euthymia_schema::records::{CONTRACT_VERSION, SftRecordVersioned};
 #[cfg(not(unix))]
 use same_file::Handle;
 #[cfg(unix)]
@@ -43,7 +43,7 @@ pub enum VerificationStatusName {
 pub struct AdmissionReport {
     pub batch: String,
     pub pipeline_version: String,
-    pub schema_version: u32,
+    pub schema_versions: Vec<u32>,
     pub contract_version: String,
     pub contract_sections_declared: Vec<String>,
     pub contract_sections_evaluated: Vec<String>,
@@ -81,7 +81,7 @@ fn contract_sections() -> Vec<String> {
     .collect()
 }
 
-fn write_jsonl(path: &Path, records: &[SftRecord]) -> Result<()> {
+fn write_jsonl(path: &Path, records: &[SftRecordVersioned]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
@@ -95,10 +95,11 @@ fn write_jsonl(path: &Path, records: &[SftRecord]) -> Result<()> {
 }
 
 struct BatchOutcome {
-    admitted: Vec<SftRecord>,
-    rejected: Vec<SftRecord>,
+    admitted: Vec<SftRecordVersioned>,
+    rejected: Vec<SftRecordVersioned>,
     rows: BTreeMap<String, RowVerdict>,
     counts: AdmissionCounts,
+    schema_versions: BTreeSet<u32>,
 }
 
 fn row_verdict(decision: Decision, output_written: bool) -> RowVerdict {
@@ -138,50 +139,85 @@ fn empty_rule_counts() -> BTreeMap<String, usize> {
         .collect()
 }
 
-fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> BatchOutcome {
-    let mut admitted = Vec::new();
-    let mut rejected = Vec::new();
-    let mut rows = BTreeMap::new();
-    let mut per_rule = empty_rule_counts();
-    let mut admitted_count = 0usize;
-    let mut rejected_count = 0usize;
+struct DecisionAccumulators {
+    admitted: Vec<SftRecordVersioned>,
+    rejected: Vec<SftRecordVersioned>,
+    rows: BTreeMap<String, RowVerdict>,
+    per_rule: BTreeMap<String, usize>,
+    admitted_count: usize,
+    rejected_count: usize,
+    schema_versions: BTreeSet<u32>,
+}
 
-    for mut decision in decisions {
-        let output_written = decision.record.is_some();
-        match decision.verdict {
-            VerificationStatusName::Admitted => {
-                admitted_count += 1;
-                if let Some(record) = decision.record.take() {
-                    admitted.push(record);
-                }
-            }
-            VerificationStatusName::Rejected => {
-                rejected_count += 1;
-                if let Some(rule) = decision.rule {
-                    *per_rule.entry(rule.id().to_string()).or_insert(0) += 1;
-                }
-                if let Some(record) = decision.record.take() {
-                    rejected.push(record);
-                }
-            }
+impl DecisionAccumulators {
+    fn new() -> Self {
+        Self {
+            admitted: Vec::new(),
+            rejected: Vec::new(),
+            rows: BTreeMap::new(),
+            per_rule: empty_rule_counts(),
+            admitted_count: 0,
+            rejected_count: 0,
+            schema_versions: BTreeSet::new(),
         }
-        rows.insert(
-            decision.scenario_id.clone(),
-            row_verdict(decision, output_written),
-        );
     }
+}
 
-    BatchOutcome {
-        admitted,
-        rejected,
-        rows,
+fn accumulate_decision(
+    accumulators: &mut DecisionAccumulators,
+    mut decision: Decision,
+) -> Result<()> {
+    accumulators.schema_versions.extend(
+        decision
+            .record
+            .as_ref()
+            .map(|record| record.schema_version()),
+    );
+    let output_written = decision.record.is_some();
+    match decision.verdict {
+        VerificationStatusName::Admitted => {
+            accumulators.admitted_count += 1;
+            accumulators.admitted.extend(decision.record.take());
+        }
+        VerificationStatusName::Rejected => {
+            accumulators.rejected_count += 1;
+            decision.rule.inspect(|rule| {
+                *accumulators
+                    .per_rule
+                    .entry(rule.id().to_string())
+                    .or_insert(0) += 1;
+            });
+            accumulators.rejected.extend(decision.record.take());
+        }
+    }
+    let scenario_id = decision.scenario_id.clone();
+    ensure!(
+        accumulators
+            .rows
+            .insert(scenario_id.clone(), row_verdict(decision, output_written))
+            .is_none(),
+        "duplicate admission report row for {scenario_id}"
+    );
+    Ok(())
+}
+
+fn collect_decisions(decisions: Vec<Decision>, input_rows: usize) -> Result<BatchOutcome> {
+    let mut accumulators = DecisionAccumulators::new();
+    for decision in decisions {
+        accumulate_decision(&mut accumulators, decision)?;
+    }
+    Ok(BatchOutcome {
+        admitted: accumulators.admitted,
+        rejected: accumulators.rejected,
+        rows: accumulators.rows,
         counts: AdmissionCounts {
             input_rows,
-            admitted: admitted_count,
-            rejected: rejected_count,
-            per_rule,
+            admitted: accumulators.admitted_count,
+            rejected: accumulators.rejected_count,
+            per_rule: accumulators.per_rule,
         },
-    }
+        schema_versions: accumulators.schema_versions,
+    })
 }
 
 pub(super) struct BatchSources {
@@ -203,7 +239,7 @@ fn build_report(
     AdmissionReport {
         batch: config.batch.to_string(),
         pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
-        schema_version: CURRENT_SCHEMA_VERSION,
+        schema_versions: outcome.schema_versions.iter().copied().collect(),
         contract_version: CONTRACT_VERSION.to_string(),
         contract_sections_declared: contract_sections(),
         contract_sections_evaluated: contract_sections()
@@ -263,19 +299,22 @@ fn existing_output_identity(path: &Path) -> Result<Option<FileIdentity>> {
     }
 }
 
-fn normalize_output_path(path: &Path) -> Result<PathBuf> {
-    let name = path.file_name().context("output must name a file")?;
-    let parent = path
+fn output_parent(path: &Path) -> Result<&Path> {
+    path.file_name().context("output must name a file")?;
+    Ok(path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+        .unwrap_or_else(|| Path::new(".")))
+}
+
+fn normalize_output_path(path: &Path) -> Result<PathBuf> {
+    let parent = output_parent(path)?;
     fs::create_dir_all(parent)
         .with_context(|| format!("failed to prepare output directory {}", parent.display()))?;
     match fs::symlink_metadata(path) {
         Ok(_) => normalize_existing_path(path),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            Ok(normalize_existing_path(parent)?.join(name))
-        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(normalize_existing_path(parent)?
+            .join(path.file_name().expect("validated by output_parent"))),
         Err(err) => Err(err).with_context(|| format!("failed to inspect {}", path.display())),
     }
 }
@@ -378,7 +417,7 @@ pub(super) fn write_batch(
     decisions: Vec<Decision>,
 ) -> Result<AdmissionOutputs> {
     let input_rows = decisions.len();
-    let mut outcome = collect_decisions(decisions, input_rows);
+    let mut outcome = collect_decisions(decisions, input_rows)?;
     let report = build_report(config, sources, &mut outcome);
     write_outputs(config, &report, &outcome)
 }

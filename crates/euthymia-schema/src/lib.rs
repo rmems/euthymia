@@ -11,6 +11,7 @@ pub mod enums;
 pub mod records;
 pub mod schema;
 pub mod validate;
+mod validate_v2;
 pub mod validator;
 
 pub use enums::*;

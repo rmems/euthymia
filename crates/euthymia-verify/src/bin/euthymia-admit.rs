@@ -1,6 +1,6 @@
 //! euthymia-admit — verification and admission CLI for SFT JSONL batches.
 //!
-//!   euthymia-admit --scores scores.jsonl --import-manifest manifest.json --batch <name> <input.jsonl> [...]
+//!   euthymia-admit --scores scores.jsonl --import-manifest manifest.json --batch NAME INPUT.jsonl [...]
 //!
 //! Rows are never mutated in place. Admitted output lands under
 //! `data/admitted/`, rejected output under `data/rejected/`, and the
@@ -30,7 +30,7 @@ struct Cli {
     /// Output root containing admitted/ and rejected/ (default: data)
     #[arg(long, default_value = "data")]
     output_root: PathBuf,
-    /// Admission report path (default: <output-root>/admission_report.json)
+    /// Admission report path (default: `OUTPUT_ROOT/admission_report.json`)
     #[arg(long)]
     report: Option<PathBuf>,
     /// Input candidate JSONL files; input verification fields are ignored

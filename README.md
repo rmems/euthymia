@@ -56,6 +56,31 @@ cargo run -p euthymia-schema --bin euthymia-validate -- sft data/gold/sft_gold.j
 This validator command checks schema and structural consistency only; it does
 not complete human review or behaviorally approve the responses.
 
+## Generation
+
+`euthymia-generate` plans scalable, resumable SFT candidate campaigns offline.
+It can write bounded deterministic procedural batches and export/import gated
+HyperAgent website task artifacts, but it never performs live teacher
+generation, browser automation, training, export, publication, or admission.
+See [docs/generation.md](docs/generation.md) for the operator runbook,
+rights/budget gates, recovery behavior, and capacity examples; see
+[docs/agoge-forger-compat.md](docs/agoge-forger-compat.md) for the public
+downstream row contract.
+
+```sh
+cargo run -p euthymia-generate -- check-config \
+  --config config/sft-generation.v1.json
+cargo run -p euthymia-generate -- plan \
+  --config config/sft-generation.v1.json \
+  --state-dir target/sft-campaign-state
+mkdir -p target/generation-smoke/raw
+cargo run -p euthymia-generate -- procedural \
+  --config config/sft-generation.v1.json \
+  --state-dir target/sft-campaign-state \
+  --output-root target/generation-smoke/raw \
+  --batch-id batch-000001
+```
+
 ## Verification and admission
 
 `euthymia-admit` is the deterministic gate between raw candidates and admitted
@@ -123,8 +148,9 @@ contract → taxonomy → generation → verification → assembly → Hugging F
    rule, positive targets, and conformance requirements. *(landed)*
 2. **Taxonomy** — scenarios are enumerated per competency with coverage
    targets. *(planned)*
-3. **Generation** — SFT records and DPO preference pairs are generated against
-   the taxonomy (procedural + teacher generation). *(planned)*
+3. **Generation** — SFT records are generated against the taxonomy through a
+   deterministic procedural lane; teacher lanes are offline, gated artifact
+   handoff/import paths only. DPO generation remains planned. *(SFT infrastructure implemented)*
 4. **Verification** — rubric scoring, critical-failure screen (§3), and
    privacy screen (§4); records are admitted or rejected. *(landed)*
 5. **Assembly** — admitted records are deduplicated, split, and packaged with

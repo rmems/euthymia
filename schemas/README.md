@@ -1,18 +1,21 @@
 # Record schemas
 
 JSON Schemas for euthymia data records, locked by the 2026-11-20 decision
-record on [issue #13](https://github.com/rmems/euthymia/issues/13).
+record on [issue #13](https://github.com/rmems/euthymia/issues/13). The v1
+files remain the compatibility contract for existing gold/admitted data. The
+v2 SFT schema was added for issue #16 generation campaigns.
 
 | File | Record type | Version |
 | --- | --- | --- |
-| [`sft_record.v1.json`](sft_record.v1.json) | `SftRecord` — one SFT training row | 1 |
+| [`sft_record.v1.json`](sft_record.v1.json) | `SftRecord` — one reviewed v1 SFT training row | 1 |
+| [`sft_record.v2.json`](sft_record.v2.json) | `SftRecordV2` — one generated SFT candidate row with campaign provenance | 2 |
 | [`dpo_pair.v1.json`](dpo_pair.v1.json) | `DpoPairRecord` — one DPO preference pair | 1 |
 
 ## The types are the source of truth
 
 These files are **generated** from the canonical Rust types in
-`crates/euthymia-schema` (`SftRecord`, `DpoPairRecord`, `Provenance`,
-`VerificationResult`, and the closed enum sets). **Regenerate; never
+`crates/euthymia-schema` (`SftRecord`, `SftRecordV2`, `DpoPairRecord`,
+provenance/verification types, and the closed enum sets). **Regenerate; never
 hand-edit.** A drift test (`cargo test -p euthymia-schema`) fails if a
 checked-in file differs from what the types produce.
 
@@ -24,18 +27,27 @@ cargo run -p euthymia-schema --bin schema-gen
 
 ## Versioning
 
-`schema_version` is a `u32`, currently `1` (`CURRENT_SCHEMA_VERSION`). A
-record carrying any other version fails to deserialize under the current
-build and fails JSON Schema validation (`"const": 1`). Schema changes bump
-the version and mint new `.v<N>.json` files — admitted data never silently
-changes shape. The version is carried in the filename and in `$id`.
+`schema_version` is a `u32`. Existing v1 rows use `1`
+(`CURRENT_SCHEMA_VERSION`) and remain unchanged. Generated campaign rows use
+`2` (`SFT_V2_SCHEMA_VERSION`). A record carrying any other version fails to
+deserialize under the current build and fails JSON Schema validation. Schema
+changes bump the version and mint new `.v<N>.json` files — admitted data never
+silently changes shape. The version is carried in the filename and in `$id`.
+
+V2 adds `lineage_id` plus generation provenance required for scalable
+campaigns: taxonomy cell/hash, canonical content hash, run ID, generation
+surface, and channel-specific teacher evidence. V1 validation is unchanged;
+the validator and admission decoder dispatch mixed v1/v2 SFT input by
+`schema_version` without weakening any admission gate.
 
 ## Validation
 
 JSON Schema alone cannot express every record rule. The
 `euthymia-validate` binary applies the schema plus the cross-field rules
 (secondary competency ≠ primary, secondary uniqueness and cap, the §3
-negative-fixture rules, DPO chosen ≠ rejected, ID patterns):
+negative-fixture rules, DPO chosen ≠ rejected, ID patterns, v2 provenance
+consistency, timestamps, hashes, teacher evidence binding, and canonical
+content hash integrity):
 
 ```sh
 cargo run -p euthymia-schema --bin euthymia-validate -- sft path/to/records.jsonl

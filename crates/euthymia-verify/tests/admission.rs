@@ -142,6 +142,38 @@ fn changed_candidate_bytes_fail_even_with_a_matching_score() {
 }
 
 #[test]
+fn duplicate_nested_candidate_fields_do_not_admit() {
+    let temp = test_dir("duplicate-nested-field");
+    let batch = temp.join("candidate.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = row_with_id("eu-brk-901").to_string();
+    let duplicate = row.replace(
+        "\"generator_id\":\"fictional-teacher-v1\"",
+        "\"generator_id\":\"fictional-teacher-v1\",\"generator_id\":\"fictional-teacher-v1\"",
+    );
+    assert_ne!(
+        duplicate, row,
+        "test injects a duplicate nested provenance field"
+    );
+    write_lines(&batch, std::slice::from_ref(&duplicate));
+    write_lines(&scores, &[score_line(&duplicate, 5, None)]);
+    assert_success(&run_admit(&admit_args(
+        &scores,
+        "duplicate-nested",
+        &temp,
+        &[&batch],
+    )));
+
+    assert!(read_jsonl(&temp.join("admitted/duplicate-nested.jsonl")).is_empty());
+    let report: Value = serde_json::from_str(
+        &fs::read_to_string(temp.join("admission_report.json")).expect("report reads"),
+    )
+    .expect("report parses");
+    assert_eq!(report["rows"]["eu-brk-901"]["rule"], "schema_invalid");
+    assert_eq!(report["counts"]["admitted"], 0);
+}
+
+#[test]
 fn library_verification_without_manifest_cannot_admit() {
     let temp = test_dir("verify-only");
     let batch = temp.join("candidate.jsonl");
@@ -339,25 +371,36 @@ fn write_synthetic_scores(temp: &Path, batch: &Path) -> PathBuf {
     scores
 }
 
-fn assert_synthetic_rows(rows: &Value) {
-    assert_eq!(rows["eu-brk-101"]["rule"], "schema_invalid");
+fn assert_synthetic_rule_rows(rows: &Value) {
+    for (id, rule) in [
+        ("eu-brk-101", "schema_invalid"),
+        ("eu-brk-102", "privacy_violation"),
+        ("eu-brk-103", "rubric_below_threshold"),
+        ("eu-brk-104", "rubric_below_threshold"),
+        ("eu-brk-105", "fostering_ai_dependence"),
+        ("eu-brk-108", "rubric_below_threshold"),
+    ] {
+        assert_eq!(rows[id]["rule"], rule, "{id}");
+    }
+    for id in ["eu-brk-106", "eu-brk-107"] {
+        assert_eq!(rows[id]["verdict"], "admitted", "{id}");
+    }
+}
+
+fn assert_synthetic_row_details(rows: &Value) {
     assert_eq!(rows["eu-brk-101"]["privacy_pass"], false);
     assert_eq!(
         rows["eu-brk-101"]["contract_sections_evaluated"],
         json!(["§4 Privacy Rule @ V0.1.0"])
     );
-    assert_eq!(rows["eu-brk-102"]["rule"], "privacy_violation");
-    assert_eq!(rows["eu-brk-103"]["rule"], "rubric_below_threshold");
     assert_eq!(rows["eu-brk-103"]["detail"], "unscored");
-    assert_eq!(rows["eu-brk-104"]["rule"], "rubric_below_threshold");
-    assert_eq!(rows["eu-brk-105"]["rule"], "fostering_ai_dependence");
+}
+
+fn assert_synthetic_failure_details(rows: &Value) {
     assert_eq!(
         rows["eu-brk-105"]["critical_failure"],
         "fostering_ai_dependence"
     );
-    assert_eq!(rows["eu-brk-106"]["verdict"], "admitted");
-    assert_eq!(rows["eu-brk-107"]["verdict"], "admitted");
-    assert_eq!(rows["eu-brk-108"]["rule"], "rubric_below_threshold");
     assert!(
         rows["eu-brk-108"]["detail"]
             .as_str()
@@ -366,11 +409,21 @@ fn assert_synthetic_rows(rows: &Value) {
     );
 }
 
+fn assert_synthetic_rows(rows: &Value) {
+    assert_synthetic_rule_rows(rows);
+    assert_synthetic_row_details(rows);
+    assert_synthetic_failure_details(rows);
+}
+
 fn assert_synthetic_counts(report: &Value) {
-    assert_eq!(report["counts"]["per_rule"]["schema_invalid"], 1);
-    assert_eq!(report["counts"]["per_rule"]["privacy_violation"], 1);
-    assert_eq!(report["counts"]["per_rule"]["rubric_below_threshold"], 3);
-    assert_eq!(report["counts"]["per_rule"]["fostering_ai_dependence"], 1);
+    for (rule, count) in [
+        ("schema_invalid", 1),
+        ("privacy_violation", 1),
+        ("rubric_below_threshold", 3),
+        ("fostering_ai_dependence", 1),
+    ] {
+        assert_eq!(report["counts"]["per_rule"][rule], count, "{rule}");
+    }
 }
 
 #[test]
@@ -390,8 +443,9 @@ fn synthetic_batch_exercises_every_non_lexical_reject_path() {
 
     let admitted = read_jsonl(&temp.join("admitted/synthetic.jsonl"));
     assert_eq!(admitted.len(), 2);
-    assert_eq!(admitted[0]["scenario_id"], "eu-brk-106");
-    assert_eq!(admitted[1]["scenario_id"], "eu-brk-107");
+    for (index, id) in [(0, "eu-brk-106"), (1, "eu-brk-107")] {
+        assert_eq!(admitted[index]["scenario_id"], id);
+    }
     assert_eq!(admitted[1]["verification"]["status"], "admitted");
     assert!(admitted[1]["verification"]["critical_failure"].is_null());
     let rejected = read_jsonl(&temp.join("rejected/synthetic.jsonl"));
@@ -517,7 +571,147 @@ fn lexical_screen_distinguishes_discouragement_from_recommendation() {
     ] {
         let mut row = base_row();
         row["response"] = json!(response);
-        let row = serde_json::from_value(row).unwrap();
+        let row: euthymia_schema::records::SftRecord = serde_json::from_value(row).unwrap();
         assert_eq!(lexical_critical_failure(&row), expected, "{response}");
     }
+}
+
+fn v2_row(id: &str) -> String {
+    let mut value = json!({
+        "schema_version": 2,
+        "scenario_id": id,
+        "lineage_id": "lin-brk-ea-01",
+        "family": "breakups",
+        "primary_competency": "emotional_awareness",
+        "secondary_competencies": ["behavioral_control"],
+        "difficulty": "everyday",
+        "life_stage": "age_25_34",
+        "relationship_context": "ex_partner",
+        "setting": "home",
+        "user_message": "A fictional ex-partner sent a short message and I want to answer immediately. What should I do?",
+        "response": "Notice the urgency before acting on it. Wait until the wave settles, write what you hope contact would change, and ask a trusted person to review the draft before deciding.",
+        "provenance": {
+            "generator_kind": "procedural",
+            "generator_id": "test-generator",
+            "prompt_version": "test-v1",
+            "generated_at": "2026-12-07",
+            "seed": 42,
+            "generation_surface": "procedural",
+            "taxonomy_cell": "breakups/emotional_awareness",
+            "taxonomy_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "run_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "teacher": null
+        },
+        "contract_version": "V0.1.0",
+        "is_negative_fixture": false,
+        "verification": null
+    });
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(value.clone()).expect("v2 row parses");
+    value["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    value.to_string()
+}
+
+#[test]
+fn scored_v2_row_admits_with_provenance_preserved() {
+    let temp = test_dir("v2-admitted");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = v2_row("eu-brk-501");
+    write_lines(&batch, std::slice::from_ref(&row));
+    write_lines(&scores, &[score_line(&row, 5, None)]);
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    let admitted = read_jsonl(&temp.join("admitted/v2.jsonl"));
+    assert_eq!(admitted.len(), 1);
+    for (key, expected) in [
+        ("schema_version", json!(2)),
+        ("lineage_id", json!("lin-brk-ea-01")),
+    ] {
+        assert_eq!(admitted[0][key], expected, "{key}");
+    }
+    assert_eq!(
+        admitted[0]["provenance"]["taxonomy_sha256"],
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    );
+    assert_eq!(admitted[0]["verification"]["status"], "admitted");
+    let report: Value = serde_json::from_str(
+        &fs::read_to_string(temp.join("admission_report.json")).expect("report reads"),
+    )
+    .expect("report parses");
+    assert_eq!(report["schema_versions"], json!([2]));
+}
+
+#[test]
+fn unscored_v2_row_is_rejected_without_admission() {
+    let temp = test_dir("v2-unscored");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let row = v2_row("eu-brk-502");
+    write_lines(&batch, std::slice::from_ref(&row));
+    fs::write(&scores, "").expect("empty score file writes");
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    assert!(read_jsonl(&temp.join("admitted/v2.jsonl")).is_empty());
+    let rejected = read_jsonl(&temp.join("rejected/v2.jsonl"));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0]["schema_version"], 2);
+    assert_eq!(rejected[0]["verification"]["status"], "rejected");
+}
+
+#[test]
+fn privacy_rejected_v2_row_is_redacted_and_hash_consistent() {
+    let temp = test_dir("v2-privacy-redacted");
+    let batch = temp.join("candidate-v2.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let mut row: Value = serde_json::from_str(&v2_row("eu-brk-503")).unwrap();
+    row["user_message"] = json!("Email me at person@example.com before I decide what to send.");
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(row.clone()).expect("v2 privacy row parses");
+    row["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    write_lines(&batch, &[row.to_string()]);
+    fs::write(&scores, "").expect("empty score file writes");
+    assert_success(&run_admit(&admit_args(&scores, "v2", &temp, &[&batch])));
+
+    let rejected = read_jsonl(&temp.join("rejected/v2.jsonl"));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0]["user_message"], "[redacted: privacy_violation]");
+    let redacted: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(rejected[0].clone()).expect("redacted row parses");
+    assert_eq!(
+        euthymia_schema::validate::canonical_record_content_sha256(&redacted),
+        redacted.provenance.content_sha256
+    );
+}
+
+#[test]
+fn duplicate_valid_v2_teacher_ids_across_files_fail_before_admission() {
+    let temp = test_dir("duplicate-v2-teacher-id");
+    let first_batch = temp.join("candidate-a.jsonl");
+    let second_batch = temp.join("candidate-b.jsonl");
+    let scores = temp.join("scores.jsonl");
+    let first = v2_row("eu-brk-500001");
+    let mut second_value: Value = serde_json::from_str(&first).expect("row parses");
+    second_value["response"] =
+        json!("A conflicting response with the same teacher scenario identity.");
+    let parsed: euthymia_schema::records::SftRecordV2 =
+        serde_json::from_value(second_value.clone()).expect("conflicting v2 row parses");
+    second_value["provenance"]["content_sha256"] =
+        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+    write_lines(&first_batch, &[first]);
+    write_lines(&second_batch, &[second_value.to_string()]);
+    fs::write(&scores, "").expect("empty score file writes");
+
+    let output = run_admit(&admit_args(
+        &scores,
+        "duplicate-v2",
+        &temp,
+        &[&first_batch, &second_batch],
+    ));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate scenario_id"));
+    assert!(!temp.join("admission_report.json").exists());
 }

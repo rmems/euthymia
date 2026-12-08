@@ -1,0 +1,80 @@
+{
+  "schema": "euthymia-teacher-channels-v1",
+  "channels": {
+    "hyperagent_web": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": "DeepSeek V4.1 Flash",
+      "expected_model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518"
+    },
+    "hyperagent_mcp_thread": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": null,
+      "expected_model_revision": null
+    },
+    "openrouter": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": "deepseek/deepseek-v4.1-flash-1017",
+      "expected_model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518"
+    },
+    "merge_gateway": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": null,
+      "expected_model_revision": null
+    },
+    "deepseek_api": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": null,
+      "expected_model_revision": null
+    }
+  }
+}

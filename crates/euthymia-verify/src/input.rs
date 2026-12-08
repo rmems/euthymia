@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use euthymia_schema::enums::CriticalFailure;
+use euthymia_schema::records::valid_sft_scenario_id_v2;
 use euthymia_schema::validator::{RecordKind, record_id};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -41,6 +42,25 @@ pub struct FileScorer {
     source: InputFileReport,
 }
 
+fn parse_score_entries(text: &str, path: &Path) -> Result<HashMap<String, ScoreEntry>> {
+    let mut entries = HashMap::new();
+    for (index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let entry =
+            parse_score(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
+        let id = entry.scenario_id.clone();
+        ensure!(
+            entries.insert(id.clone(), entry).is_none(),
+            "{}:{}: duplicate score for {id}",
+            path.display(),
+            index + 1
+        );
+    }
+    Ok(entries)
+}
+
 impl FileScorer {
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path)
@@ -51,33 +71,9 @@ impl FileScorer {
         };
         let text = String::from_utf8(bytes)
             .with_context(|| format!("score file {} is not valid UTF-8", path.display()))?;
-        let mut entries = HashMap::new();
-        for (index, line) in text.lines().enumerate() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let entry =
-                parse_score(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
-            let id = entry.scenario_id.clone();
-            ensure!(
-                entries.insert(id.clone(), entry).is_none(),
-                "{}:{}: duplicate score for {id}",
-                path.display(),
-                index + 1
-            );
-        }
+        let entries = parse_score_entries(&text, path)?;
         Ok(Self { entries, source })
     }
-}
-
-fn safe_scenario_id(id: &str) -> bool {
-    let [b'e', b'u', b'-', family @ .., b'-', a, b, c] = id.as_bytes() else {
-        return false;
-    };
-    matches!(
-        family,
-        b"brk" | b"ang" | b"dis" | b"rec" | b"jel" | b"bnd" | b"fal"
-    ) && [a, b, c].into_iter().all(u8::is_ascii_digit)
 }
 
 fn parse_score(line: &str) -> Result<ScoreEntry> {
@@ -151,7 +147,7 @@ fn read_input_file(path: &Path) -> Result<(InputFileReport, Vec<BatchLine>)> {
             line_number: index + 1,
             line: line.to_string(),
             scenario_id: record_id(line, RecordKind::Sft)
-                .filter(|id| safe_scenario_id(id))
+                .filter(|id| valid_sft_scenario_id_v2(id))
                 .unwrap_or_else(|| format!("<unidentified:{}:{}>", path.display(), index + 1)),
         })
         .collect();
@@ -185,33 +181,30 @@ pub(super) fn read_batch(paths: &[PathBuf]) -> Result<(Vec<BatchLine>, Vec<Input
     Ok((rows, files))
 }
 
-pub(super) fn admission_validation_line(line: &str) -> Result<String, serde_json::Error> {
-    struct CandidateFields;
+struct CandidateFields;
 
-    impl<'de> serde::de::Visitor<'de> for CandidateFields {
-        type Value = BTreeMap<String, &'de serde_json::value::RawValue>;
+impl<'de> serde::de::Visitor<'de> for CandidateFields {
+    type Value = BTreeMap<String, &'de serde_json::value::RawValue>;
 
-        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("a candidate JSON object")
-        }
-
-        fn visit_map<M: serde::de::MapAccess<'de>>(
-            self,
-            mut map: M,
-        ) -> Result<Self::Value, M::Error> {
-            let mut fields = BTreeMap::new();
-            while let Some((key, value)) = map.next_entry::<String, _>()? {
-                if fields.insert(key.clone(), value).is_some() {
-                    return Err(serde::de::Error::custom(format!(
-                        "duplicate candidate field {key:?}"
-                    )));
-                }
-            }
-            fields.remove("verification");
-            Ok(fields)
-        }
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a candidate JSON object")
     }
 
+    fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let mut fields = BTreeMap::new();
+        while let Some((key, value)) = map.next_entry::<String, _>()? {
+            if fields.insert(key.clone(), value).is_some() {
+                return Err(serde::de::Error::custom(format!(
+                    "duplicate candidate field {key:?}"
+                )));
+            }
+        }
+        fields.remove("verification");
+        Ok(fields)
+    }
+}
+
+pub(super) fn admission_validation_line(line: &str) -> Result<String, serde_json::Error> {
     // Keep nested values byte-for-byte for typed deserialization, including
     // duplicate keys that would disappear when parsed into serde_json::Value.
     let mut deserializer = serde_json::Deserializer::from_str(line);

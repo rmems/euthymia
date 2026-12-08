@@ -113,7 +113,12 @@ State is versioned and append-only:
   exact generation. Resume reconciles only missing or newer batch checkpoints
   instead of reparsing every committed batch. This is crash-window recovery,
   not protection against an operator or attacker editing checkpoint files in
-  place.
+  place;
+- stateful CLI commands hold `.campaign.lock` exclusively for the whole load,
+  validation, output publication, and checkpoint-commit operation. Concurrent
+  CLI invocations serialize rather than committing from stale ledger snapshots.
+  The lock is released when the process exits; do not edit checkpoint files or
+  artifacts by hand while any command is running.
 
 ## Procedural lane: offline smoke
 

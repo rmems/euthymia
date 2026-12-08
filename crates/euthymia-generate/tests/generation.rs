@@ -424,3 +424,47 @@ fn completed_uncommitted_procedural_output_is_adopted_on_resume() {
     let report: Value = serde_json::from_slice(&report.stdout).unwrap();
     assert_eq!(report["telemetry"]["procedural_written"], 25);
 }
+
+#[test]
+fn concurrent_procedural_processes_are_serialized_without_checkpoint_loss() {
+    let temp = tempfile::tempdir().unwrap();
+    let root_path = workspace_root();
+    let root = root_path.as_path();
+    let config = write_config(temp.path(), |_| {});
+    let state = temp.path().join("state");
+    let raw = temp.path().join("raw");
+    fs::create_dir(&raw).unwrap();
+    run_plan(root, &config, &state);
+
+    let outputs = std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..=3)
+            .map(|index| {
+                let batch = format!("batch-{index:06}");
+                let args = procedural_args(&config, &state, &raw, Some(&batch));
+                scope.spawn(move || run_generate(root, &args))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("procedural thread joins"))
+            .collect::<Vec<_>>()
+    });
+    for output in &outputs {
+        assert_success(output);
+    }
+
+    let report = run_generate(
+        root,
+        &[
+            "report".into(),
+            "--config".into(),
+            config.display().to_string(),
+            "--state-dir".into(),
+            state.display().to_string(),
+        ],
+    );
+    assert_success(&report);
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(report["telemetry"]["attempted"], 75);
+    assert_eq!(report["telemetry"]["procedural_written"], 75);
+}

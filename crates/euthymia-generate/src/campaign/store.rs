@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -21,6 +21,28 @@ fn checkpoints_dir(state_dir: &Path) -> PathBuf {
 
 fn batch_dir(state_dir: &Path, batch_id: &str) -> PathBuf {
     state_dir.join("batches").join(batch_id)
+}
+
+/// Held for the full CLI operation so concurrent processes cannot commit
+/// campaign checkpoints from the same stale generation or ledger snapshot.
+pub struct CampaignLock {
+    _file: fs::File,
+}
+
+pub fn lock_campaign(state_dir: &Path) -> Result<CampaignLock> {
+    fs::create_dir_all(state_dir)
+        .with_context(|| format!("failed to create {}", state_dir.display()))?;
+    let path = state_dir.join(".campaign.lock");
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("failed to open campaign lock {}", path.display()))?;
+    file.lock()
+        .with_context(|| format!("failed to lock campaign state {}", path.display()))?;
+    Ok(CampaignLock { _file: file })
 }
 
 fn write_checkpoint(dir: &Path, generation: u64, value: &impl Serialize) -> Result<PathBuf> {

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use euthymia_generate::campaign::{
-    AuditEventInput, CampaignState, InputHashes, LaneStatus, RetryRefusalInput, UsageMetadata,
-    initialize_or_load, materialize_batch, normalized_text_hash, quality_report, reconcile_usage,
-    record_audit_event, record_retry_refusal, record_usage, reserve_export_budget,
-    save_batch_progress, save_campaign,
+    AuditEventInput, CampaignLock, CampaignState, InputHashes, LaneStatus, RetryRefusalInput,
+    UsageMetadata, initialize_or_load, lock_campaign, materialize_batch, normalized_text_hash,
+    quality_report, reconcile_usage, record_audit_event, record_retry_refusal, record_usage,
+    reserve_export_budget, save_batch_progress, save_campaign,
 };
 use euthymia_generate::hyperagent_task::{
     build_task_pack, download_instructions, validate_task_pack,
@@ -301,8 +301,24 @@ fn dispatch_offline_command(command: Command) -> Result<()> {
     }
 }
 
+fn acquire_campaign_lock(command: &Command) -> Result<Option<CampaignLock>> {
+    let state_dir = match command {
+        Command::Plan(args) => Some(&args.state_dir),
+        Command::Procedural(args) => Some(&args.state_dir),
+        Command::ExportWebTasks(args) => Some(&args.state_dir),
+        Command::IngestWeb(args) => Some(&args.state_dir),
+        Command::RecordUsage(args) => Some(&args.common.state_dir),
+        Command::ReconcileUsage(args) => Some(&args.common.state_dir),
+        Command::Report(args) => Some(&args.state_dir),
+        _ => None,
+    };
+    state_dir.map(|path| lock_campaign(path)).transpose()
+}
+
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let _campaign_lock = acquire_campaign_lock(&cli.command)?;
+    match cli.command {
         Command::Procedural(args) => procedural_ops::procedural_command(args),
         Command::ExportWebTasks(args) => export_web::export_web_tasks_command(args),
         Command::IngestWeb(args) => ingest_web::ingest_web_command(args),

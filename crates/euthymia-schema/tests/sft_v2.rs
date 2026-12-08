@@ -157,30 +157,22 @@ fn revision_without_provider_evidence_is_rejected() {
     );
 }
 
-#[test]
-fn timestamp_without_timezone_is_rejected() {
+fn assert_timestamp_rejected(timestamp: &str) {
     let mut record = teacher_record();
     record
         .provenance
         .teacher
         .as_mut()
         .unwrap()
-        .generated_at_timestamp = "2026-12-07T00:00:00".to_string();
+        .generated_at_timestamp = timestamp.to_string();
     let errors = errors(&record);
     assert!(errors.iter().any(|error| error.contains("timezone-aware")));
 }
 
 #[test]
-fn non_ascii_timestamp_is_rejected_without_panic() {
-    let mut record = teacher_record();
-    record
-        .provenance
-        .teacher
-        .as_mut()
-        .unwrap()
-        .generated_at_timestamp = "2026-12-07T00:00:00é00000".to_string();
-    let errors = errors(&record);
-    assert!(errors.iter().any(|error| error.contains("timezone-aware")));
+fn invalid_timestamps_are_rejected_without_panic() {
+    assert_timestamp_rejected("2026-12-07T00:00:00");
+    assert_timestamp_rejected("2026-12-07T00:00:00é00000");
 }
 
 #[test]

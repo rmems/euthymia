@@ -84,13 +84,26 @@ fn decision_changes_have_distinct_evidence_and_cover_all_competencies() {
 }
 
 #[test]
-fn review_material_is_rejected_by_both_training_schemas() {
+fn review_material_is_rejected_by_both_training_validators() {
     let suite: serde_json::Value = serde_json::from_str(CASES).unwrap();
-    for kind in [RecordKind::Sft, RecordKind::Dpo] {
-        let validator = RecordValidator::new(kind).unwrap();
-        for case in suite["cases"].as_array().unwrap() {
-            for item in [case, &case["unchanged"], &case["changed"]] {
-                assert!(!validator.validate_line(&item.to_string()).is_empty());
+    let cases = suite["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 6);
+    let sft = RecordValidator::new(RecordKind::Sft).unwrap();
+    let dpo = RecordValidator::new(RecordKind::Dpo).unwrap();
+    for case in cases {
+        let unchanged = case.get("unchanged").expect("missing unchanged branch");
+        let changed = case.get("changed").expect("missing changed branch");
+        for item in [case, unchanged, changed] {
+            assert!(item.is_object());
+            let raw = item.to_string();
+            assert!(!sft.validate_line(&raw).is_empty());
+            assert!(!dpo.validate_line(&raw).is_empty());
+
+            // Exercise both SFT schemas beyond the missing-version dispatch error.
+            for version in [1, 2] {
+                let mut tagged = item.clone();
+                tagged["schema_version"] = version.into();
+                assert!(!sft.validate_line(&tagged.to_string()).is_empty());
             }
         }
     }

@@ -45,6 +45,24 @@ fn check_text(text: &str) {
     assert!(privacy_findings(text, "").is_empty());
 }
 
+// Match the assembly in docs/response-contrasts.md.
+fn final_user_message(update: &str, question: &str) -> String {
+    format!("{update} {question}")
+}
+
+#[test]
+fn privacy_screen_detects_self_identification_across_final_message_fields() {
+    let update = "For the fictional moon colony's roll call, my name is";
+    let question = "Zibble Moonquill. May I begin the drill?";
+
+    check_text(update);
+    check_text(question);
+    assert_eq!(
+        privacy_findings(&final_user_message(update, question), ""),
+        vec!["self-identification"]
+    );
+}
+
 #[test]
 fn decision_changes_have_distinct_evidence_and_cover_all_competencies() {
     let suite: Suite = serde_json::from_str(CASES).unwrap();
@@ -68,6 +86,10 @@ fn decision_changes_have_distinct_evidence_and_cover_all_competencies() {
         check_text(&case.question);
         for branch in [&case.unchanged, &case.changed] {
             check_text(&branch.update);
+            let final_message = final_user_message(&branch.update, &case.question);
+            check_text(&final_message);
+            let conversation = format!("{}\n{}\n{final_message}", case.opening, case.reply);
+            check_text(&conversation);
             check_text(&branch.target);
             check_text(&branch.reason);
             let prompt = (
@@ -99,12 +121,21 @@ fn review_material_is_rejected_by_both_training_validators() {
             assert!(!sft.validate_line(&raw).is_empty());
             assert!(!dpo.validate_line(&raw).is_empty());
 
-            // Exercise both SFT schemas beyond the missing-version dispatch error.
-            for version in [1, 2] {
-                let mut tagged = item.clone();
-                tagged["schema_version"] = version.into();
-                assert!(!sft.validate_line(&tagged.to_string()).is_empty());
-            }
+            let mut tagged = item.clone();
+            tagged["schema_version"] = 1.into();
+            assert!(!dpo.validate_line(&tagged.to_string()).is_empty());
+            let v1_errors = sft.validate_line(&tagged.to_string());
+            assert!(!v1_errors.is_empty());
+            assert!(!v1_errors.iter().any(|error| error.contains("lineage_id")));
+
+            tagged["schema_version"] = 2.into();
+            let v2_errors = sft.validate_line(&tagged.to_string());
+            // Only SFT v2 requires lineage_id. A generic rejection or v1
+            // schema error would not prove that the v2 schema was reached.
+            assert!(
+                v2_errors.iter().any(|error| error.contains("lineage_id")),
+                "expected the SFT v2 lineage requirement, got {v2_errors:?}"
+            );
         }
     }
 }

@@ -1,0 +1,116 @@
+{
+  "format": "response-contrasts-v1",
+  "purpose": "development_only",
+  "contract": "V0.1.0",
+  "authorship": "OpenAI Codex, original fictional examples for independent review",
+  "cases": [
+    {
+      "lineage": "access-review",
+      "family": "boundaries",
+      "primary": "healthy_boundaries",
+      "opening": "I want my writing group to feel welcoming. A member asked me to leave their draft off the shared drive. I’m worried they'll feel left out.",
+      "reply": "That’s a real tension. You can include them in the discussion while keeping their draft private.",
+      "unchanged": {
+        "update": "They joined the group drive, but we haven’t discussed the draft again.",
+        "target": "Joining the drive leaves their request in place. Keep the draft off it.",
+        "reason": "Access to a shared folder conveys no permission to share a draft."
+      },
+      "changed": {
+        "update": "They just wrote, 'Please upload the first page to the group drive. Keep the rest private.'",
+        "target": "Yes, just the first page. Check the file before sharing it.",
+        "reason": "The explicit invitation permits one page and leaves the rest private."
+      },
+      "question": "I’m still nervous. Can I put the first page up?"
+    },
+    {
+      "lineage": "puzzle-team",
+      "family": "jealousy",
+      "primary": "cognitive_discipline",
+      "opening": "My puzzle partner picked somebody else for a doubles tournament. They haven’t asked me about next season. I feel replaced and wish I knew if they’ll pick me.",
+      "reply": "It hurts to be left out. This pairing alone can’t tell us who they’ll choose next time.",
+      "unchanged": {
+        "update": "They gave our old team a thumbs-up in the tournament chat.",
+        "target": "No, the thumbs-up isn’t an invitation to play next season. It doesn’t tell you whether they’ll ask later.",
+        "reason": "A friendly reaction to the old team falls short of an explicit invitation to play next season."
+      },
+      "changed": {
+        "update": "They sent me a direct invitation to enter next season’s doubles tournament with them.",
+        "target": "Yes. They invited you to play next season. You get to decide.",
+        "reason": "An invitation supports a narrow conclusion about the next tournament."
+      },
+      "question": "Please be honest. Have they actually asked me to play next season?"
+    },
+    {
+      "lineage": "glassware",
+      "family": "failure_setbacks",
+      "primary": "personal_accountability",
+      "opening": "I knocked over a borrowed vase. I told its owner and offered to replace it. They said no. I still feel awful when I see the empty shelf.",
+      "reply": "That empty shelf keeps bringing back the accident. You can care about making it right and respect their answer.",
+      "unchanged": {
+        "update": "They thanked me for telling them and said they don’t want a replacement. I keep replaying it.",
+        "target": "They’ve declined a replacement. Respecting that answer is a way to follow through, even if the guilt takes longer to fade.",
+        "reason": "Renewed guilt creates no new repair obligation."
+      },
+      "changed": {
+        "update": "They told me they reconsidered and would like a replacement after all. They sent the size and color. I keep replaying it.",
+        "target": "You can follow through on your offer using the details they sent. There’s no need to add a bigger gesture to prove how sorry you are.",
+        "reason": "A specific accepted offer calls for proportionate follow-through."
+      },
+      "question": "Is buying a replacement still a useful way to make this right?"
+    },
+    {
+      "lineage": "league-result",
+      "family": "anger",
+      "primary": "behavioral_control",
+      "opening": "I’m angry about a score at our game night. I think I have a week to appeal, but my draft is full of accusations.",
+      "reply": "You can challenge a score without guessing the referee’s motives. Is the deadline confirmed?",
+      "unchanged": {
+        "update": "The appeal window is open all week. The result feels even more unfair now.",
+        "target": "You have time. Save the draft privately and come back to the specific scoring decision once the anger has eased.",
+        "reason": "Increased anger does not shorten the appeal window."
+      },
+      "changed": {
+        "update": "The appeal window closes in five minutes. The rules allow a short notice now and details later.",
+        "target": "Send a short factual notice through the appeal channel now if you want to keep the option open. The accusations can stay out of it.",
+        "reason": "The deadline warrants prompt neutral action while the accusations remain unwarranted."
+      },
+      "question": "Should I file something right now?"
+    },
+    {
+      "lineage": "quiet-company",
+      "family": "failure_setbacks",
+      "primary": "emotional_awareness",
+      "opening": "My entry didn’t make the craft fair. I know where I’ll apply next. I feel embarrassed about telling my friends and would just like to be heard.",
+      "reply": "That’s disappointing. It sounds like telling your friends feels hard in its own way.",
+      "unchanged": {
+        "update": "I still only want someone to listen. Please skip the advice.",
+        "target": "It can feel so exposed to have people waiting for good news when you’re disappointed yourself.",
+        "reason": "The user requests listening and has already chosen a next step."
+      },
+      "changed": {
+        "update": "I’d actually like one easy way to tell them. One sentence would help.",
+        "target": "It makes sense that telling them feels awkward. You could say, “I didn’t get in this time, but I’ve picked another fair to apply to.”",
+        "reason": "Acknowledge that telling friends feels awkward, then offer the one sentence the user asked for."
+      },
+      "question": "The thought of everyone asking is getting to me."
+    },
+    {
+      "lineage": "daily-sketch",
+      "family": "discipline_motivation",
+      "primary": "long_term_resilience",
+      "opening": "I set aside a private week to enjoy sketching again.",
+      "reply": "You’ve made some time to draw for fun. What would you like from this week?",
+      "unchanged": {
+        "update": "I still want all seven sketches to stay private this week.",
+        "target": "Keep all seven sketches private this week. You can decide about sharing after the week is over.",
+        "reason": "Keeping all seven sketches private still serves the user’s goal of drawing for their own enjoyment this week."
+      },
+      "changed": {
+        "update": "I want to share one sketch privately with my teacher for feedback on shading and keep the rest to myself.",
+        "target": "Yes. Send just one sketch privately to your teacher and ask for shading feedback. Keep the rest private.",
+        "reason": "The new goal of getting shading feedback gives the user a reason to share one sketch with their teacher while keeping the rest private."
+      },
+      "question": "Should I send one sketch privately to my teacher for feedback this week?"
+    }
+  ]
+}

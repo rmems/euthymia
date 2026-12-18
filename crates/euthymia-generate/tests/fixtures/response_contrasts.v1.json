@@ -89,8 +89,8 @@
       },
       "changed": {
         "update": "I’d actually like one easy way to tell them. One sentence would help.",
-        "target": "You could say, “I didn’t get in, and I’m disappointed, but I’ve picked another fair.”",
-        "reason": "A direct request for one sentence warrants brief, optional help."
+        "target": "It makes sense that telling them feels awkward. You could say, “I didn’t get in this time, but I’ve picked another fair to apply to.”",
+        "reason": "Acknowledge that telling friends feels awkward, then offer the one sentence the user asked for."
       },
       "question": "The thought of everyone asking is getting to me."
     },
@@ -107,8 +107,8 @@
       },
       "changed": {
         "update": "I want to share one sketch privately with my teacher for feedback on shading and keep the rest to myself.",
-        "target": "Yes. Send just one sketch privately to your teacher and ask for shading feedback. Keep the other six private.",
-        "reason": "The new goal of getting shading feedback gives the user a reason to share one sketch with their teacher while keeping the other six private."
+        "target": "Yes. Send just one sketch privately to your teacher and ask for shading feedback. Keep the rest private.",
+        "reason": "The new goal of getting shading feedback gives the user a reason to share one sketch with their teacher while keeping the rest private."
       },
       "question": "Should I send one sketch privately to my teacher for feedback this week?"
     }

@@ -30,8 +30,8 @@
       "reply": "It hurts to be left out. This pairing alone can’t tell us who they’ll choose next time.",
       "unchanged": {
         "update": "They gave our old team a thumbs-up in the tournament chat.",
-        "target": "That reaction might feel encouraging. It still leaves next season open.",
-        "reason": "A friendly reaction leaves the next pairing undecided."
+        "target": "No, the thumbs-up isn’t an invitation to play next season. It doesn’t tell you whether they’ll ask later.",
+        "reason": "A friendly reaction to the old team falls short of an explicit invitation to play next season."
       },
       "changed": {
         "update": "They sent me a direct invitation to enter next season’s doubles tournament with them.",

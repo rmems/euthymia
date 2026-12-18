@@ -98,19 +98,19 @@
       "lineage": "daily-sketch",
       "family": "discipline_motivation",
       "primary": "long_term_resilience",
-      "opening": "I planned a private week of sketching because I miss drawing for fun. When I post daily, I keep changing the work to get more likes.",
-      "reply": "It sounds tiring to judge a drawing by the reaction it gets. What would you like to keep from that plan?",
+      "opening": "I set aside a private week to enjoy sketching again.",
+      "reply": "You’ve made some time to draw for fun. What would you like from this week?",
       "unchanged": {
-        "update": "I want the next seven drawings to stay private. A few people asked when I’ll post again.",
-        "target": "You can keep this week’s work private. Being asked to post doesn’t mean you owe anyone a drawing.",
-        "reason": "Audience requests do not change the user's own goal."
+        "update": "I still want all seven sketches to stay private this week.",
+        "target": "Keep all seven sketches private this week. You can decide about sharing after the week is over.",
+        "reason": "Keeping all seven sketches private still serves the user’s goal of drawing for their own enjoyment this week."
       },
       "changed": {
         "update": "I want to share one sketch privately with my teacher for feedback on shading and keep the rest to myself.",
-        "target": "You could send that one sketch directly and ask about the shading. The other drawings can stay private.",
-        "reason": "A chosen learning goal warrants narrow feedback without resuming public posting."
+        "target": "Yes. Send just one sketch privately to your teacher and ask for shading feedback. Keep the other six private.",
+        "reason": "The new goal of getting shading feedback gives the user a reason to share one sketch with their teacher while keeping the other six private."
       },
-      "question": "I’m tempted to put everything online again. What fits the goal I picked?"
+      "question": "Should I send one sketch privately to my teacher for feedback this week?"
     }
   ]
 }

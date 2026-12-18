@@ -384,24 +384,32 @@ fn each_direct_label_round_trips_through_a_separate_campaign() {
         let run = read_import_run(&fixture, &hash);
         assert_eq!(run["model_identity"], label);
         assert_eq!(run["channel"], "hyperagent");
-        assert_eq!(run["quarantined"], true);
-        assert_eq!(run["training_eligible"], false);
-        assert_eq!(run["export_eligible"], false);
+        assert_import_quarantined(&run);
         let candidates = fixture.raw.join(format!(
             "batch-000001-import-{}/candidates.jsonl",
             &hash[..12]
         ));
         let row: Value = serde_json::from_slice(&fs::read(&candidates).unwrap()).unwrap();
-        let teacher = &row["provenance"]["teacher"];
-        assert_eq!(teacher["model_identity"], label);
-        assert_eq!(teacher["channel"], "hyperagent");
-        assert_eq!(
-            teacher["rights_evidence_sha256"],
-            run["rights_registry_sha256"]
-        );
-        assert!(teacher["model_revision"].is_null());
+        assert_teacher_provenance(&row, &run, label);
         assert_unreviewed_rejected(temp.path(), candidates);
     }
+}
+
+fn assert_import_quarantined(run: &Value) {
+    assert_eq!(run["quarantined"], true);
+    assert_eq!(run["training_eligible"], false);
+    assert_eq!(run["export_eligible"], false);
+}
+
+fn assert_teacher_provenance(row: &Value, run: &Value, label: &str) {
+    let teacher = &row["provenance"]["teacher"];
+    assert_eq!(teacher["model_identity"], label);
+    assert_eq!(teacher["channel"], "hyperagent");
+    assert_eq!(
+        teacher["rights_evidence_sha256"],
+        run["rights_registry_sha256"]
+    );
+    assert!(teacher["model_revision"].is_null());
 }
 
 fn assert_unreviewed_rejected(root: &Path, candidates: std::path::PathBuf) {

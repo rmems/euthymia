@@ -60,7 +60,7 @@ not complete human review or behaviorally approve the responses.
 
 `euthymia-generate` plans scalable, resumable SFT candidate campaigns offline.
 It can write bounded deterministic procedural batches and export/import gated
-HyperAgent website task artifacts, but it never performs live teacher
+Hyperagent task artifacts, but it never performs live teacher
 generation, browser automation, training, export, publication, or admission.
 See [docs/generation.md](docs/generation.md) for the operator runbook,
 rights/budget gates, recovery behavior, and capacity examples; see

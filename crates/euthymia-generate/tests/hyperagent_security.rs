@@ -247,5 +247,5 @@ fn provider_evidence_with_wrong_run_identity_is_rejected() {
 
     let output = run_generate(&ingest_args(&fixture, &records, &manifest, Some(&evidence)));
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("exact web run"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exact hyperagent run"));
 }

@@ -63,8 +63,7 @@
       "description": "Exact generation surface for schema v2 rows. Surface identity is never\npooled across routes, even when the underlying model is the same.",
       "enum": [
         "procedural",
-        "hyperagent_web",
-        "hyperagent_mcp_thread",
+        "hyperagent",
         "openrouter",
         "merge_gateway",
         "deepseek_api"
@@ -230,8 +229,7 @@
     "TeacherChannel": {
       "description": "Exact teacher channel inside schema v2 teacher provenance. Channel identity\nis never pooled or inherited across routes, even for the same model.",
       "enum": [
-        "hyperagent_web",
-        "hyperagent_mcp_thread",
+        "hyperagent",
         "openrouter",
         "merge_gateway",
         "deepseek_api"

@@ -58,7 +58,7 @@ plan
         ),
         (
             "crates/euthymia-generate/src/hyperagent_task.rs",
-            "HyperAgent task implementation",
+            "Hyperagent task implementation",
             "
 hyperagent-task
 ",

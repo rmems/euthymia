@@ -20,10 +20,9 @@
     "batch_size": 100
   },
   "teacher": {
-    "provider": "owner_selected",
-    "harness": "owner_selected",
-    "transport": "manual_website",
-    "channel": "hyperagent_web",
+    "provider": "hyperagent",
+    "harness": "hyperagent",
+    "channel": "hyperagent",
     "model_identity": "DeepSeek V4.1 Flash",
     "token_bound_per_task": 2000
   },

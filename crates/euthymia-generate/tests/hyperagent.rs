@@ -27,7 +27,7 @@ fn assert_valid_candidates(import_dir: &Path) {
         .collect();
     assert_eq!(candidates.len(), 3);
     assert!(candidates.iter().all(|row| row["schema_version"] == 2
-        && row["provenance"]["generation_surface"] == "hyperagent_web"
+        && row["provenance"]["generation_surface"] == "hyperagent"
         && row["provenance"]["teacher"]["model_revision"] == REVISION
         && row["verification"]["status"] == "pending"));
 }
@@ -50,28 +50,6 @@ fn assert_teacher_quota_progress(report: &Value) {
         deficit_total < 250,
         "teacher imports reduce union quota deficits: {report}"
     );
-}
-
-#[test]
-fn owner_placeholders_fail_closed_before_web_export() {
-    let temp = tempfile::tempdir().unwrap();
-    let config = workspace_root().join("config/sft-generation.v1.json");
-    let rights = write_rights(temp.path(), "approved", true);
-    let state = temp.path().join("placeholder-state");
-    let raw = temp.path().join("placeholder-raw");
-    fs::create_dir(&raw).unwrap();
-    assert_success(&run_generate(&plan_args(&config, &state)));
-    let output = run_generate(&export_args(
-        ExportCli {
-            config: &config,
-            state: &state,
-            raw: &raw,
-            rights: &rights,
-        },
-        "batch-000001",
-    ));
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("explicitly owner-configured"));
 }
 
 fn assert_rights_rejected(config: &Path, state: &Path, raw: &Path, rights: &Path) {
@@ -144,7 +122,7 @@ fn exact_channel_rights_gate_export_and_are_never_inherited() {
 }
 
 #[test]
-fn web_task_pack_prompts_use_seed_driven_scenario_generation() {
+fn hyperagent_task_pack_prompts_use_seed_driven_scenario_generation() {
     let temp = tempfile::tempdir().unwrap();
     let fixture = setup_export(temp.path());
     let config: euthymia_generate::GenerationConfig =
@@ -379,4 +357,153 @@ fn serialized_task_pack_over_input_limit_fails_before_export_commit() {
     let report = report_json(&config, &state);
     assert_eq!(report["telemetry"]["exported"], 0);
     assert_eq!(report["budget"]["ledger"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn each_direct_label_round_trips_through_a_separate_campaign() {
+    for label in [
+        "DeepSeek V4.1 Flash 1214",
+        "DeepSeek V4.1 Flash",
+        "DeepSeek V4 Pro",
+        "DeepSeek V4 Flash",
+        "Kimi K3.1 Pro",
+        "Kimi K3",
+        "Kimi K2.6",
+        "Mistral Large 4",
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = setup_model_export(temp.path(), label);
+        assert_eq!(fixture.pack["model_identity"], label);
+        let (records, manifest, hash) = make_artifact(
+            artifact_spec(temp.path(), "records.jsonl", &fixture.pack, &[0]),
+            |_| {},
+        );
+        assert_success(&run_generate(&ingest_args(
+            &fixture, &records, &manifest, None,
+        )));
+        let run = read_import_run(&fixture, &hash);
+        assert_eq!(run["model_identity"], label);
+        assert_eq!(run["channel"], "hyperagent");
+        assert_import_quarantined(&run);
+        let candidates = fixture.raw.join(format!(
+            "batch-000001-import-{}/candidates.jsonl",
+            &hash[..12]
+        ));
+        let row: Value = serde_json::from_slice(&fs::read(&candidates).unwrap()).unwrap();
+        assert_teacher_provenance(&row, &run, label);
+        assert_unreviewed_rejected(temp.path(), candidates);
+    }
+}
+
+fn assert_import_quarantined(run: &Value) {
+    assert_eq!(run["quarantined"], true);
+    assert_eq!(run["training_eligible"], false);
+    assert_eq!(run["export_eligible"], false);
+}
+
+fn assert_teacher_provenance(row: &Value, run: &Value, label: &str) {
+    let teacher = &row["provenance"]["teacher"];
+    assert_eq!(teacher["model_identity"], label);
+    assert_eq!(teacher["channel"], "hyperagent");
+    assert_eq!(
+        teacher["rights_evidence_sha256"],
+        run["rights_registry_sha256"]
+    );
+    assert!(teacher["model_revision"].is_null());
+}
+
+fn assert_unreviewed_rejected(root: &Path, candidates: std::path::PathBuf) {
+    use euthymia_verify::{AdmissionConfig, FileScorer, admit_batch};
+    let scores = root.join("scores.jsonl");
+    fs::write(&scores, "").unwrap();
+    let outputs = admit_batch(
+        &[candidates],
+        &FileScorer::load(&scores).unwrap(),
+        &AdmissionConfig {
+            batch: "fixture",
+            output_root: root,
+            report_path: &root.join("report.json"),
+            import_manifest: None,
+        },
+    )
+    .unwrap();
+    assert!(fs::read(outputs.admitted).unwrap().is_empty());
+    assert_eq!(
+        fs::read_to_string(outputs.rejected)
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn config_and_registry_reject_old_channels_and_unknown_labels() {
+    use euthymia_generate::{GenerationConfig, rights::RightsRegistry};
+    let registry: Value = serde_json::from_slice(
+        &fs::read(workspace_root().join("rights/teacher-channels.v1.json")).unwrap(),
+    )
+    .unwrap();
+    for channel in ["hyperagent_web", "hyperagent_mcp_thread"] {
+        let mut cfg = GenerationConfig::default();
+        cfg.teacher.channel = channel.into();
+        assert!(cfg.validate().is_err());
+        let mut invalid = registry.clone();
+        invalid["channels"][channel] = invalid["channels"]["hyperagent"].take();
+        assert!(serde_json::from_value::<RightsRegistry>(invalid).is_err());
+    }
+    for label in [
+        "Kimi K3 Fast",
+        "DeepSeek V4.1 Flash ",
+        "unknown",
+        euthymia_schema::enums::OPENROUTER_MODEL,
+    ] {
+        let mut cfg = GenerationConfig::default();
+        cfg.teacher.model_identity = label.into();
+        assert!(cfg.validate().is_err());
+        let mut invalid = registry.clone();
+        let models = &mut invalid["channels"]["hyperagent"]["models"];
+        models[label] = models["Kimi K3"].take();
+        models.as_object_mut().unwrap().remove("Kimi K3");
+        assert!(
+            serde_json::from_value::<RightsRegistry>(invalid)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn model_approval_is_never_shared() {
+    let temp = tempfile::tempdir().unwrap();
+    let rights = write_rights(temp.path(), "approved", false);
+    let registry = euthymia_generate::rights::load_rights(&rights)
+        .unwrap()
+        .registry;
+    let mut config = euthymia_generate::GenerationConfig::default();
+    config.teacher.model_revision = Some(REVISION.into());
+    registry.require_generation(&config).unwrap();
+    config.teacher.model_revision = None;
+    config.teacher.model_identity = "DeepSeek V4.1 Flash 1214".into();
+    assert!(registry.require_generation(&config).is_err());
+}
+
+#[test]
+fn mixed_roster_labels_fail_before_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash) = make_artifact(
+        artifact_spec(temp.path(), "mixed.jsonl", &fixture.pack, &[0, 1]),
+        |rows| rows[1]["model_identity"] = "Kimi K3".into(),
+    );
+    let output = run_generate(&ingest_args(&fixture, &records, &manifest, None));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("mixed-model"));
+    assert!(
+        !fixture
+            .raw
+            .join(format!("batch-000001-import-{}", &hash[..12]))
+            .exists()
+    );
 }

@@ -285,8 +285,7 @@ fn procedural_surface_errors(record: &SftRecordV2) -> Vec<String> {
 
 fn expected_teacher_channel(surface: GenerationSurface) -> Option<TeacherChannel> {
     match surface {
-        GenerationSurface::HyperagentWeb => Some(TeacherChannel::HyperagentWeb),
-        GenerationSurface::HyperagentMcpThread => Some(TeacherChannel::HyperagentMcpThread),
+        GenerationSurface::Hyperagent => Some(TeacherChannel::Hyperagent),
         GenerationSurface::OpenRouter => Some(TeacherChannel::OpenRouter),
         GenerationSurface::MergeGateway => Some(TeacherChannel::MergeGateway),
         GenerationSurface::DeepseekApi => Some(TeacherChannel::DeepseekApi),
@@ -310,6 +309,16 @@ fn teacher_surface_errors(record: &SftRecordV2, surface: GenerationSurface) -> V
         errors.push(
             "teacher.channel does not exactly match provenance.generation_surface".to_string(),
         );
+    }
+    let model = teacher.model_identity.as_str();
+    match teacher.channel {
+        TeacherChannel::Hyperagent if !crate::enums::HYPERAGENT_MODELS.contains(&model) => {
+            errors.push("unknown Hyperagent teacher.model_identity".into())
+        }
+        TeacherChannel::OpenRouter if model != crate::enums::OPENROUTER_MODEL => {
+            errors.push("expected exact OpenRouter 1017 teacher.model_identity".into())
+        }
+        _ => {}
     }
     errors.extend(teacher_provenance_errors(teacher));
     errors

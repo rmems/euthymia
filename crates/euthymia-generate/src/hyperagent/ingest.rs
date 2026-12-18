@@ -12,15 +12,15 @@ use crate::sha256_hex;
 
 use super::record::{RecordBuildInput, TeacherRecordContext};
 use super::types::{
-    ProviderEvidenceFile, WebEnvelope, WebIngestInput, WebIngestPaths, WebIngestResult,
-    WebManifest, read_bounded, strict_lf_lines,
+    HyperagentEnvelope, HyperagentIngestInput, HyperagentIngestPaths, HyperagentIngestResult,
+    HyperagentManifest, ProviderEvidenceFile, read_bounded, strict_lf_lines,
 };
 use super::validate::{
     ValidatedProviderEvidence, load_checked_pack, load_manifest, load_provider_evidence,
-    parse_envelopes, validate_channel_rights,
+    parse_envelopes,
 };
 
-pub fn load_rights_for_ingest(paths: &WebIngestPaths) -> Result<LoadedRights> {
+pub fn load_rights_for_ingest(paths: &HyperagentIngestPaths) -> Result<LoadedRights> {
     crate::rights::load_rights(&paths.rights_registry)
 }
 
@@ -29,7 +29,7 @@ fn idempotent_reimport(
     batch: &BatchState,
     prepared: &PreparedArtifact,
     metadata: &ArtifactMetadata,
-) -> Result<Option<WebIngestResult>> {
+) -> Result<Option<HyperagentIngestResult>> {
     let artifact_sha256 = prepared.artifact_sha256.as_str();
     let Some(existing_batch) = campaign.artifact_index.get(artifact_sha256) else {
         return Ok(None);
@@ -57,10 +57,12 @@ fn idempotent_reimport(
         existing.rights_snapshot_sha256 == prepared.rights.sha256,
         "idempotent re-import rights digest conflicts with the committed import"
     );
-    Ok(Some(WebIngestResult {
+    Ok(Some(HyperagentIngestResult {
         records: Vec::new(),
         report: json!({
-            "schema":"euthymia-web-ingest-report-v1",
+            "schema":"euthymia-hyperagent-ingest-report-v1",
+            "channel":prepared.pack.channel,
+            "model_identity":prepared.pack.model_identity,
             "status":"idempotent_reimport",
             "artifact_sha256":artifact_sha256,
             "manifest_sha256":metadata.manifest_sha256,
@@ -74,6 +76,8 @@ fn idempotent_reimport(
 }
 
 struct IngestReportInput<'a> {
+    pack: &'a HyperagentTaskPack,
+    manifest: &'a HyperagentManifest,
     imported_records: usize,
     task_count: usize,
     complete: bool,
@@ -87,7 +91,13 @@ struct IngestReportInput<'a> {
 
 fn ingest_report(input: IngestReportInput<'_>) -> serde_json::Value {
     json!({
-        "schema": "euthymia-web-ingest-report-v1",
+        "schema": "euthymia-hyperagent-ingest-report-v1",
+        "channel": input.pack.channel,
+        "model_identity": input.pack.model_identity,
+        "task_pack_sha256": input.pack.pack_sha256,
+        "thread_id": input.manifest.thread_id,
+        "run_id": input.manifest.run_id,
+        "generated_at": input.manifest.generated_at,
         "status": if input.complete { "imported" } else { "partially_imported" },
         "imported_records": input.imported_records,
         "task_count": input.task_count,
@@ -105,6 +115,7 @@ fn ingest_report(input: IngestReportInput<'_>) -> serde_json::Value {
 }
 
 struct PreparedArtifact {
+    eligible: bool,
     rights: LoadedRights,
     pack: HyperagentTaskPack,
     artifact_sha256: String,
@@ -112,26 +123,31 @@ struct PreparedArtifact {
 }
 
 struct ArtifactMetadata {
-    manifest: WebManifest,
+    manifest: HyperagentManifest,
     manifest_sha256: String,
     provider: Option<ProviderEvidenceFile>,
     provider_sha256: Option<String>,
     quarantined: bool,
-    envelopes: Vec<WebEnvelope>,
+    envelopes: Vec<HyperagentEnvelope>,
 }
 
-fn prepare_artifact(input: &WebIngestInput<'_>) -> Result<PreparedArtifact> {
+fn prepare_artifact(input: &HyperagentIngestInput<'_>) -> Result<PreparedArtifact> {
     let rights = load_rights_for_ingest(input.paths)?;
-    validate_channel_rights(input.config, &rights)?;
+    let permissions = &rights
+        .registry
+        .require_generation(input.config)?
+        .permissions;
+    let eligible = permissions.training_or_export_approved();
     let pack = load_checked_pack(input, &rights)?;
     let records_bytes = read_bounded(
         &input.paths.records_jsonl,
-        "web records artifact",
+        "hyperagent records artifact",
         input.config.limits.max_input_bytes,
     )?;
     let artifact_sha256 = sha256_hex(&records_bytes);
-    let lines = strict_lf_lines(&records_bytes, "web records artifact")?;
+    let lines = strict_lf_lines(&records_bytes, "hyperagent records artifact")?;
     Ok(PreparedArtifact {
+        eligible,
         rights,
         pack,
         artifact_sha256,
@@ -140,7 +156,7 @@ fn prepare_artifact(input: &WebIngestInput<'_>) -> Result<PreparedArtifact> {
 }
 
 fn artifact_metadata(
-    input: &WebIngestInput<'_>,
+    input: &HyperagentIngestInput<'_>,
     prepared: &PreparedArtifact,
 ) -> Result<ArtifactMetadata> {
     let (manifest, manifest_sha256) = load_manifest(
@@ -173,7 +189,7 @@ fn artifact_metadata(
 }
 
 fn build_teacher_records(
-    input: &WebIngestInput<'_>,
+    input: &HyperagentIngestInput<'_>,
     prepared: &PreparedArtifact,
     metadata: &ArtifactMetadata,
 ) -> Result<Vec<SftRecordV2>> {
@@ -198,16 +214,14 @@ fn build_teacher_records(
 }
 
 fn ingest_result(
-    input: &WebIngestInput<'_>,
     prepared: &PreparedArtifact,
     metadata: &ArtifactMetadata,
     records: Vec<SftRecordV2>,
-) -> WebIngestResult {
-    let eligible = prepared
-        .rights
-        .registry
-        .training_or_export_approved(&input.config.teacher.channel);
+) -> HyperagentIngestResult {
+    let eligible = prepared.eligible;
     let report = ingest_report(IngestReportInput {
+        pack: &prepared.pack,
+        manifest: &metadata.manifest,
         imported_records: records.len(),
         task_count: prepared.pack.tasks.len(),
         complete: metadata.envelopes.len() == prepared.pack.tasks.len(),
@@ -218,7 +232,7 @@ fn ingest_result(
         quarantined: metadata.quarantined,
         eligible,
     });
-    WebIngestResult {
+    HyperagentIngestResult {
         report,
         records,
         quarantined: metadata.quarantined,
@@ -227,14 +241,14 @@ fn ingest_result(
     }
 }
 
-pub fn ingest(input: WebIngestInput<'_>) -> Result<WebIngestResult> {
+pub fn ingest(input: HyperagentIngestInput<'_>) -> Result<HyperagentIngestResult> {
     let prepared = prepare_artifact(&input)?;
     let metadata = artifact_metadata(&input, &prepared)?;
     if let Some(result) = idempotent_reimport(input.campaign, input.batch, &prepared, &metadata)? {
         return Ok(result);
     }
     let records = build_teacher_records(&input, &prepared, &metadata)?;
-    Ok(ingest_result(&input, &prepared, &metadata, records))
+    Ok(ingest_result(&prepared, &metadata, records))
 }
 
 pub struct ImportEvidence {

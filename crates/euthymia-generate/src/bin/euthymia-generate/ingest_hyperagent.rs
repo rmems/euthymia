@@ -1,17 +1,9 @@
 use super::*;
 
-fn validate_ingest_channel(config: &GenerationConfig) -> Result<()> {
-    ensure!(
-        config.teacher.channel == "hyperagent_web",
-        "ingest-web supports only the exact hyperagent_web channel; other teacher channels require separate reviewed infrastructure"
-    );
-    Ok(())
-}
-
 struct IngestFailureContext<'a> {
     state_dir: &'a Path,
     config: &'a GenerationConfig,
-    paths: &'a WebIngestPaths,
+    paths: &'a HyperagentIngestPaths,
     batch_id: &'a str,
     taxonomy_sha256: &'a str,
 }
@@ -63,7 +55,7 @@ fn record_ingest_failure(
 }
 
 fn imported_jsonl(
-    result: &euthymia_generate::hyperagent_web::WebIngestResult,
+    result: &euthymia_generate::hyperagent::HyperagentIngestResult,
     config: &GenerationConfig,
 ) -> Result<String> {
     let jsonl = serialize_jsonl(&result.records)?;
@@ -74,7 +66,7 @@ fn imported_jsonl(
     Ok(jsonl)
 }
 
-fn copy_original_artifacts(paths: &WebIngestPaths, output_dir: &Path) -> Result<()> {
+fn copy_original_artifacts(paths: &HyperagentIngestPaths, output_dir: &Path) -> Result<()> {
     fs::copy(
         &paths.records_jsonl,
         output_dir.join("original-records.jsonl"),
@@ -86,7 +78,7 @@ fn copy_original_artifacts(paths: &WebIngestPaths, output_dir: &Path) -> Result<
     Ok(())
 }
 
-fn verify_original_artifacts(paths: &WebIngestPaths, output_dir: &Path) -> Result<()> {
+fn verify_original_artifacts(paths: &HyperagentIngestPaths, output_dir: &Path) -> Result<()> {
     ensure_file_bytes(
         &output_dir.join("original-records.jsonl"),
         &fs::read(&paths.records_jsonl)?,
@@ -108,7 +100,7 @@ fn verify_original_artifacts(paths: &WebIngestPaths, output_dir: &Path) -> Resul
 }
 
 struct ImportOutputInput<'a> {
-    paths: &'a WebIngestPaths,
+    paths: &'a HyperagentIngestPaths,
     output_root: &'a Path,
     batch_id: &'a str,
     artifact_sha256: &'a str,
@@ -143,7 +135,7 @@ fn write_import_output(input: ImportOutputInput<'_>) -> Result<PathBuf> {
 }
 
 fn report_hash<'a>(
-    result: &'a euthymia_generate::hyperagent_web::WebIngestResult,
+    result: &'a euthymia_generate::hyperagent::HyperagentIngestResult,
     field: &str,
 ) -> Result<&'a str> {
     result.report[field]
@@ -152,7 +144,7 @@ fn report_hash<'a>(
 }
 
 fn import_evidence(
-    result: &euthymia_generate::hyperagent_web::WebIngestResult,
+    result: &euthymia_generate::hyperagent::HyperagentIngestResult,
     artifact_sha256: &str,
 ) -> Result<ImportEvidence> {
     Ok(ImportEvidence {
@@ -169,7 +161,7 @@ fn import_evidence(
 
 struct ImportCommit<'a> {
     state_dir: &'a Path,
-    result: &'a euthymia_generate::hyperagent_web::WebIngestResult,
+    result: &'a euthymia_generate::hyperagent::HyperagentIngestResult,
     evidence: ImportEvidence,
     artifact_sha256: &'a str,
     batch_id: &'a str,
@@ -195,7 +187,7 @@ fn commit_imported_batch(
 }
 
 fn load_ingest_batch(
-    args: &IngestWebArgs,
+    args: &IngestHyperagentArgs,
 ) -> Result<(
     GenerationConfig,
     CampaignState,
@@ -203,7 +195,6 @@ fn load_ingest_batch(
     euthymia_generate::campaign::BatchState,
 )> {
     let (config, campaign, plan, taxonomy) = load_campaign_context(&args.config, &args.state_dir)?;
-    validate_ingest_channel(&config)?;
     validate_batch_name(&args.batch_id)?;
     let batch = materialize_batch(&args.state_dir, &campaign, &plan, &args.batch_id)?;
     Ok((config, campaign, taxonomy, batch))
@@ -213,8 +204,8 @@ fn ingest_or_record_failure(
     context: &IngestFailureContext<'_>,
     campaign: &mut CampaignState,
     batch: &mut euthymia_generate::campaign::BatchState,
-) -> Result<euthymia_generate::hyperagent_web::WebIngestResult> {
-    let input = euthymia_generate::hyperagent_web::WebIngestInput {
+) -> Result<euthymia_generate::hyperagent::HyperagentIngestResult> {
+    let input = euthymia_generate::hyperagent::HyperagentIngestInput {
         paths: context.paths,
         config: context.config,
         campaign,
@@ -237,9 +228,9 @@ struct WrittenImport {
 }
 
 struct ImportedOutputContext<'a> {
-    result: &'a euthymia_generate::hyperagent_web::WebIngestResult,
+    result: &'a euthymia_generate::hyperagent::HyperagentIngestResult,
     config: &'a GenerationConfig,
-    paths: &'a WebIngestPaths,
+    paths: &'a HyperagentIngestPaths,
     output_root: &'a Path,
     batch_id: &'a str,
 }
@@ -264,7 +255,7 @@ fn write_imported_output(context: ImportedOutputContext<'_>) -> Result<WrittenIm
     })
 }
 
-pub(super) fn ingest_web_command(args: IngestWebArgs) -> Result<()> {
+pub(super) fn ingest_hyperagent_command(args: IngestHyperagentArgs) -> Result<()> {
     let paths = args.paths();
     let (config, mut campaign, taxonomy, mut batch) = load_ingest_batch(&args)?;
     let state_dir = args.state_dir;
@@ -304,7 +295,7 @@ pub(super) fn ingest_web_command(args: IngestWebArgs) -> Result<()> {
         },
     )?;
     println!(
-        "imported {} web candidates for {}; quarantined={}; output={}",
+        "imported {} hyperagent candidates for {}; quarantined={}; output={}",
         result.records.len(),
         batch_id,
         result.quarantined,

@@ -29,13 +29,16 @@ pub fn assert_success(output: &Output) {
 }
 
 pub fn write_config(temp: &Path) -> PathBuf {
+    write_model_config(temp, "DeepSeek V4.1 Flash")
+}
+
+fn write_model_config(temp: &Path, label: &str) -> PathBuf {
     let mut config: Value = serde_json::from_str(
         &fs::read_to_string(workspace_root().join("config/sft-generation.v1.json")).unwrap(),
     )
     .unwrap();
     config["campaign"]["batch_size"] = 3.into();
-    config["teacher"]["provider"] = "owner-selected-hyperagent".into();
-    config["teacher"]["harness"] = "owner-selected-hyperagent-website".into();
+    config["teacher"]["model_identity"] = label.into();
     config["teacher"]["model_revision"] = REVISION.into();
     let path = temp.join("config.json");
     fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
@@ -57,19 +60,31 @@ pub fn permission(status: &str) -> Value {
 }
 
 pub fn write_rights(temp: &Path, hyperagent_generation: &str, other_only: bool) -> PathBuf {
+    write_model_rights(
+        temp,
+        "DeepSeek V4.1 Flash",
+        hyperagent_generation,
+        other_only,
+    )
+}
+
+fn write_model_rights(
+    temp: &Path,
+    label: &str,
+    hyperagent_generation: &str,
+    other_only: bool,
+) -> PathBuf {
     let mut registry: Value = serde_json::from_str(
         &fs::read_to_string(workspace_root().join("rights/teacher-channels.v1.json")).unwrap(),
     )
     .unwrap();
-    let target = if other_only {
-        "openrouter"
-    } else {
-        "hyperagent_web"
-    };
-    registry["channels"][target]["permissions"]["generation"] = permission(hyperagent_generation);
+    let model = &mut registry["channels"]["hyperagent"]["models"][label];
+    model["expected_model_revision"] = REVISION.into();
     if other_only {
-        registry["channels"]["hyperagent_web"]["permissions"]["generation"] =
-            json!({"status":"not_assessed"});
+        registry["channels"]["openrouter"]["permissions"]["generation"] =
+            permission(hyperagent_generation);
+    } else {
+        model["permissions"]["generation"] = permission(hyperagent_generation);
     }
     let path = temp.join(if other_only {
         "rights-other.json"
@@ -119,7 +134,7 @@ pub fn plan_args(config: &Path, state: &Path) -> Vec<String> {
 
 pub fn export_args(paths: ExportCli<'_>, batch: &str) -> Vec<String> {
     vec![
-        "export-web-tasks".into(),
+        "export-hyperagent-tasks".into(),
         "--config".into(),
         paths.config.display().to_string(),
         "--state-dir".into(),
@@ -160,8 +175,12 @@ pub fn report_json(config: &Path, state: &Path) -> Value {
 }
 
 pub fn setup_export(temp: &Path) -> ExportFixture {
-    let config = write_config(temp);
-    let rights = write_rights(temp, "approved", false);
+    setup_model_export(temp, "DeepSeek V4.1 Flash")
+}
+
+pub fn setup_model_export(temp: &Path, label: &str) -> ExportFixture {
+    let config = write_model_config(temp, label);
+    let rights = write_model_rights(temp, label, "approved", false);
     let state = temp.join("state");
     let raw = temp.join("raw");
     fs::create_dir(&raw).unwrap();
@@ -208,10 +227,10 @@ pub fn artifact_spec<'a>(
 fn envelope(thread_id: &str, pack: &Value, index: usize) -> Value {
     let task = &pack["tasks"][index];
     json!({
-        "schema":"euthymia-hyperagent-web-record-v1",
+        "schema":"euthymia-hyperagent-record-v1",
         "thread_id":thread_id,
         "run_id":"run-synthetic",
-        "model_identity":"DeepSeek V4.1 Flash",
+        "model_identity":pack["model_identity"],
         "generated_at":"2026-12-07T00:00:00Z",
         "task_pack_sha256":pack["pack_sha256"],
         "task_id":task["task_id"],
@@ -231,10 +250,10 @@ fn write_artifact_manifest(
     record_count: usize,
 ) -> PathBuf {
     let manifest = json!({
-        "schema":"euthymia-hyperagent-web-manifest-v1",
+        "schema":"euthymia-hyperagent-manifest-v1",
         "thread_id":thread_id,
         "run_id":"run-synthetic",
-        "model_identity":"DeepSeek V4.1 Flash",
+        "model_identity":spec.pack["model_identity"],
         "generated_at":"2026-12-07T00:00:01Z",
         "task_pack_sha256":spec.pack["pack_sha256"],
         "records_artifact":{
@@ -301,7 +320,7 @@ pub fn provider_spec<'a>(
 
 pub fn write_provider_evidence(spec: ProviderEvidenceSpec<'_>) -> PathBuf {
     let evidence = json!({
-        "schema":"euthymia-hyperagent-web-provider-evidence-v1",
+        "schema":"euthymia-hyperagent-provider-evidence-v1",
         "provider":"synthetic-independent-provider",
         "source":"synthetic test evidence — not real provider evidence",
         "captured_at":"2026-12-07T00:02:00Z",
@@ -341,7 +360,7 @@ pub fn ingest_args(
     evidence: Option<&Path>,
 ) -> Vec<String> {
     let mut args = vec![
-        "ingest-web".into(),
+        "ingest-hyperagent".into(),
         "--config".into(),
         fixture.config.display().to_string(),
         "--state-dir".into(),

@@ -10,8 +10,8 @@ use crate::plan::SlotBlueprint;
 use crate::procedural::{deterministic_secondary_competencies, slot_user_message};
 use crate::{GenerationConfig, sha256_hex};
 
-pub const TASK_PACK_SCHEMA: &str = "euthymia-hyperagent-web-task-pack-v1";
-pub const TASK_SCHEMA: &str = "euthymia-hyperagent-web-task-v1";
+pub const TASK_PACK_SCHEMA: &str = "euthymia-hyperagent-task-pack-v1";
+pub const TASK_SCHEMA: &str = "euthymia-hyperagent-task-v1";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSpec {
@@ -45,7 +45,6 @@ pub struct HyperagentTaskPack {
     pub channel: String,
     pub provider: String,
     pub harness: String,
-    pub transport: String,
     pub model_identity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_revision: Option<String>,
@@ -148,7 +147,6 @@ fn pack_metadata(
         channel: config.teacher.channel.clone(),
         provider: config.teacher.provider.clone(),
         harness: config.teacher.harness.clone(),
-        transport: config.teacher.transport.clone(),
         model_identity: config.teacher.model_identity.clone(),
         model_revision: config.teacher.model_revision.clone(),
         token_bound_per_task: config.teacher.token_bound_per_task,
@@ -163,6 +161,7 @@ pub fn build_task_pack(
     batch_id: &str,
     slots: &[SlotBlueprint],
 ) -> Result<HyperagentTaskPack> {
+    config.validate()?;
     let mut pack = pack_metadata(config, campaign_id, batch_id);
     pack.tasks = build_tasks(config, campaign_id, slots)?;
     pack.pack_sha256 = canonical_pack_sha256(&pack)?;
@@ -172,7 +171,14 @@ pub fn build_task_pack(
 pub fn validate_task_pack(pack: &HyperagentTaskPack, max_task_bytes: usize) -> Result<()> {
     ensure!(
         pack.schema == TASK_PACK_SCHEMA,
-        "unknown HyperAgent task pack schema"
+        "unknown Hyperagent task pack schema"
+    );
+    ensure!(
+        pack.channel == "hyperagent"
+            && pack.provider == "hyperagent"
+            && pack.harness == "hyperagent"
+            && euthymia_schema::enums::HYPERAGENT_MODELS.contains(&pack.model_identity.as_str()),
+        "invalid Hyperagent task pack channel or model"
     );
     ensure!(!pack.tasks.is_empty(), "task pack must contain tasks");
     ensure!(
@@ -181,7 +187,7 @@ pub fn validate_task_pack(pack: &HyperagentTaskPack, max_task_bytes: usize) -> R
     );
     let mut ids = std::collections::HashSet::new();
     for task in &pack.tasks {
-        ensure!(task.schema == TASK_SCHEMA, "unknown HyperAgent task schema");
+        ensure!(task.schema == TASK_SCHEMA, "unknown Hyperagent task schema");
         ensure!(
             ids.insert(task.task_id.clone()),
             "duplicate task id {}",
@@ -199,7 +205,7 @@ pub fn validate_task_pack(pack: &HyperagentTaskPack, max_task_bytes: usize) -> R
         );
         ensure!(
             task.user_message.is_ascii() && task.instructions.is_ascii(),
-            "task {} must remain ASCII-only for the manual web lane",
+            "task {} must remain ASCII-only for the direct Hyperagent lane",
             task.task_id
         );
         ensure!(
@@ -213,19 +219,19 @@ pub fn validate_task_pack(pack: &HyperagentTaskPack, max_task_bytes: usize) -> R
 
 pub fn download_instructions(pack: &HyperagentTaskPack) -> String {
     format!(
-        "# Manual HyperAgent web task pack — TEST/OPERATOR USE
+        "# Manual Hyperagent task pack — TEST/OPERATOR USE
 
-This pack is an offline export. Devin has not opened HyperAgent, automated a browser, called an API, or spent credits.
+This pack is an offline export. Export performs no live generation and authorizes no spending.
 
-1. Sign in to HyperAgent yourself and start a new independent web thread for batch `{}`.
+1. Sign in to Hyperagent yourself and start a new independent thread for batch `{}`.
 2. Select `{}` exactly. Do not use fallback, automatic routing, or mixed-model execution.
 3. Run each task in `task-pack.json` unchanged. The task pack SHA-256 is `{}`.
-4. In the same thread, ask HyperAgent to produce downloadable original artifacts using this exact batch artifact contract:
-   - `records.jsonl`: strict LF-terminated JSONL, no blank lines. Each line is an object with exactly `schema` (`euthymia-hyperagent-web-record-v1`), `thread_id`, optional `run_id`, `model_identity`, `generated_at` (timezone-aware RFC3339), `task_pack_sha256` (`{}`), `task_id`, `task_sha256`, and `record`. `record` must be the model's unchanged JSON object with exactly `task_id`, `user_message`, and `response`.
-   - `manifest.json`: an object with exactly `schema` (`euthymia-hyperagent-web-manifest-v1`), the same `thread_id`, optional `run_id`, `model_identity`, `generated_at`, `task_pack_sha256`, and `records_artifact` containing `filename`, lowercase SHA-256 `sha256`, and `record_count`.
+4. In the same thread, ask Hyperagent to produce downloadable original artifacts using this exact batch artifact contract:
+   - `records.jsonl`: strict LF-terminated JSONL, no blank lines. Each line is an object with exactly `schema` (`euthymia-hyperagent-record-v1`), `thread_id`, optional `run_id`, `model_identity`, `generated_at` (timezone-aware RFC3339), `task_pack_sha256` (`{}`), `task_id`, `task_sha256`, and `record`. `record` must be the model's unchanged JSON object with exactly `task_id`, `user_message`, and `response`.
+   - `manifest.json`: an object with exactly `schema` (`euthymia-hyperagent-manifest-v1`), the same `thread_id`, optional `run_id`, `model_identity`, `generated_at`, `task_pack_sha256`, and `records_artifact` containing `filename`, lowercase SHA-256 `sha256`, and `record_count`.
 5. Download the original JSONL records artifact and manifest without editing, reformatting, renaming content, or converting line endings.
-6. If the website or serving provider exposes independent checkpoint/provider evidence, download it unchanged as a separate file. Do not infer a revision from the display name.
-7. Import locally with `euthymia-generate ingest-web`.
+6. If Hyperagent or serving provider exposes independent checkpoint/provider evidence, download it unchanged as a separate file. Do not infer a revision from the display name.
+7. Import locally with `euthymia-generate ingest-hyperagent`.
 
 Local task-pack issuance controls cannot enforce provider-side spend or guarantee a hard remote spending cap. Reconcile usage manually before issuing more packs.
 ",

@@ -3,8 +3,8 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::rights;
 use crate::time::{valid_calendar_date, valid_timestamp};
+use euthymia_schema::enums::HYPERAGENT_MODELS;
 
 pub const GENERATION_CONFIG_SCHEMA: &str = "euthymia-generation-config-v1";
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -36,7 +36,6 @@ pub struct CampaignConfig {
 pub struct TeacherConfig {
     pub provider: String,
     pub harness: String,
-    pub transport: String,
     pub channel: String,
     pub model_identity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,10 +150,9 @@ impl Default for GenerationConfig {
                 batch_size: 25,
             },
             teacher: TeacherConfig {
-                provider: "owner_selected".to_string(),
-                harness: "owner_selected".to_string(),
-                transport: "manual_website".to_string(),
-                channel: "hyperagent_web".to_string(),
+                provider: "hyperagent".to_string(),
+                harness: "hyperagent".to_string(),
+                channel: "hyperagent".to_string(),
                 model_identity: "DeepSeek V4.1 Flash".to_string(),
                 model_revision: None,
                 token_bound_per_task: Some(2_000),
@@ -217,7 +215,7 @@ impl GenerationConfig {
         Ok(())
     }
 
-    fn nonempty_fields(&self) -> [(&'static str, &String); 10] {
+    fn nonempty_fields(&self) -> [(&'static str, &String); 9] {
         [
             ("generator_id", &self.generator_id),
             ("prompt_version", &self.prompt_version),
@@ -225,7 +223,6 @@ impl GenerationConfig {
             ("template_set.version", &self.template_set.version),
             ("teacher.provider", &self.teacher.provider),
             ("teacher.harness", &self.teacher.harness),
-            ("teacher.transport", &self.teacher.transport),
             ("teacher.channel", &self.teacher.channel),
             ("teacher.model_identity", &self.teacher.model_identity),
             ("budget.currency_unit", &self.budget.currency_unit),
@@ -234,8 +231,14 @@ impl GenerationConfig {
 
     fn validate_teacher(&self) -> Result<()> {
         ensure!(
-            rights::CHANNELS.contains(&self.teacher.channel.as_str()),
-            "teacher.channel must be one of the five exact rights-registry channels"
+            self.teacher.channel == "hyperagent"
+                && self.teacher.provider == "hyperagent"
+                && self.teacher.harness == "hyperagent",
+            "direct generation requires hyperagent channel, provider and harness"
+        );
+        ensure!(
+            HYPERAGENT_MODELS.contains(&self.teacher.model_identity.as_str()),
+            "unknown Hyperagent model_identity"
         );
         if let Some(revision) = self.teacher.model_revision.as_deref() {
             ensure!(

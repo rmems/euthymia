@@ -276,3 +276,26 @@ fn hyperagent_rejects_out_of_roster_rows_even_with_valid_hashes() {
         assert!(errors(&row).iter().any(|e| e.contains("model_identity")));
     }
 }
+
+#[test]
+fn published_schema_enforces_model_labels_without_rust_cross_field_checks() {
+    let schema = euthymia_schema::schema::sft_record_v2_schema();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let mut row = serde_json::to_value(teacher_record()).unwrap();
+    for (channel, label, valid) in [
+        ("hyperagent", "Kimi K3", true),
+        ("hyperagent", "Kimi K3 Fast", false),
+        (
+            "hyperagent",
+            euthymia_schema::enums::OPENROUTER_MODEL,
+            false,
+        ),
+        ("openrouter", "Kimi K3", false),
+        ("openrouter", euthymia_schema::enums::OPENROUTER_MODEL, true),
+    ] {
+        row["provenance"]["generation_surface"] = channel.into();
+        row["provenance"]["teacher"]["channel"] = channel.into();
+        row["provenance"]["teacher"]["model_identity"] = label.into();
+        assert_eq!(validator.is_valid(&row), valid, "{channel} {label}");
+    }
+}

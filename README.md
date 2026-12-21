@@ -69,13 +69,13 @@ downstream row contract.
 
 ```sh
 cargo run -p euthymia-generate -- check-config \
-  --config config/sft-generation.v1.json
+  --config config/sft-generation.v2.json
 cargo run -p euthymia-generate -- plan \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state
 mkdir -p target/generation-smoke/raw
 cargo run -p euthymia-generate -- procedural \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output-root target/generation-smoke/raw \
   --batch-id batch-000001

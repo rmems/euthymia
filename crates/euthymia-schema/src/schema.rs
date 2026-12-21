@@ -45,7 +45,19 @@ pub fn sft_record_schema() -> Value {
 
 /// The full JSON Schema document for [`SftRecordV2`].
 pub fn sft_record_v2_schema() -> Value {
-    record_schema::<SftRecordV2>(SFT_V2_SCHEMA_FILE, SFT_V2_SCHEMA_VERSION)
+    use crate::enums::{HYPERAGENT_MODELS, OPENROUTER_MODEL, TeacherChannel};
+    let mut schema = record_schema::<SftRecordV2>(SFT_V2_SCHEMA_FILE, SFT_V2_SCHEMA_VERSION);
+    let model_rule = |channel: TeacherChannel, models: &[&str]| {
+        json!({
+            "if": {"properties": {"channel": {"const": channel}}},
+            "then": {"properties": {"model_identity": {"enum": models}}}
+        })
+    };
+    schema["$defs"]["TeacherProvenanceV2"]["allOf"] = json!([
+        model_rule(TeacherChannel::Hyperagent, &HYPERAGENT_MODELS),
+        model_rule(TeacherChannel::OpenRouter, &[OPENROUTER_MODEL])
+    ]);
+    schema
 }
 
 /// The full JSON Schema document for [`DpoPairRecord`].

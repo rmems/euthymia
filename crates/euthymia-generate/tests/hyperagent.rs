@@ -94,7 +94,7 @@ fn exact_channel_rights_gate_export_and_are_never_inherited() {
     let state = temp.path().join("state");
     assert_success(&run_generate(&plan_args(&config, &state)));
     for rights in [
-        workspace_root().join("rights/teacher-channels.v1.json"),
+        workspace_root().join("rights/teacher-channels.v2.json"),
         write_rights(temp.path(), "approved", true),
     ] {
         assert_rights_rejected(&config, &state, &raw, &rights);
@@ -210,7 +210,7 @@ fn artifact_import_requires_checkpointed_export_issuance() {
 fn assert_revisionless_import_quarantined(fixture: &ExportFixture, temp: &Path) {
     let (records, manifest, hash, _default_evidence) =
         write_standard_artifact(temp, fixture, "revisionless.jsonl", &[1]);
-    let mut spec = provider_spec(temp, &hash, "revisionless.jsonl");
+    let mut spec = provider_spec(fixture, temp, &hash, "revisionless.jsonl");
     spec.revision = None;
     let evidence = write_provider_evidence(spec);
     assert_success(&run_generate(&ingest_args(
@@ -441,7 +441,7 @@ fn assert_unreviewed_rejected(root: &Path, candidates: std::path::PathBuf) {
 fn config_and_registry_reject_old_channels_and_unknown_labels() {
     use euthymia_generate::{GenerationConfig, rights::RightsRegistry};
     let registry: Value = serde_json::from_slice(
-        &fs::read(workspace_root().join("rights/teacher-channels.v1.json")).unwrap(),
+        &fs::read(workspace_root().join("rights/teacher-channels.v2.json")).unwrap(),
     )
     .unwrap();
     for channel in ["hyperagent_web", "hyperagent_mcp_thread"] {
@@ -506,4 +506,83 @@ fn mixed_roster_labels_fail_before_import() {
             .join(format!("batch-000001-import-{}", &hash[..12]))
             .exists()
     );
+}
+
+#[test]
+fn duplicate_label_cannot_replace_a_denial_with_an_approval() {
+    use euthymia_generate::rights::RightsRegistry;
+    let registry =
+        fs::read_to_string(workspace_root().join("rights/teacher-channels.v2.json")).unwrap();
+    let mut entry = serde_json::from_str::<Value>(&registry).unwrap()["channels"]["hyperagent"]["models"]["Kimi K3"].take();
+    entry["permissions"]["generation"] = permission("denied");
+    let denied = entry.to_string();
+    entry["permissions"]["generation"] = permission("approved");
+    let mut document = serde_json::from_str::<Value>(&registry).unwrap();
+    document["channels"]["hyperagent"]["models"]["Kimi K3"] = entry;
+    let raw = document.to_string().replacen(
+        r#""Kimi K3":"#,
+        &format!(r#""Kimi K3": {denied}, "Kimi K3":"#),
+        1,
+    );
+    let error = serde_json::from_str::<RightsRegistry>(&raw).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("duplicate Hyperagent label Kimi K3")
+    );
+}
+
+#[test]
+fn revision_pins_must_match_including_absence() {
+    let temp = tempfile::tempdir().unwrap();
+    let rights = write_rights(temp.path(), "approved", false);
+    let mut registry = euthymia_generate::rights::load_rights(&rights)
+        .unwrap()
+        .registry;
+    let mut config = euthymia_generate::GenerationConfig::default();
+    assert!(registry.require_generation(&config).is_err());
+    registry
+        .channels
+        .hyperagent
+        .models
+        .get_mut(&config.teacher.model_identity)
+        .unwrap()
+        .expected_model_revision = None;
+    registry.require_generation(&config).unwrap();
+    config.teacher.model_revision = Some(REVISION.into());
+    assert!(registry.require_generation(&config).is_err());
+}
+
+#[test]
+fn kimi_requires_its_own_artifact_bound_provider_evidence() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_model_export(temp.path(), "Kimi K3");
+    let (records, manifest, hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "kimi.jsonl", &[0]);
+    let mut wrong = provider_spec(&fixture, temp.path(), &hash, "kimi.jsonl");
+    wrong.model = "DeepSeek V4.1 Flash";
+    let original = fs::read(&evidence).unwrap();
+    let wrong_path = write_provider_evidence(wrong);
+    let output = run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&wrong_path),
+    ));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exact expected model"));
+    assert!(
+        !fixture
+            .raw
+            .join(format!("batch-000001-import-{}", &hash[..12]))
+            .exists()
+    );
+    fs::write(&evidence, original).unwrap();
+    assert_success(&run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&evidence),
+    )));
+    assert_eq!(read_import_run(&fixture, &hash)["quarantined"], false);
 }

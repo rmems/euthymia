@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::time::{valid_calendar_date, valid_timestamp};
 use euthymia_schema::enums::HYPERAGENT_MODELS;
 
-pub const GENERATION_CONFIG_SCHEMA: &str = "euthymia-generation-config-v1";
+pub const GENERATION_CONFIG_SCHEMA: &str = "euthymia-generation-config-v2";
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

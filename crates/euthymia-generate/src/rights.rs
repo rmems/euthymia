@@ -9,7 +9,7 @@ use euthymia_schema::enums::{HYPERAGENT_MODELS, OPENROUTER_MODEL};
 
 use crate::{GenerationConfig, lowercase_sha256, sha256_hex, valid_calendar_date};
 
-pub const RIGHTS_REGISTRY_SCHEMA: &str = "euthymia-teacher-channels-v1";
+pub const RIGHTS_REGISTRY_SCHEMA: &str = "euthymia-teacher-channels-v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,7 +60,38 @@ pub struct ModelRights {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HyperagentRights {
+    #[serde(deserialize_with = "unique_models")]
     pub models: BTreeMap<String, ModelRights>,
+}
+
+fn unique_models<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, ModelRights>, D::Error> {
+    struct Models;
+    impl<'de> serde::de::Visitor<'de> for Models {
+        type Value = BTreeMap<String, ModelRights>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("unique Hyperagent model labels")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut models = BTreeMap::new();
+            while let Some(label) = map.next_key::<String>()? {
+                if models.contains_key(&label) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate Hyperagent label {label}"
+                    )));
+                }
+                models.insert(label, map.next_value()?);
+            }
+            Ok(models)
+        }
+    }
+    deserializer.deserialize_map(Models)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

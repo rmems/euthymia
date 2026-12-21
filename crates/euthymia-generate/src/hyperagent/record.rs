@@ -17,7 +17,6 @@ use crate::campaign::{
     BatchState, CampaignState, LaneStatus, normalized_text_hash, register_content_hash,
 };
 use crate::hyperagent_task::HyperagentTaskPack;
-use crate::rights::LoadedRights;
 
 use super::types::{HyperagentEnvelope, HyperagentManifest, ProviderEvidenceFile};
 
@@ -25,7 +24,8 @@ use super::types::{HyperagentEnvelope, HyperagentManifest, ProviderEvidenceFile}
 pub(super) struct TeacherRecordContext<'a> {
     pub(super) provider: Option<&'a ProviderEvidenceFile>,
     pub(super) provider_sha256: Option<&'a str>,
-    pub(super) rights: &'a LoadedRights,
+    pub(super) rights_sha256: &'a str,
+    pub(super) terms_reference: &'a str,
     pub(super) artifact_sha256: &'a str,
     pub(super) manifest_sha256: &'a str,
     pub(super) config: &'a GenerationConfig,
@@ -71,16 +71,8 @@ fn teacher_provenance_v2(
         model_identity: envelope.model_identity.clone(),
         model_revision: provider.and_then(|evidence| evidence.model_revision.clone()),
         provider_evidence: provider_evidence_v2(provider, context.provider_sha256)?,
-        rights_evidence_sha256: context.rights.sha256.clone(),
-        rights_evidence_source: context
-            .rights
-            .registry
-            .require_generation(context.config)?
-            .permissions
-            .generation
-            .terms_reference
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("missing generation terms"))?,
+        rights_evidence_sha256: context.rights_sha256.to_owned(),
+        rights_evidence_source: context.terms_reference.to_owned(),
     })
 }
 

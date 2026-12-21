@@ -88,7 +88,7 @@ fn invalid_or_contradictory_configs_fail_closed() {
         ..GenerationConfig::default()
     };
     assert!(unknown.validate().is_err());
-    assert_eq!(GENERATION_CONFIG_SCHEMA, "euthymia-generation-config-v1");
+    assert_eq!(GENERATION_CONFIG_SCHEMA, "euthymia-generation-config-v2");
 
     let mut zero_tokens = config(250, 25);
     zero_tokens.teacher.token_bound_per_task = Some(0);
@@ -268,7 +268,7 @@ fn observed_usage_replaces_prior_reserve_without_double_counting() {
 fn checked_config_examples_validate_offline() {
     let root = workspace_root();
     for path in [
-        "config/sft-generation.v1.json",
+        "config/sft-generation.v2.json",
         "config/sft-generation.capacity-1000.example.json",
         "config/sft-generation.capacity-100000.example.json",
     ] {

@@ -322,7 +322,6 @@ pub(super) fn load_manifest(
 
 pub(super) fn load_provider_evidence(
     input: &HyperagentIngestInput<'_>,
-    rights: &LoadedRights,
     artifact_sha256: &str,
     manifest: &HyperagentManifest,
 ) -> Result<ValidatedProviderEvidence> {
@@ -333,18 +332,15 @@ pub(super) fn load_provider_evidence(
         .as_deref()
         .map(|path| read_bounded(path, "provider evidence", config.limits.max_input_bytes))
         .transpose()?;
-    let registry_revision = rights
-        .registry
-        .require_generation(config)?
-        .expected_model_revision
-        .as_deref();
+
     validate_provider_evidence(ProviderEvidenceRequest {
         bytes: provider_bytes.as_deref(),
         artifact_sha256,
         thread_id: &manifest.thread_id,
         run_id: manifest.run_id.as_deref(),
         expected_model: &config.teacher.model_identity,
-        expected_revision: registry_revision,
+        // require_generation already matched both optional pins exactly.
+        expected_revision: config.teacher.model_revision.as_deref(),
     })
 }
 

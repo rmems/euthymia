@@ -1,5 +1,5 @@
 {
-  "schema": "euthymia-teacher-channels-v1",
+  "schema": "euthymia-teacher-channels-v2",
   "channels": {
     "hyperagent": {
       "models": {

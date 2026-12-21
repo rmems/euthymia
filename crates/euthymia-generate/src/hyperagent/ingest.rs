@@ -54,7 +54,7 @@ fn idempotent_reimport(
         "idempotent re-import provider evidence digest conflicts with the committed import"
     );
     ensure!(
-        existing.rights_snapshot_sha256 == prepared.rights.sha256,
+        existing.rights_snapshot_sha256 == prepared.rights_sha256,
         "idempotent re-import rights digest conflicts with the committed import"
     );
     Ok(Some(HyperagentIngestResult {
@@ -67,7 +67,7 @@ fn idempotent_reimport(
             "artifact_sha256":artifact_sha256,
             "manifest_sha256":metadata.manifest_sha256,
             "provider_evidence_sha256":metadata.provider_sha256,
-            "rights_registry_sha256":prepared.rights.sha256
+            "rights_registry_sha256":prepared.rights_sha256
         }),
         quarantined: batch.quarantined,
         idempotent_reimport: true,
@@ -116,7 +116,8 @@ fn ingest_report(input: IngestReportInput<'_>) -> serde_json::Value {
 
 struct PreparedArtifact {
     eligible: bool,
-    rights: LoadedRights,
+    rights_sha256: String,
+    terms_reference: String,
     pack: HyperagentTaskPack,
     artifact_sha256: String,
     lines: Vec<String>,
@@ -137,6 +138,11 @@ fn prepare_artifact(input: &HyperagentIngestInput<'_>) -> Result<PreparedArtifac
         .registry
         .require_generation(input.config)?
         .permissions;
+    let terms_reference = permissions
+        .generation
+        .terms_reference
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("missing generation terms"))?;
     let eligible = permissions.training_or_export_approved();
     let pack = load_checked_pack(input, &rights)?;
     let records_bytes = read_bounded(
@@ -148,7 +154,8 @@ fn prepare_artifact(input: &HyperagentIngestInput<'_>) -> Result<PreparedArtifac
     let lines = strict_lf_lines(&records_bytes, "hyperagent records artifact")?;
     Ok(PreparedArtifact {
         eligible,
-        rights,
+        rights_sha256: rights.sha256,
+        terms_reference,
         pack,
         artifact_sha256,
         lines,
@@ -165,12 +172,7 @@ fn artifact_metadata(
         &prepared.artifact_sha256,
         &prepared.lines,
     )?;
-    let provider = load_provider_evidence(
-        input,
-        &prepared.rights,
-        &prepared.artifact_sha256,
-        &manifest,
-    )?;
+    let provider = load_provider_evidence(input, &prepared.artifact_sha256, &manifest)?;
     let envelopes = parse_envelopes(&prepared.lines, &manifest, &prepared.pack)?;
     let ValidatedProviderEvidence {
         evidence,
@@ -196,7 +198,8 @@ fn build_teacher_records(
     let shared = TeacherRecordContext {
         provider: metadata.provider.as_ref(),
         provider_sha256: metadata.provider_sha256.as_deref(),
-        rights: &prepared.rights,
+        rights_sha256: &prepared.rights_sha256,
+        terms_reference: &prepared.terms_reference,
         artifact_sha256: &prepared.artifact_sha256,
         manifest_sha256: &metadata.manifest_sha256,
         config: input.config,
@@ -228,7 +231,7 @@ fn ingest_result(
         artifact_sha256: &prepared.artifact_sha256,
         manifest_sha256: &metadata.manifest_sha256,
         provider_sha256: metadata.provider_sha256.as_deref(),
-        rights_sha256: &prepared.rights.sha256,
+        rights_sha256: &prepared.rights_sha256,
         quarantined: metadata.quarantined,
         eligible,
     });

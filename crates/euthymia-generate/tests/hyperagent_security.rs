@@ -18,7 +18,7 @@ fn assert_artifact_rejected(case: RejectionCase<'_>, mutate: impl FnOnce(&mut [V
         artifact_spec(case.temp, case.name, &case.fixture.pack, &[0]),
         mutate,
     );
-    let evidence = evidence_for_artifact(case.temp, case.name, &hash);
+    let evidence = evidence_for_artifact(case.fixture, case.temp, case.name, &hash);
     let output = run_generate(&ingest_args(
         case.fixture,
         &records,
@@ -106,7 +106,12 @@ struct EvidenceBaseline<'a> {
 
 fn assert_bad_provider_evidence_rejected(baseline: EvidenceBaseline<'_>) {
     let wrong_revision_text = "0".repeat(40);
-    let mut wrong_revision = provider_spec(baseline.temp, baseline.artifact_hash, "episodes.jsonl");
+    let mut wrong_revision = provider_spec(
+        baseline.fixture,
+        baseline.temp,
+        baseline.artifact_hash,
+        "episodes.jsonl",
+    );
     wrong_revision.revision = Some(&wrong_revision_text);
     assert_evidence_rejected(EvidenceRejection {
         fixture: baseline.fixture,
@@ -116,7 +121,12 @@ fn assert_bad_provider_evidence_rejected(baseline: EvidenceBaseline<'_>) {
         expected: "revision differs",
     });
     let wrong_binding_text = "0".repeat(64);
-    let mut wrong_binding = provider_spec(baseline.temp, baseline.artifact_hash, "episodes.jsonl");
+    let mut wrong_binding = provider_spec(
+        baseline.fixture,
+        baseline.temp,
+        baseline.artifact_hash,
+        "episodes.jsonl",
+    );
     wrong_binding.artifact_binding = Some(&wrong_binding_text);
     assert_evidence_rejected(EvidenceRejection {
         fixture: baseline.fixture,

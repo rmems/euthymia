@@ -238,6 +238,51 @@
     },
     "TeacherProvenanceV2": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "hyperagent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model_identity": {
+                "enum": [
+                  "DeepSeek V4.1 Flash 1214",
+                  "DeepSeek V4.1 Flash",
+                  "DeepSeek V4 Pro",
+                  "DeepSeek V4 Flash",
+                  "Kimi K3.1 Pro",
+                  "Kimi K3",
+                  "Kimi K2.6",
+                  "Mistral Large 4"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "openrouter"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model_identity": {
+                "enum": [
+                  "deepseek/deepseek-v4.1-flash-1017"
+                ]
+              }
+            }
+          }
+        }
+      ],
       "description": "Teacher-surface provenance for schema v2. The row never infers provider,\nrevision, usage, cost, or rights from generated content.",
       "properties": {
         "channel": {

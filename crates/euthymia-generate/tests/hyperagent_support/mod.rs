@@ -34,7 +34,7 @@ pub fn write_config(temp: &Path) -> PathBuf {
 
 fn write_model_config(temp: &Path, label: &str) -> PathBuf {
     let mut config: Value = serde_json::from_str(
-        &fs::read_to_string(workspace_root().join("config/sft-generation.v1.json")).unwrap(),
+        &fs::read_to_string(workspace_root().join("config/sft-generation.v2.json")).unwrap(),
     )
     .unwrap();
     config["campaign"]["batch_size"] = 3.into();
@@ -75,7 +75,7 @@ fn write_model_rights(
     other_only: bool,
 ) -> PathBuf {
     let mut registry: Value = serde_json::from_str(
-        &fs::read_to_string(workspace_root().join("rights/teacher-channels.v1.json")).unwrap(),
+        &fs::read_to_string(workspace_root().join("rights/teacher-channels.v2.json")).unwrap(),
     )
     .unwrap();
     let model = &mut registry["channels"]["hyperagent"]["models"][label];
@@ -297,6 +297,7 @@ pub fn make_artifact(
 }
 
 pub struct ProviderEvidenceSpec<'a> {
+    pub model: &'a str,
     pub temp: &'a Path,
     pub artifact_sha256: &'a str,
     pub revision: Option<&'a str>,
@@ -305,11 +306,13 @@ pub struct ProviderEvidenceSpec<'a> {
 }
 
 pub fn provider_spec<'a>(
+    fixture: &'a ExportFixture,
     temp: &'a Path,
     artifact_sha256: &'a str,
     name: &'a str,
 ) -> ProviderEvidenceSpec<'a> {
     ProviderEvidenceSpec {
+        model: fixture.pack["model_identity"].as_str().unwrap(),
         temp,
         artifact_sha256,
         revision: Some(REVISION),
@@ -324,7 +327,7 @@ pub fn write_provider_evidence(spec: ProviderEvidenceSpec<'_>) -> PathBuf {
         "provider":"synthetic-independent-provider",
         "source":"synthetic test evidence — not real provider evidence",
         "captured_at":"2026-12-07T00:02:00Z",
-        "model_identity":"DeepSeek V4.1 Flash",
+        "model_identity":spec.model,
         "model_revision":spec.revision,
         "records_artifact_sha256":spec.artifact_binding.unwrap_or(spec.artifact_sha256),
         "thread_id":spec.thread_id,
@@ -349,8 +352,13 @@ pub fn mutate_provider_evidence(path: &Path, mutate: impl FnOnce(&mut Value)) {
     mutate_json_file(path, mutate);
 }
 
-pub fn evidence_for_artifact(temp: &Path, name: &str, artifact_sha256: &str) -> PathBuf {
-    write_provider_evidence(provider_spec(temp, artifact_sha256, name))
+pub fn evidence_for_artifact(
+    fixture: &ExportFixture,
+    temp: &Path,
+    name: &str,
+    artifact_sha256: &str,
+) -> PathBuf {
+    write_provider_evidence(provider_spec(fixture, temp, artifact_sha256, name))
 }
 
 pub fn ingest_args(
@@ -415,7 +423,7 @@ pub fn import_artifact(
         artifact_spec(temp, name, &fixture.pack, task_indexes),
         |_| {},
     );
-    let evidence = evidence_for_artifact(temp, name, &artifact_sha256);
+    let evidence = evidence_for_artifact(fixture, temp, name, &artifact_sha256);
     assert_success(&run_generate(&ingest_args(
         fixture,
         &records,
@@ -453,6 +461,6 @@ pub fn write_standard_artifact(
         artifact_spec(temp, name, &fixture.pack, task_indexes),
         |_| {},
     );
-    let evidence = evidence_for_artifact(temp, name, &artifact_sha256);
+    let evidence = evidence_for_artifact(fixture, temp, name, &artifact_sha256);
     (records, manifest, artifact_sha256, evidence)
 }

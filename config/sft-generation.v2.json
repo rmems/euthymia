@@ -1,5 +1,5 @@
 {
-  "schema": "euthymia-generation-config-v1",
+  "schema": "euthymia-generation-config-v2",
   "seed": 42,
   "generated_at": "2026-12-07",
   "generation_timestamp": "2026-12-07T00:00:00Z",

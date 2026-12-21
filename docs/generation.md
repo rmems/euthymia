@@ -38,7 +38,7 @@ not inherit or broaden its permissions.
 ## Configuration contract
 
 The checked-in calibration example is
-[`config/sft-generation.v1.json`](../config/sft-generation.v1.json). Larger
+[`config/sft-generation.v2.json`](../config/sft-generation.v2.json). Larger
 capacity examples are
 [`config/sft-generation.capacity-1000.example.json`](../config/sft-generation.capacity-1000.example.json)
 and
@@ -81,8 +81,19 @@ with fresh state and output directories. Never pool rows across selections.
 The updated schemas reject retired channel names and task packs. Preserve
 old checkpoints for audit and start fresh after changing the config.
 
-Leave `teacher.model_revision` unset unless independently established and
-pinned in the matching registry entry. Never infer 1017 from a label.
+Use the v2 config and rights files for new campaigns. Start from the new
+examples, transfer only reviewed planning and budget values, and reassess
+permissions separately per model. Never copy a blanket channel approval.
+For historical replay, use the original campaign commit and its matching
+reader, config, rights and review inputs in a separate checkout. Validate
+before admission and use fresh output and report paths so a failed replay
+cannot replace earlier decisions. The direct reader rejects retired v2
+teacher identities. Do not rewrite historical evidence or hashes.
+
+Export and import require `teacher.model_revision` and the model entry's
+`expected_model_revision` to match exactly, including absence. For a first
+authorized smoke without independent evidence, leave both unset and expect
+quarantine. Once verified, pin both in a fresh campaign before issuance. Never infer 1017 from a label.
 OpenRouter `deepseek/deepseek-v4.1-flash-1017` remains reference/fallback
 only via the separate Hermes handoff. Its generation, distillation and
 redistribution gates still lack reviewed route and serving-provider terms
@@ -92,7 +103,7 @@ Validate a configuration offline:
 
 ```sh
 cargo run -p euthymia-generate -- check-config \
-  --config config/sft-generation.v1.json
+  --config config/sft-generation.v2.json
 ```
 
 ## Campaign planning and persistent state
@@ -101,7 +112,7 @@ Initialize or resume a campaign:
 
 ```sh
 cargo run -p euthymia-generate -- plan \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state
 ```
 
@@ -149,7 +160,7 @@ directories for test fixtures.
 mkdir -p target/generation-smoke/raw
 
 cargo run -p euthymia-generate -- procedural \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output-root target/generation-smoke/raw \
   --batch-id batch-000001
@@ -192,7 +203,7 @@ The operator uses Hyperagent directly. A pack does not authorize a run.
 1. Review [model coverage](../rights/hyperagent-review.md) and record the
    approved terms, digest, approver and date for each permission separately
    under `channels.hyperagent.models[exact display label]` in a reviewed copy of
-   [the registry](../rights/teacher-channels.v1.json). All checked-in entries
+   [the registry](../rights/teacher-channels.v2.json). All checked-in entries
    block generation, training and export.
 2. Select the same label and revision in the campaign config before planning.
    Use the same config throughout. Keep secrets out of both files.
@@ -200,7 +211,7 @@ The operator uses Hyperagent directly. A pack does not authorize a run.
 
    ```sh
    cargo run -p euthymia-generate -- export-hyperagent-tasks \
-     --config config/sft-generation.v1.json \
+     --config config/sft-generation.v2.json \
      --state-dir target/sft-campaign-state \
      --output-root target/generation-smoke/raw \
      --rights path/to/reviewed-teacher-channels.json \
@@ -262,7 +273,7 @@ must be able to verify the manifest hash and record count against exact bytes.
 
 ```sh
 cargo run -p euthymia-generate -- ingest-hyperagent \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output-root target/generation-smoke/raw \
   --batch-id batch-000001 \
@@ -321,7 +332,7 @@ Do not convert unknown usage to zero:
 
 ```sh
 cargo run -p euthymia-generate -- record-usage \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --batch-id batch-000001 \
   --amount-microcredits 125000 \
@@ -335,7 +346,7 @@ further task-pack issuance until explicit reconciliation:
 
 ```sh
 cargo run -p euthymia-generate -- reconcile-usage \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --batch-id batch-000001 \
   --currency-unit owner_credit \
@@ -356,7 +367,7 @@ summary when `--output` is used):
 
 ```sh
 cargo run -p euthymia-generate -- report \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output target/generation-smoke/campaign-report.json
 ```

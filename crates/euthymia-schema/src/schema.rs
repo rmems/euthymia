@@ -53,6 +53,18 @@ pub fn sft_record_v2_schema() -> Value {
             "then": {"properties": {"model_identity": {"enum": models}}}
         })
     };
+    let surface_rule = |channel: TeacherChannel| {
+        json!({
+            "if": {"properties": {"generation_surface": {"const": channel}}},
+            "then": {"required": ["teacher"], "properties": {
+                "teacher": {"type": "object", "properties": {"channel": {"const": channel}}}
+            }}
+        })
+    };
+    schema["$defs"]["ProvenanceV2"]["allOf"] = json!([
+        surface_rule(TeacherChannel::Hyperagent),
+        surface_rule(TeacherChannel::OpenRouter)
+    ]);
     schema["$defs"]["TeacherProvenanceV2"]["allOf"] = json!([
         model_rule(TeacherChannel::Hyperagent, &HYPERAGENT_MODELS),
         model_rule(TeacherChannel::OpenRouter, &[OPENROUTER_MODEL])

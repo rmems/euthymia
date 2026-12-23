@@ -259,3 +259,25 @@ fn provider_evidence_with_wrong_run_identity_is_rejected() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("exact hyperagent run"));
 }
+
+#[test]
+fn missing_manifest_run_cannot_hide_mixed_record_runs() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash) = make_artifact(
+        artifact_spec(temp.path(), "mixed-runs.jsonl", &fixture.pack, &[0, 1]),
+        |rows| rows[1]["run_id"] = "another-run".into(),
+    );
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    metadata.as_object_mut().unwrap().remove("run_id");
+    fs::write(&manifest, serde_json::to_vec(&metadata).unwrap()).unwrap();
+    let output = run_generate(&ingest_args(&fixture, &records, &manifest, None));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("inconsistent run identity"));
+    assert!(
+        !fixture
+            .raw
+            .join(format!("batch-000001-import-{}", &hash[..12]))
+            .exists()
+    );
+}

@@ -299,3 +299,17 @@ fn published_schema_enforces_model_labels_without_rust_cross_field_checks() {
         assert_eq!(validator.is_valid(&row), valid, "{channel} {label}");
     }
 }
+
+#[test]
+fn published_schema_requires_the_surface_specific_teacher() {
+    let schema = euthymia_schema::schema::sft_record_v2_schema();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for surface in ["hyperagent", "openrouter"] {
+        let mut row = serde_json::to_value(teacher_record()).unwrap();
+        row["provenance"]["generation_surface"] = surface.into();
+        row["provenance"]["teacher"]["channel"] = "deepseek_api".into();
+        assert!(!validator.is_valid(&row));
+        row["provenance"]["teacher"] = serde_json::Value::Null;
+        assert!(!validator.is_valid(&row));
+    }
+}

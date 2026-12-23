@@ -246,6 +246,10 @@ fn each_direct_label_round_trips_through_a_separate_campaign() {
         let temp = tempfile::tempdir().unwrap();
         let fixture = setup_model_export(temp.path(), label);
         assert_eq!(fixture.pack["model_identity"], label);
+        let instructions =
+            fs::read_to_string(fixture.pack_path.with_file_name("download-instructions.md"))
+                .unwrap();
+        assert!(instructions.contains(&format!("Select `{label}` exactly.")));
         let (records, manifest, hash) = make_artifact(
             artifact_spec(temp.path(), "records.jsonl", &fixture.pack, &[0]),
             |_| {},

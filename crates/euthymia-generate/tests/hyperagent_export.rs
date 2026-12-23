@@ -35,8 +35,8 @@ fn assert_pack_exported(config: &Path, state: &Path, raw: &Path, rights: &Path) 
         fs::read_to_string(raw.join("batch-000001-export/download-instructions.md"))
             .unwrap()
             .contains("no live generation")
-            || pack_text.contains("DeepSeek V4.1 Flash")
     );
+    assert_eq!(pack["model_identity"], "DeepSeek V4.1 Flash");
 }
 
 #[test]

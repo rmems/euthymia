@@ -221,8 +221,8 @@ The operator uses Hyperagent directly. A pack does not authorize a run.
 The export directory contains `task-pack.json`, `download-instructions.md`,
 and `run.json`. Export requires exact-channel generation approval;
 approval on OpenRouter, Merge Gateway, or the direct API is irrelevant to
-`hyperagent`. The configured model/revision must match the rights registry
-when that registry pins them. A batch with an exported pack cannot be issued
+`hyperagent`. Select the exact model entry. The config and registry
+revisions must be identical or both unset. A batch with an exported pack cannot be issued
 again, so retrying export does not duplicate tasks. The complete serialized
 `task-pack.json` must fit `limits.max_input_bytes`; oversized packs fail before
 output publication or checkpoint commitment even when every individual task fits

@@ -364,5 +364,13 @@ pub(super) fn parse_envelopes(
         );
         envelopes.push(envelope);
     }
+    if manifest.run_id.is_none() {
+        ensure!(
+            envelopes
+                .windows(2)
+                .all(|pair| pair[0].run_id == pair[1].run_id),
+            "inconsistent run identity across Hyperagent records"
+        );
+    }
     Ok(envelopes)
 }

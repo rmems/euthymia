@@ -91,6 +91,56 @@
     },
     "ProvenanceV2": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "generation_surface": {
+                "const": "hyperagent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "hyperagent"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "generation_surface": {
+                "const": "openrouter"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "openrouter"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          }
+        }
+      ],
       "description": "Schema v2 provenance for generated SFT candidates.",
       "properties": {
         "content_sha256": {

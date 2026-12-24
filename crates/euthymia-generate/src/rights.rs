@@ -5,16 +5,11 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{lowercase_sha256, sha256_hex, valid_calendar_date};
+use euthymia_schema::enums::{HYPERAGENT_MODELS, OPENROUTER_MODEL};
 
-pub const RIGHTS_REGISTRY_SCHEMA: &str = "euthymia-teacher-channels-v1";
-pub const CHANNELS: [&str; 5] = [
-    "hyperagent_web",
-    "hyperagent_mcp_thread",
-    "openrouter",
-    "merge_gateway",
-    "deepseek_api",
-];
+use crate::{GenerationConfig, lowercase_sha256, sha256_hex, valid_calendar_date};
+
+pub const RIGHTS_REGISTRY_SCHEMA: &str = "euthymia-teacher-channels-v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,9 +51,63 @@ pub struct ChannelRights {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ModelRights {
+    pub permissions: ChannelPermissions,
+    pub expected_model_revision: Option<String>,
+    pub review_reference: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HyperagentRights {
+    #[serde(deserialize_with = "unique_models")]
+    pub models: BTreeMap<String, ModelRights>,
+}
+
+fn unique_models<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, ModelRights>, D::Error> {
+    struct Models;
+    impl<'de> serde::de::Visitor<'de> for Models {
+        type Value = BTreeMap<String, ModelRights>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("unique Hyperagent model labels")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut models = BTreeMap::new();
+            while let Some(label) = map.next_key::<String>()? {
+                if models.contains_key(&label) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate Hyperagent label {label}"
+                    )));
+                }
+                models.insert(label, map.next_value()?);
+            }
+            Ok(models)
+        }
+    }
+    deserializer.deserialize_map(Models)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Channels {
+    pub hyperagent: HyperagentRights,
+    pub openrouter: ChannelRights,
+    pub merge_gateway: ChannelRights,
+    pub deepseek_api: ChannelRights,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RightsRegistry {
     pub schema: String,
-    pub channels: BTreeMap<String, ChannelRights>,
+    pub channels: Channels,
 }
 
 pub struct LoadedRights {
@@ -109,65 +158,77 @@ impl RightsRegistry {
             self.schema == RIGHTS_REGISTRY_SCHEMA,
             "unknown teacher rights registry schema"
         );
+        let models = &self.channels.hyperagent.models;
         ensure!(
-            self.channels.len() == CHANNELS.len()
-                && CHANNELS
-                    .iter()
-                    .all(|channel| self.channels.contains_key(*channel)),
-            "rights registry must contain exactly the five known channel entries"
+            models.len() == HYPERAGENT_MODELS.len()
+                && HYPERAGENT_MODELS.iter().all(|m| models.contains_key(*m)),
+            "rights registry must contain exactly the Hyperagent roster"
         );
-        for channel in CHANNELS {
-            let entry = &self.channels[channel];
-            validate_permission(
-                PermissionContext {
-                    channel,
-                    name: "generation",
-                },
-                &entry.permissions.generation,
-            )?;
-            validate_permission(
-                PermissionContext {
-                    channel,
-                    name: "distillation",
-                },
-                &entry.permissions.distillation,
-            )?;
-            validate_permission(
-                PermissionContext {
-                    channel,
-                    name: "redistribution",
-                },
-                &entry.permissions.redistribution,
-            )?;
+        for (label, model) in models {
+            ensure!(
+                !model.review_reference.trim().is_empty(),
+                "missing review reference for {label}"
+            );
+            model.permissions.validate(label)?;
+        }
+        ensure!(
+            self.channels.openrouter.expected_model_identity.as_deref() == Some(OPENROUTER_MODEL),
+            "expected exact OpenRouter 1017 model"
+        );
+        self.channels
+            .openrouter
+            .permissions
+            .validate("openrouter")?;
+        self.channels
+            .merge_gateway
+            .permissions
+            .validate("merge_gateway")?;
+        self.channels
+            .deepseek_api
+            .permissions
+            .validate("deepseek_api")
+    }
+
+    pub fn require_generation(&self, config: &GenerationConfig) -> Result<&ModelRights> {
+        let teacher = &config.teacher;
+        ensure!(
+            teacher.channel == "hyperagent",
+            "expected direct Hyperagent"
+        );
+        let label = &teacher.model_identity;
+        let model = self
+            .channels
+            .hyperagent
+            .models
+            .get(label)
+            .with_context(|| format!("missing Hyperagent rights for {label}"))?;
+        ensure!(
+            model.permissions.generation.status == RightsStatus::Approved,
+            "rights for hyperagent {label} do not approve generation"
+        );
+        ensure!(
+            model.expected_model_revision == teacher.model_revision,
+            "rights registry expected model revision does not match the owner config"
+        );
+        Ok(model)
+    }
+}
+
+impl ChannelPermissions {
+    fn validate(&self, channel: &str) -> Result<()> {
+        for (name, permission) in [
+            ("generation", &self.generation),
+            ("distillation", &self.distillation),
+            ("redistribution", &self.redistribution),
+        ] {
+            validate_permission(PermissionContext { channel, name }, permission)?;
         }
         Ok(())
     }
 
-    pub fn channel(&self, channel: &str) -> Result<&ChannelRights> {
-        self.channels.get(channel).ok_or_else(|| {
-            anyhow::anyhow!("rights registry has no exact entry for channel {channel}")
-        })
-    }
-
-    pub fn generation_approved(&self, channel: &str) -> bool {
-        self.channel(channel)
-            .is_ok_and(|entry| entry.permissions.generation.status == RightsStatus::Approved)
-    }
-
-    pub fn require_generation(&self, channel: &str) -> Result<&ChannelRights> {
-        let entry = self.channel(channel)?;
-        ensure!(
-            entry.permissions.generation.status == RightsStatus::Approved,
-            "rights for exact channel {channel} do not approve generation; approval is never inherited"
-        );
-        Ok(entry)
-    }
-
-    pub fn training_or_export_approved(&self, channel: &str) -> bool {
-        self.channel(channel).is_ok_and(|entry| {
-            entry.permissions.distillation.status == RightsStatus::Approved
-                && entry.permissions.redistribution.status == RightsStatus::Approved
-        })
+    pub fn training_or_export_approved(&self) -> bool {
+        self.distillation.status == RightsStatus::Approved
+            && self.redistribution.status == RightsStatus::Approved
     }
 }
 

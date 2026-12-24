@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -81,17 +81,13 @@ fn contract_sections() -> Vec<String> {
     .collect()
 }
 
-fn write_jsonl(path: &Path, records: &[SftRecordVersioned]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
+fn encode_jsonl(records: &[SftRecordVersioned]) -> Result<String> {
     let mut out = String::new();
     for record in records {
         out.push_str(&serde_json::to_string(record)?);
         out.push('\n');
     }
-    fs::write(path, out).with_context(|| format!("failed to write {}", path.display()))
+    Ok(out)
 }
 
 struct BatchOutcome {
@@ -254,15 +250,75 @@ fn build_report(
     }
 }
 
-fn write_report(path: &Path, report: &AdmissionReport) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
+struct StagedOutput<'a> {
+    destination: &'a Path,
+    temp: tempfile::NamedTempFile,
+    identity: FileIdentity,
+}
+
+impl<'a> StagedOutput<'a> {
+    fn new(destination: &'a Path, contents: &str) -> Result<Self> {
+        let stage = || -> Result<Self> {
+            let mut temp = tempfile::Builder::new()
+                .prefix(".admission-")
+                .tempfile_in(output_parent(destination)?)?;
+            temp.write_all(contents.as_bytes())?;
+            let identity = file_identity(temp.path(), &temp.as_file().metadata()?)?;
+            Ok(Self {
+                destination,
+                temp,
+                identity,
+            })
+        };
+        stage()
+            .with_context(|| format!("failed to stage admission output {}", destination.display()))
     }
-    let report_json = serde_json::to_string_pretty(report)?
-        + "
-";
-    fs::write(path, report_json).with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn remove_published_output(path: &Path, identity: &FileIdentity) -> Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    };
+    ensure!(
+        metadata.is_file() && file_identity(path, &metadata)? == *identity,
+        "published file was replaced"
+    );
+    fs::remove_file(path)?;
+    Ok(())
+}
+
+fn publish_outputs(staged: [StagedOutput<'_>; 3]) -> Result<()> {
+    let mut published = Vec::new();
+    for StagedOutput {
+        destination,
+        temp,
+        identity,
+    } in staged
+    {
+        if let Err(err) = temp.persist_noclobber(destination) {
+            let mut rollback_errors = Vec::new();
+            for (path, identity) in published.into_iter().rev() {
+                if let Err(err) = remove_published_output(path, &identity) {
+                    rollback_errors.push(format!("{}: {err}", path.display()));
+                }
+            }
+            let error = anyhow::Error::from(err.error).context(format!(
+                "failed to publish admission output {}",
+                destination.display()
+            ));
+            if rollback_errors.is_empty() {
+                return Err(error);
+            }
+            return Err(error.context(format!(
+                "admission rollback incomplete ({})",
+                rollback_errors.join(", ")
+            )));
+        }
+        published.push((destination, identity));
+    }
+    Ok(())
 }
 
 fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
@@ -351,6 +407,9 @@ pub(super) fn ensure_output_paths_safe(
     for input in inputs {
         ensure_input_is_distinct(input, &output_identities)?;
     }
+    if let Some((_, path)) = output_identities.first() {
+        anyhow::bail!("admission output already exists: {}", path.display());
+    }
     Ok(())
 }
 
@@ -401,9 +460,14 @@ fn write_outputs(
     outcome: &BatchOutcome,
 ) -> Result<AdmissionOutputs> {
     let (admitted_path, rejected_path) = batch_output_paths(config);
-    write_jsonl(&admitted_path, &outcome.admitted)?;
-    write_jsonl(&rejected_path, &outcome.rejected)?;
-    write_report(config.report_path, report)?;
+    let admitted = StagedOutput::new(&admitted_path, &encode_jsonl(&outcome.admitted)?)?;
+    let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(&outcome.rejected)?)?;
+    let report = StagedOutput::new(
+        config.report_path,
+        &(serde_json::to_string_pretty(report)? + "\n"),
+    )?;
+    // Publish the report last so it marks a complete batch.
+    publish_outputs([admitted, rejected, report])?;
     Ok(AdmissionOutputs {
         admitted: admitted_path,
         rejected: rejected_path,
@@ -420,4 +484,51 @@ pub(super) fn write_batch(
     let mut outcome = collect_decisions(decisions, input_rows)?;
     let report = build_report(config, sources, &mut outcome);
     write_outputs(config, &report, &outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_report_conflict_rolls_back_and_allows_retry() {
+        let directory = tempfile::tempdir().unwrap();
+        let admitted = directory.path().join("admitted.jsonl");
+        let rejected = directory.path().join("rejected.jsonl");
+        let report = directory.path().join("report.json");
+        let other = directory.path().join("unrelated.txt");
+        fs::write(&other, "keep").unwrap();
+        let stage = || {
+            [
+                StagedOutput::new(&admitted, "admitted\n").unwrap(),
+                StagedOutput::new(&rejected, "rejected\n").unwrap(),
+                StagedOutput::new(&report, "{}\n").unwrap(),
+            ]
+        };
+
+        let staged = stage();
+        fs::write(&report, "competing report").unwrap();
+        let error = publish_outputs(staged).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("failed to publish admission output")
+        );
+        assert!(error.to_string().contains("report.json"));
+        assert!(!admitted.exists());
+        assert!(!rejected.exists());
+        assert_eq!(fs::read_to_string(&report).unwrap(), "competing report");
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+
+        fs::rename(&report, directory.path().join("previous-report.json")).unwrap();
+        publish_outputs(stage()).unwrap();
+        assert_eq!(fs::read_to_string(&admitted).unwrap(), "admitted\n");
+        assert_eq!(fs::read_to_string(&rejected).unwrap(), "rejected\n");
+        assert_eq!(fs::read_to_string(&report).unwrap(), "{}\n");
+        assert_eq!(
+            fs::read_to_string(directory.path().join("previous-report.json")).unwrap(),
+            "competing report"
+        );
+    }
 }

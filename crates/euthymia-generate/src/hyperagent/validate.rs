@@ -6,11 +6,12 @@ use anyhow::{Result, ensure};
 use crate::campaign::LaneStatus;
 use crate::hyperagent_task::{HyperagentTaskPack, TASK_PACK_SCHEMA, validate_task_pack};
 use crate::rights::LoadedRights;
-use crate::{GenerationConfig, lowercase_sha256, sha256_hex, valid_timestamp};
+use crate::{lowercase_sha256, sha256_hex, valid_timestamp};
 
 use super::types::{
-    MANIFEST_SCHEMA, PROVIDER_EVIDENCE_SCHEMA, ProviderEvidenceFile, RECORD_SCHEMA, WebEnvelope,
-    WebIngestInput, WebManifest, load_json, nonempty, read_bounded,
+    HyperagentEnvelope, HyperagentIngestInput, HyperagentManifest, MANIFEST_SCHEMA,
+    PROVIDER_EVIDENCE_SCHEMA, ProviderEvidenceFile, RECORD_SCHEMA, load_json, nonempty,
+    read_bounded,
 };
 
 struct ProviderEvidenceRequest<'a> {
@@ -67,13 +68,13 @@ fn validate_provider_binding(
     if let Some(thread) = evidence.thread_id.as_deref() {
         ensure!(
             thread == request.thread_id,
-            "provider evidence is not bound to the exact web thread"
+            "provider evidence is not bound to the exact Hyperagent thread"
         );
     }
     if let Some(run) = evidence.run_id.as_deref() {
         ensure!(
             Some(run) == request.run_id,
-            "provider evidence is not bound to the exact web run"
+            "provider evidence is not bound to the exact hyperagent run"
         );
     }
     Ok(artifact_bound)
@@ -120,7 +121,7 @@ fn validate_provider_evidence(
 }
 
 struct ManifestValidation<'a> {
-    manifest: &'a WebManifest,
+    manifest: &'a HyperagentManifest,
     pack: &'a HyperagentTaskPack,
     records_path: &'a Path,
     artifact_sha256: &'a str,
@@ -131,10 +132,13 @@ fn validate_manifest(input: ManifestValidation<'_>) -> Result<()> {
     let manifest = input.manifest;
     ensure!(
         manifest.schema == MANIFEST_SCHEMA,
-        "unknown web manifest schema"
+        "unknown hyperagent manifest schema"
     );
-    nonempty(&manifest.thread_id, "web manifest thread_id")?;
-    nonempty(&manifest.model_identity, "web manifest model_identity")?;
+    nonempty(&manifest.thread_id, "hyperagent manifest thread_id")?;
+    nonempty(
+        &manifest.model_identity,
+        "hyperagent manifest model_identity",
+    )?;
     ensure!(
         manifest.model_identity == input.pack.model_identity,
         "manifest model identity differs from the exported task pack"
@@ -177,9 +181,9 @@ fn validate_manifest_artifact(input: ManifestValidation<'_>) -> Result<()> {
 }
 
 fn validate_envelope_identity(
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     label: &str,
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
     pack: &HyperagentTaskPack,
 ) -> Result<()> {
     ensure!(
@@ -212,7 +216,7 @@ fn validate_envelope_identity(
 }
 
 fn validate_envelope_task(
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     label: &str,
     pack: &HyperagentTaskPack,
 ) -> Result<()> {
@@ -241,40 +245,18 @@ fn validate_envelope_task(
 }
 
 fn validate_envelope(
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     line: usize,
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
     pack: &HyperagentTaskPack,
 ) -> Result<()> {
-    let label = format!("web records line {line}");
+    let label = format!("hyperagent records line {line}");
     validate_envelope_identity(envelope, &label, manifest, pack)?;
     validate_envelope_task(envelope, &label, pack)
 }
 
-pub(super) fn validate_channel_rights(
-    config: &GenerationConfig,
-    rights: &LoadedRights,
-) -> Result<()> {
-    let channel_rights = rights
-        .registry
-        .require_generation(&config.teacher.channel)?;
-    if let Some(expected) = channel_rights.expected_model_identity.as_deref() {
-        ensure!(
-            expected == config.teacher.model_identity,
-            "rights registry expected model identity does not match the owner config"
-        );
-    }
-    if let Some(expected) = channel_rights.expected_model_revision.as_deref() {
-        ensure!(
-            config.teacher.model_revision.as_deref() == Some(expected),
-            "rights registry expected model revision does not match the owner config"
-        );
-    }
-    Ok(())
-}
-
 pub(super) fn load_checked_pack(
-    input: &WebIngestInput<'_>,
+    input: &HyperagentIngestInput<'_>,
     rights: &LoadedRights,
 ) -> Result<HyperagentTaskPack> {
     let config = input.config;
@@ -287,6 +269,12 @@ pub(super) fn load_checked_pack(
     let pack: HyperagentTaskPack = load_json(&pack_bytes, "task pack")?;
     ensure!(pack.schema == TASK_PACK_SCHEMA, "unknown task pack schema");
     validate_task_pack(&pack, config.limits.max_task_bytes)?;
+    ensure!(
+        pack.channel == config.teacher.channel
+            && pack.model_identity == config.teacher.model_identity
+            && pack.model_revision == config.teacher.model_revision,
+        "task pack teacher does not match the campaign configuration"
+    );
     ensure!(
         pack.batch_id == batch.batch_id && pack.campaign_id == input.campaign.campaign_id,
         "task pack does not belong to this campaign batch"
@@ -310,18 +298,18 @@ pub(super) fn load_checked_pack(
 }
 
 pub(super) fn load_manifest(
-    input: &WebIngestInput<'_>,
+    input: &HyperagentIngestInput<'_>,
     pack: &HyperagentTaskPack,
     artifact_sha256: &str,
     lines: &[String],
-) -> Result<(WebManifest, String)> {
+) -> Result<(HyperagentManifest, String)> {
     let manifest_bytes = read_bounded(
         &input.paths.manifest,
-        "web manifest",
+        "hyperagent manifest",
         input.config.limits.max_input_bytes,
     )?;
     let manifest_sha256 = sha256_hex(&manifest_bytes);
-    let manifest: WebManifest = load_json(&manifest_bytes, "web manifest")?;
+    let manifest: HyperagentManifest = load_json(&manifest_bytes, "hyperagent manifest")?;
     validate_manifest(ManifestValidation {
         manifest: &manifest,
         pack,
@@ -333,10 +321,9 @@ pub(super) fn load_manifest(
 }
 
 pub(super) fn load_provider_evidence(
-    input: &WebIngestInput<'_>,
-    rights: &LoadedRights,
+    input: &HyperagentIngestInput<'_>,
     artifact_sha256: &str,
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
 ) -> Result<ValidatedProviderEvidence> {
     let config = input.config;
     let provider_bytes = input
@@ -345,38 +332,45 @@ pub(super) fn load_provider_evidence(
         .as_deref()
         .map(|path| read_bounded(path, "provider evidence", config.limits.max_input_bytes))
         .transpose()?;
-    let registry_revision = rights
-        .registry
-        .channel(&config.teacher.channel)?
-        .expected_model_revision
-        .as_deref();
+
     validate_provider_evidence(ProviderEvidenceRequest {
         bytes: provider_bytes.as_deref(),
         artifact_sha256,
         thread_id: &manifest.thread_id,
         run_id: manifest.run_id.as_deref(),
         expected_model: &config.teacher.model_identity,
-        expected_revision: registry_revision.or(config.teacher.model_revision.as_deref()),
+        // require_generation already matched both optional pins exactly.
+        expected_revision: config.teacher.model_revision.as_deref(),
     })
 }
 
 pub(super) fn parse_envelopes(
     lines: &[String],
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
     pack: &HyperagentTaskPack,
-) -> Result<Vec<WebEnvelope>> {
+) -> Result<Vec<HyperagentEnvelope>> {
     let mut seen = HashSet::new();
     let mut envelopes = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let envelope: WebEnvelope =
-            load_json(line.as_bytes(), &format!("web records line {}", index + 1))?;
+        let envelope: HyperagentEnvelope = load_json(
+            line.as_bytes(),
+            &format!("hyperagent records line {}", index + 1),
+        )?;
         validate_envelope(&envelope, index + 1, manifest, pack)?;
         ensure!(
             seen.insert(envelope.task_id.clone()),
-            "duplicate task id {} in web artifact",
+            "duplicate task id {} in hyperagent artifact",
             envelope.task_id
         );
         envelopes.push(envelope);
+    }
+    if manifest.run_id.is_none() {
+        ensure!(
+            envelopes
+                .windows(2)
+                .all(|pair| pair[0].run_id == pair[1].run_id),
+            "inconsistent run identity across Hyperagent records"
+        );
     }
     Ok(envelopes)
 }

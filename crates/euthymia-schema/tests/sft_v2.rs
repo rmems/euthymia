@@ -61,9 +61,9 @@ fn teacher_record() -> SftRecordV2 {
     record.scenario_id = "eu-brk-500001".to_string();
     record.provenance.generator_kind = GeneratorKind::Teacher;
     record.provenance.seed = None;
-    record.provenance.generation_surface = GenerationSurface::HyperagentWeb;
+    record.provenance.generation_surface = GenerationSurface::Hyperagent;
     record.provenance.teacher = Some(TeacherProvenanceV2 {
-        channel: TeacherChannel::HyperagentWeb,
+        channel: TeacherChannel::Hyperagent,
         task_sha256: hash('c'),
         task_pack_sha256: hash('d'),
         records_artifact_sha256: hash('e'),
@@ -117,7 +117,7 @@ fn unknown_field_is_rejected() {
 #[test]
 fn surface_teacher_mismatch_is_rejected() {
     let mut record = base_record();
-    record.provenance.generation_surface = GenerationSurface::HyperagentWeb;
+    record.provenance.generation_surface = GenerationSurface::Hyperagent;
     let errors = errors(&record);
     assert!(
         errors
@@ -140,6 +140,14 @@ fn teacher_channel_must_exactly_match_generation_surface() {
     let mut openrouter = teacher_record();
     openrouter.provenance.generation_surface = GenerationSurface::OpenRouter;
     openrouter.provenance.teacher.as_mut().unwrap().channel = TeacherChannel::OpenRouter;
+    openrouter.provenance.content_sha256 = canonical_record_content_sha256(&openrouter);
+    assert!(errors(&openrouter).iter().any(|e| e.contains("1017")));
+    openrouter
+        .provenance
+        .teacher
+        .as_mut()
+        .unwrap()
+        .model_identity = euthymia_schema::enums::OPENROUTER_MODEL.into();
     openrouter.provenance.content_sha256 = canonical_record_content_sha256(&openrouter);
     assert!(errors(&openrouter).is_empty());
 }
@@ -231,4 +239,77 @@ fn thread_only_provider_evidence_is_not_valid_schema_v2_evidence() {
             .iter()
             .any(|error| error.contains("records_artifact_sha256 is required"))
     );
+}
+
+#[test]
+fn teacher_channel_is_required_and_legacy_identities_are_invalid() {
+    let validator = RecordValidator::new(RecordKind::Sft).unwrap();
+    let mut row = serde_json::to_value(teacher_record()).unwrap();
+    row["provenance"]["teacher"]
+        .as_object_mut()
+        .unwrap()
+        .remove("channel");
+    assert!(!validator.validate_line(&row.to_string()).is_empty());
+    assert!(
+        serde_json::from_value::<SftRecordV2>(row)
+            .unwrap_err()
+            .to_string()
+            .contains("channel")
+    );
+    for old in ["hyperagent_web", "hyperagent_mcp_thread"] {
+        assert!(serde_json::from_value::<GenerationSurface>(old.into()).is_err());
+        assert!(serde_json::from_value::<TeacherChannel>(old.into()).is_err());
+    }
+}
+
+#[test]
+fn hyperagent_rejects_out_of_roster_rows_even_with_valid_hashes() {
+    for label in [
+        "Kimi K3 Fast",
+        "Kimi K3 ",
+        "unknown",
+        euthymia_schema::enums::OPENROUTER_MODEL,
+    ] {
+        let mut row = teacher_record();
+        row.provenance.teacher.as_mut().unwrap().model_identity = label.into();
+        row.provenance.content_sha256 = canonical_record_content_sha256(&row);
+        assert!(errors(&row).iter().any(|e| e.contains("model_identity")));
+    }
+}
+
+#[test]
+fn published_schema_enforces_model_labels_without_rust_cross_field_checks() {
+    let schema = euthymia_schema::schema::sft_record_v2_schema();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let mut row = serde_json::to_value(teacher_record()).unwrap();
+    for (channel, label, valid) in [
+        ("hyperagent", "Kimi K3", true),
+        ("hyperagent", "Kimi K3 Fast", false),
+        (
+            "hyperagent",
+            euthymia_schema::enums::OPENROUTER_MODEL,
+            false,
+        ),
+        ("openrouter", "Kimi K3", false),
+        ("openrouter", euthymia_schema::enums::OPENROUTER_MODEL, true),
+    ] {
+        row["provenance"]["generation_surface"] = channel.into();
+        row["provenance"]["teacher"]["channel"] = channel.into();
+        row["provenance"]["teacher"]["model_identity"] = label.into();
+        assert_eq!(validator.is_valid(&row), valid, "{channel} {label}");
+    }
+}
+
+#[test]
+fn published_schema_requires_the_surface_specific_teacher() {
+    let schema = euthymia_schema::schema::sft_record_v2_schema();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for surface in ["hyperagent", "openrouter"] {
+        let mut row = serde_json::to_value(teacher_record()).unwrap();
+        row["provenance"]["generation_surface"] = surface.into();
+        row["provenance"]["teacher"]["channel"] = "deepseek_api".into();
+        assert!(!validator.is_valid(&row));
+        row["provenance"]["teacher"] = serde_json::Value::Null;
+        assert!(!validator.is_valid(&row));
+    }
 }

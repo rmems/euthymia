@@ -18,7 +18,7 @@ fn assert_artifact_rejected(case: RejectionCase<'_>, mutate: impl FnOnce(&mut [V
         artifact_spec(case.temp, case.name, &case.fixture.pack, &[0]),
         mutate,
     );
-    let evidence = evidence_for_artifact(case.temp, case.name, &hash);
+    let evidence = evidence_for_artifact(case.fixture, case.temp, case.name, &hash);
     let output = run_generate(&ingest_args(
         case.fixture,
         &records,
@@ -106,7 +106,12 @@ struct EvidenceBaseline<'a> {
 
 fn assert_bad_provider_evidence_rejected(baseline: EvidenceBaseline<'_>) {
     let wrong_revision_text = "0".repeat(40);
-    let mut wrong_revision = provider_spec(baseline.temp, baseline.artifact_hash, "episodes.jsonl");
+    let mut wrong_revision = provider_spec(
+        baseline.fixture,
+        baseline.temp,
+        baseline.artifact_hash,
+        "episodes.jsonl",
+    );
     wrong_revision.revision = Some(&wrong_revision_text);
     assert_evidence_rejected(EvidenceRejection {
         fixture: baseline.fixture,
@@ -116,7 +121,12 @@ fn assert_bad_provider_evidence_rejected(baseline: EvidenceBaseline<'_>) {
         expected: "revision differs",
     });
     let wrong_binding_text = "0".repeat(64);
-    let mut wrong_binding = provider_spec(baseline.temp, baseline.artifact_hash, "episodes.jsonl");
+    let mut wrong_binding = provider_spec(
+        baseline.fixture,
+        baseline.temp,
+        baseline.artifact_hash,
+        "episodes.jsonl",
+    );
     wrong_binding.artifact_binding = Some(&wrong_binding_text);
     assert_evidence_rejected(EvidenceRejection {
         fixture: baseline.fixture,
@@ -247,5 +257,64 @@ fn provider_evidence_with_wrong_run_identity_is_rejected() {
 
     let output = run_generate(&ingest_args(&fixture, &records, &manifest, Some(&evidence)));
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("exact web run"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exact hyperagent run"));
+}
+
+#[test]
+fn missing_manifest_run_cannot_hide_mixed_record_runs() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash) = make_artifact(
+        artifact_spec(temp.path(), "mixed-runs.jsonl", &fixture.pack, &[0, 1]),
+        |rows| rows[1]["run_id"] = "another-run".into(),
+    );
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    metadata.as_object_mut().unwrap().remove("run_id");
+    fs::write(&manifest, serde_json::to_vec(&metadata).unwrap()).unwrap();
+    let output = run_generate(&ingest_args(&fixture, &records, &manifest, None));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("inconsistent run identity"));
+    assert!(
+        !fixture
+            .raw
+            .join(format!("batch-000001-import-{}", &hash[..12]))
+            .exists()
+    );
+}
+
+#[test]
+fn unanimous_record_run_binds_evidence_provenance_and_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "unanimous-run.jsonl", &[0, 1]);
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    metadata.as_object_mut().unwrap().remove("run_id");
+    let manifest_bytes = serde_json::to_vec(&metadata).unwrap();
+    fs::write(&manifest, &manifest_bytes).unwrap();
+
+    assert_success(&run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&evidence),
+    )));
+
+    let import_dir = fixture
+        .raw
+        .join(format!("batch-000001-import-{}", &hash[..12]));
+    let report: Value =
+        serde_json::from_slice(&fs::read(import_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(report["run_id"], "run-synthetic");
+    assert_eq!(report["quarantined"], false);
+    assert_eq!(
+        fs::read(import_dir.join("original-manifest.json")).unwrap(),
+        manifest_bytes
+    );
+    let candidates = fs::read_to_string(import_dir.join("candidates.jsonl")).unwrap();
+    assert_eq!(candidates.lines().count(), 2);
+    for line in candidates.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(row["provenance"]["teacher"]["run_id"], "run-synthetic");
+    }
 }

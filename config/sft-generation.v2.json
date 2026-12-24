@@ -1,5 +1,5 @@
 {
-  "schema": "euthymia-generation-config-v1",
+  "schema": "euthymia-generation-config-v2",
   "seed": 42,
   "generated_at": "2026-12-07",
   "generation_timestamp": "2026-12-07T00:00:00Z",
@@ -20,10 +20,9 @@
     "batch_size": 25
   },
   "teacher": {
-    "provider": "owner_selected",
-    "harness": "owner_selected",
-    "transport": "manual_website",
-    "channel": "hyperagent_web",
+    "provider": "hyperagent",
+    "harness": "hyperagent",
+    "channel": "hyperagent",
     "model_identity": "DeepSeek V4.1 Flash",
     "token_bound_per_task": 2000
   },

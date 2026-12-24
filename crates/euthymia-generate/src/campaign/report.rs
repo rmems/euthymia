@@ -235,7 +235,7 @@ fn budget_json(config: &GenerationConfig, campaign: &CampaignState, totals: Ledg
         "unknown_usage_events": campaign.ledger.iter().filter(|entry| entry.kind == "usage_unknown").count(),
         "observed_cost_per_imported_candidate_ratio": observed_cost_ratio(campaign, totals.observed),
         "cost_per_admitted_microcredits": null,
-        "remote_spend_cap_note": "manual HyperAgent website execution cannot enforce provider-side spend; local controls limit task-pack issuance only",
+        "remote_spend_cap_note": "manual Hyperagent execution cannot enforce provider-side spend; local controls limit task-pack issuance only",
         "ledger": &campaign.ledger
     })
 }

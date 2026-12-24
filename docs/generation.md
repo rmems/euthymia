@@ -18,7 +18,7 @@ paths relative to that root.
   conversations, real individuals, or identifiable scenarios to prompts.
 - Teacher output is raw generation. The teacher never decides correctness,
   quality, admission, cost, rights, or provenance.
-- `hyperagent_web`, `hyperagent_mcp_thread`, `openrouter`, `merge_gateway`, and
+- `hyperagent`, `openrouter`, `merge_gateway`, and
   `deepseek_api` are separate channels. Approval for one is never inherited by
   another.
 - `live-teacher` intentionally fails closed. Any future live implementation
@@ -38,7 +38,7 @@ not inherit or broaden its permissions.
 ## Configuration contract
 
 The checked-in calibration example is
-[`config/sft-generation.v1.json`](../config/sft-generation.v1.json). Larger
+[`config/sft-generation.v2.json`](../config/sft-generation.v2.json). Larger
 capacity examples are
 [`config/sft-generation.capacity-1000.example.json`](../config/sft-generation.capacity-1000.example.json)
 and
@@ -51,7 +51,7 @@ The owner controls:
 - `campaign.target_candidates` and `campaign.batch_size`;
 - taxonomy quota CSV paths;
 - seed, generator ID, prompt/template versions, fixture date and timestamp;
-- teacher provider, harness, transport, channel, exact display model identity,
+- teacher provider, harness, channel, exact display model identity,
   optional model revision, and token bound per task;
 - task/response/input/artifact byte and word bounds;
 - budget currency/credit unit, per-campaign and per-batch ceilings, reserve per
@@ -59,20 +59,60 @@ The owner controls:
 - pause thresholds for duplicate/rejected/quarantined rows plus toggles for
   missing provenance, unresolved training/export rights, and unreconciled usage.
 
-The default file deliberately leaves `teacher.model_revision` unset and uses
-`owner_selected` placeholders for provider/harness. Before a HyperAgent web
-export, the owner must explicitly replace those placeholders and set the exact
-revision required by the rights registry. For the pinned DeepSeek route this is
-`08c8657f02291e11b6f6b63e0e16014f8e748518`; never infer that revision from the
-display name. Invalid scale values, contradictory batch sizes, unsupported
-channels, malformed timestamps/hashes, overflow-prone values, and non-positive
-taxonomy quotas fail closed.
+Direct Hyperagent is primary. Set `teacher.channel`, `teacher.provider` and
+`teacher.harness` to `hyperagent`. These identify the service the operator uses.
+Only independently captured evidence can identify the serving provider.
+
+Select one exact `teacher.model_identity` per campaign.
+
+| Display label | Intended use |
+| --- | --- |
+| DeepSeek V4.1 Flash | Default for volume |
+| DeepSeek V4.1 Flash 1214 | Separate selection |
+| DeepSeek V4 Pro | Optional |
+| DeepSeek V4 Flash | Optional |
+| Mistral Large 4 | Independent family diversity |
+| Kimi K3.1 Pro | Hard reasoning or coding |
+| Kimi K3 | Optional |
+| Kimi K2.6 | Optional |
+
+Kimi K3 Fast is excluded. Keep each channel and model in its own campaign
+with fresh state and output directories. Never pool rows across selections.
+The updated schemas reject retired channel names and task packs. Preserve
+old checkpoints for audit and start fresh after changing the config.
+
+Use the v2 config and rights files for new campaigns. Start from the new
+examples, transfer only reviewed planning and budget values, and reassess
+permissions separately per model. Never copy a blanket channel approval.
+
+The historical and current teacher formats share SFT schema version 2.
+The current reader requires the direct `hyperagent` channel with an exact
+picker label, and OpenRouter rows must carry
+`deepseek/deepseek-v4.1-flash-1017`. Historical readers may expect
+`hyperagent_web` or `hyperagent_mcp_thread` or accept older OpenRouter model
+labels. Select the reader by the producing commit recorded with the artifacts.
+
+For historical replay, use a separate checkout at that commit with its
+matching config, rights and review inputs. Run its schema validator over the
+original rows before admission, then use a fresh output root and report path.
+Retain the original records, labels, hashes and decisions. A successful schema
+check establishes compatibility with the selected reader. Rights and independent
+admission still govern eligibility.
+
+Export and import require `teacher.model_revision` and the model entry's
+`expected_model_revision` to match exactly, including absence. For a first
+authorized smoke without independent evidence, leave both unset and expect
+quarantine. Once verified, pin both in a fresh campaign before issuance. Never infer 1017 from a label.
+OpenRouter `deepseek/deepseek-v4.1-flash-1017` remains reference/fallback
+only via the separate Hermes handoff. Its generation, distillation and
+redistribution gates still lack reviewed route and serving-provider terms
+snapshots and approvals.
 
 Validate a configuration offline:
 
 ```sh
 cargo run -p euthymia-generate -- check-config \
-  --config config/sft-generation.v1.json
+  --config config/sft-generation.v2.json
 ```
 
 ## Campaign planning and persistent state
@@ -81,7 +121,7 @@ Initialize or resume a campaign:
 
 ```sh
 cargo run -p euthymia-generate -- plan \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state
 ```
 
@@ -129,7 +169,7 @@ directories for test fixtures.
 mkdir -p target/generation-smoke/raw
 
 cargo run -p euthymia-generate -- procedural \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output-root target/generation-smoke/raw \
   --batch-id batch-000001
@@ -165,24 +205,22 @@ fails closed rather than overwriting. Hidden `.*.tmp-*` staging directories may
 be removed after confirming no process is using them. Completed checkpointed
 work is not repeated.
 
-## HyperAgent website task-pack export
+## Hyperagent task-pack export
 
-The web lane is a manual operator handoff. Devin does not open HyperAgent and
-the exported instructions do not authorize use.
+The operator uses Hyperagent directly. A pack does not authorize a run.
 
-1. Review channel-specific written terms for generation, distillation, and
-   redistribution. Record them in a local copy of
-   [`rights/teacher-channels.v1.json`](../rights/teacher-channels.v1.json).
-   The checked-in registry is intentionally `not_assessed` everywhere and
-   cannot authorize export or import.
-2. Set the owner-selected exact `teacher.model_revision` in a local campaign
-   configuration. Keep secrets out of both files; neither file is a credential
-   store.
+1. Review [model coverage](../rights/hyperagent-review.md) and record the
+   approved terms, digest, approver and date for each permission separately
+   under `channels.hyperagent.models[exact display label]` in a reviewed copy of
+   [the registry](../rights/teacher-channels.v2.json). All checked-in entries
+   block generation, training and export.
+2. Select the same label and revision in the campaign config before planning.
+   Use the same config throughout. Keep secrets out of both files.
 3. Export one bounded pack:
 
    ```sh
-   cargo run -p euthymia-generate -- export-web-tasks \
-     --config config/sft-generation.v1.json \
+   cargo run -p euthymia-generate -- export-hyperagent-tasks \
+     --config config/sft-generation.v2.json \
      --state-dir target/sft-campaign-state \
      --output-root target/generation-smoke/raw \
      --rights path/to/reviewed-teacher-channels.json \
@@ -191,9 +229,9 @@ the exported instructions do not authorize use.
 
 The export directory contains `task-pack.json`, `download-instructions.md`,
 and `run.json`. Export requires exact-channel generation approval;
-approval on OpenRouter, MCP, Merge Gateway, or the direct API is irrelevant to
-`hyperagent_web`. The configured model/revision must match the rights registry
-when that registry pins them. A batch with an exported pack cannot be issued
+approval on OpenRouter, Merge Gateway, or the direct API is irrelevant to
+`hyperagent`. Select the exact model entry. The config and registry
+revisions must be identical or both unset. A batch with an exported pack cannot be issued
 again, so retrying export does not duplicate tasks. The complete serialized
 `task-pack.json` must fit `limits.max_input_bytes`; oversized packs fail before
 output publication or checkpoint commitment even when every individual task fits
@@ -206,7 +244,7 @@ integer microcredits. For ceiling
 evaluation, independently observed usage for a batch replaces that batch's
 outstanding reserve rather than double-counting it; observed usage above the
 reserve becomes the batch liability. The local ledger can limit further
-task-pack issuance, but manual website execution cannot enforce provider-side
+task-pack issuance, but direct Hyperagent execution cannot enforce provider-side
 spend or guarantee a hard remote spending cap. The owner must observe usage
 independently and reconcile it before issuing more packs. Unknown usage is a
 blocking unknown, never zero. The exported batch checkpoint records the reserve
@@ -214,18 +252,18 @@ amount; if interruption occurs after that batch checkpoint but before the
 campaign checkpoint, resume reconstructs the matching reserve before further
 issuance and fails closed on inconsistent existing ledger evidence.
 
-## Manual website execution and download contract
+## Direct Hyperagent execution and download contract
 
 Follow `download-instructions.md` exactly. In summary:
 
-- start an independent HyperAgent website thread for the batch or sub-batch;
+- start an independent Hyperagent thread for the batch or sub-batch;
 - select the configured model exactly; do not use fallback, automatic routing,
   or mixed-model execution;
 - run task prompts unchanged;
 - use the batch artifact contract printed in `download-instructions.md` so
-  HyperAgent wraps each unchanged model JSON record in the expected
-  `euthymia-hyperagent-web-record-v1` envelope and produces the matching
-  `euthymia-hyperagent-web-manifest-v1` manifest;
+  Hyperagent wraps each unchanged model JSON record in the expected
+  `euthymia-hyperagent-record-v1` envelope and produces the matching
+  `euthymia-hyperagent-manifest-v1` manifest;
 - do not send personal conversations or identifiable scenarios;
 - download the original JSONL records artifact and manifest without editing,
   renaming content, reformatting, or converting line endings;
@@ -240,11 +278,11 @@ import one original artifact, then import later original artifacts incrementally
 for the remaining tasks. Do not merge or edit artifacts locally; the importer
 must be able to verify the manifest hash and record count against exact bytes.
 
-## Local HyperAgent artifact import
+## Local Hyperagent artifact import
 
 ```sh
-cargo run -p euthymia-generate -- ingest-web \
-  --config config/sft-generation.v1.json \
+cargo run -p euthymia-generate -- ingest-hyperagent \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output-root target/generation-smoke/raw \
   --batch-id batch-000001 \
@@ -257,9 +295,12 @@ cargo run -p euthymia-generate -- ingest-web \
 
 `--provider-evidence` may be omitted only for a quarantined raw import. Omitting
 it does not make the rows trainable or exportable. When present, the evidence
-must use schema `euthymia-hyperagent-web-provider-evidence-v1`, be independent
+must use schema `euthymia-hyperagent-provider-evidence-v1`, be independent
 of the generated artifact, bind the exact artifact SHA-256, match the thread ID
-and run ID when present, and match the exact configured/registered revision. Thread-only
+and run ID when present, and match the exact configured/registered revision.
+When the manifest omits the run ID, all records must agree on the optional ID.
+That shared value is used for the evidence check, candidate provenance, and
+import report. The original manifest bytes and digest are preserved. Thread-only
 evidence is insufficient for a non-quarantined import: the exact records
 artifact digest is required. Such insufficient evidence is not copied into
 candidate provenance as valid evidence. Evidence with no revision claim, or a
@@ -303,7 +344,7 @@ Do not convert unknown usage to zero:
 
 ```sh
 cargo run -p euthymia-generate -- record-usage \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --batch-id batch-000001 \
   --amount-microcredits 125000 \
@@ -317,7 +358,7 @@ further task-pack issuance until explicit reconciliation:
 
 ```sh
 cargo run -p euthymia-generate -- reconcile-usage \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --batch-id batch-000001 \
   --currency-unit owner_credit \
@@ -338,7 +379,7 @@ summary when `--output` is used):
 
 ```sh
 cargo run -p euthymia-generate -- report \
-  --config config/sft-generation.v1.json \
+  --config config/sft-generation.v2.json \
   --state-dir target/sft-campaign-state \
   --output target/generation-smoke/campaign-report.json
 ```
@@ -379,13 +420,11 @@ decisions outside this implementation.
 
 ## What remains owner-configured
 
-Currently unresolved outside this implementation: the exact HyperAgent endpoint
-or account flow, any credential variable name (unused by this offline lane),
-written website-channel terms approval, and independently captured serving
-provider/checkpoint evidence. Those remain fail-closed gaps, not inferred
-facts.
+Before a calibration campaign, obtain separate authorization for one bounded
+direct smoke, run independent admission and retain its report. The remaining
+operator responsibilities include the following.
 
-- live HyperAgent account/session and website operation;
+- live Hyperagent account/session and direct operation;
 - written channel-specific rights approval and its provenance;
 - exact provider/checkpoint evidence capture;
 - teacher model/revision selection for a real campaign;

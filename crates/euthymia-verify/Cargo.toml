@@ -16,3 +16,4 @@ rayon.workspace = true
 sha2.workspace = true
 anyhow.workspace = true
 same-file = "1.0.6"
+tempfile = "3"

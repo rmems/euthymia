@@ -94,6 +94,12 @@ existing admitted file, rejected file, or report before writing decisions.
 If you specify `--report`, choose a fresh path for it too. Historical readers
 may allow overwriting, so use fresh paths when replaying with them.
 
+Admission stages all three files before publishing them and writes the report
+last. Treat the report as the completion marker. If publication fails, admission
+attempts to remove only files it published. If rollback cannot finish or the
+process is interrupted, keep those artifacts separate and retry with fresh
+destinations.
+
 For historical teacher rows, identify the producing commit and validate the
 unchanged inputs with its reader before replaying admission. The number
 `schema_version: 2` alone cannot identify the compatible reader. See the

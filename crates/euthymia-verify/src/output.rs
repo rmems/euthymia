@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -91,7 +91,7 @@ fn write_jsonl(path: &Path, records: &[SftRecordVersioned]) -> Result<()> {
         out.push_str(&serde_json::to_string(record)?);
         out.push('\n');
     }
-    fs::write(path, out).with_context(|| format!("failed to write {}", path.display()))
+    write_new_output(path, out.as_bytes())
 }
 
 struct BatchOutcome {
@@ -262,7 +262,14 @@ fn write_report(path: &Path, report: &AdmissionReport) -> Result<()> {
     let report_json = serde_json::to_string_pretty(report)?
         + "
 ";
-    fs::write(path, report_json).with_context(|| format!("failed to write {}", path.display()))
+    write_new_output(path, report_json.as_bytes())
+}
+
+fn write_new_output(path: &Path, bytes: &[u8]) -> Result<()> {
+    fs::File::create_new(path)
+        .with_context(|| format!("failed to create fresh admission output {}", path.display()))?
+        .write_all(bytes)
+        .with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn normalize_existing_path(path: &Path) -> Result<PathBuf> {
@@ -350,6 +357,9 @@ pub(super) fn ensure_output_paths_safe(
         .chain(config.import_manifest);
     for input in inputs {
         ensure_input_is_distinct(input, &output_identities)?;
+    }
+    if let Some((_, path)) = output_identities.first() {
+        anyhow::bail!("admission output already exists: {}", path.display());
     }
     Ok(())
 }

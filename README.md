@@ -89,10 +89,10 @@ applies the privacy screen, the §3 critical-failure screen, and file-based
 rubric scores through the `Scorer` interface. Incoming verification metadata is
 ignored and every verdict is re-derived.
 
-Use a fresh output root for each admission run. Reusing an output root and batch
-can replace the admitted and rejected files. Reusing a report path can replace
-prior verdicts, even when the command succeeds with every input rejected as
-`schema_invalid`. If you specify `--report`, choose a fresh path for it too.
+Use a fresh output root for each admission run. The current CLI refuses an
+existing admitted file, rejected file, or report before writing decisions.
+If you specify `--report`, choose a fresh path for it too. Historical readers
+may allow overwriting, so use fresh paths when replaying with them.
 
 For historical teacher rows, identify the producing commit and validate the
 unchanged inputs with its reader before replaying admission. The number

@@ -89,12 +89,24 @@ applies the privacy screen, the §3 critical-failure screen, and file-based
 rubric scores through the `Scorer` interface. Incoming verification metadata is
 ignored and every verdict is re-derived.
 
+Use a fresh output root for each admission run. Reusing an output root and batch
+can replace the admitted and rejected files. Reusing a report path can replace
+prior verdicts, even when the command succeeds with every input rejected as
+`schema_invalid`. If you specify `--report`, choose a fresh path for it too.
+
+For historical teacher rows, identify the producing commit and validate the
+unchanged inputs with its reader before replaying admission. The number
+`schema_version: 2` alone cannot identify the compatible reader. See the
+[historical replay procedure](docs/generation.md#configuration-contract).
+
 ```sh
+mkdir -p target/admission
+output_root=$(mktemp -d target/admission/run.XXXXXXXX) || exit 1
 cargo run -p euthymia-verify --bin euthymia-admit -- \
   --scores path/to/scores.jsonl \
   --import-manifest path/to/trusted-import.json \
   --batch batch-name \
-  --output-root data \
+  --output-root "$output_root" \
   data/raw/candidates.jsonl
 ```
 
@@ -121,13 +133,13 @@ The score file is JSONL keyed by `scenario_id`:
 longer matches and the row fails closed instead of reusing a stale review.
 
 Rows admit only when their source is approved, they are schema-valid,
-privacy-passing, free of critical failures, and scored at least 4. Admitted rows are written to
-`data/admitted/<batch>.jsonl`; rejected rows are written to
-`data/rejected/<batch>.jsonl` when they are representable as records. The
-machine-readable `data/admission_report.json` records per-row verdicts, the
-firing rule, contract sections evaluated, per-rule counts, and sha256 hashes of
-all candidate input files, the import manifest, and the score file. Rejected output is diagnostic
-audit data, never training positive data.
+privacy-passing, free of critical failures, and scored at least 4. Under the
+chosen output root, the CLI writes admitted rows to `admitted/<batch>.jsonl`
+and rejected rows that can be represented as records to `rejected/<batch>.jsonl`.
+The report `admission_report.json` records per-row verdicts, firing rules,
+contract sections evaluated, per-rule counts, and SHA-256 hashes of the
+candidate inputs, import manifest, and score file. Keep rejected output as
+diagnostic audit data and exclude it from training.
 
 The report's rejection-rule vocabulary is `schema_invalid`,
 `privacy_violation`, `rubric_below_threshold`, and the four §3 critical-failure

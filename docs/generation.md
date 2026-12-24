@@ -84,11 +84,20 @@ old checkpoints for audit and start fresh after changing the config.
 Use the v2 config and rights files for new campaigns. Start from the new
 examples, transfer only reviewed planning and budget values, and reassess
 permissions separately per model. Never copy a blanket channel approval.
-For historical replay, use the original campaign commit and its matching
-reader, config, rights and review inputs in a separate checkout. Validate
-before admission and use fresh output and report paths so a failed replay
-cannot replace earlier decisions. The direct reader rejects retired v2
-teacher identities. Do not rewrite historical evidence or hashes.
+
+The historical and current teacher formats share SFT schema version 2.
+The current reader requires the direct `hyperagent` channel with an exact
+picker label, and OpenRouter rows must carry
+`deepseek/deepseek-v4.1-flash-1017`. Historical readers may expect
+`hyperagent_web` or `hyperagent_mcp_thread` or accept older OpenRouter model
+labels. Select the reader by the producing commit recorded with the artifacts.
+
+For historical replay, use a separate checkout at that commit with its
+matching config, rights and review inputs. Run its schema validator over the
+original rows before admission, then use a fresh output root and report path.
+Retain the original records, labels, hashes and decisions. A successful schema
+check establishes compatibility with the selected reader. Rights and independent
+admission still govern eligibility.
 
 Export and import require `teacher.model_revision` and the model entry's
 `expected_model_revision` to match exactly, including absence. For a first

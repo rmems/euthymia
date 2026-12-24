@@ -66,7 +66,7 @@ fn teacher_provenance_v2(
         records_artifact_sha256: context.artifact_sha256.to_string(),
         manifest_sha256: context.manifest_sha256.to_string(),
         thread_id: manifest.thread_id.clone(),
-        run_id: envelope.run_id.clone().or_else(|| manifest.run_id.clone()),
+        run_id: manifest.run_id.clone(),
         generated_at_timestamp: envelope.generated_at.clone(),
         model_identity: envelope.model_identity.clone(),
         model_revision: provider.and_then(|evidence| evidence.model_revision.clone()),

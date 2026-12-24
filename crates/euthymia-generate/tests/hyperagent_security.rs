@@ -281,3 +281,40 @@ fn missing_manifest_run_cannot_hide_mixed_record_runs() {
             .exists()
     );
 }
+
+#[test]
+fn unanimous_record_run_binds_evidence_provenance_and_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = setup_export(temp.path());
+    let (records, manifest, hash, evidence) =
+        write_standard_artifact(temp.path(), &fixture, "unanimous-run.jsonl", &[0, 1]);
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    metadata.as_object_mut().unwrap().remove("run_id");
+    let manifest_bytes = serde_json::to_vec(&metadata).unwrap();
+    fs::write(&manifest, &manifest_bytes).unwrap();
+
+    assert_success(&run_generate(&ingest_args(
+        &fixture,
+        &records,
+        &manifest,
+        Some(&evidence),
+    )));
+
+    let import_dir = fixture
+        .raw
+        .join(format!("batch-000001-import-{}", &hash[..12]));
+    let report: Value =
+        serde_json::from_slice(&fs::read(import_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(report["run_id"], "run-synthetic");
+    assert_eq!(report["quarantined"], false);
+    assert_eq!(
+        fs::read(import_dir.join("original-manifest.json")).unwrap(),
+        manifest_bytes
+    );
+    let candidates = fs::read_to_string(import_dir.join("candidates.jsonl")).unwrap();
+    assert_eq!(candidates.lines().count(), 2);
+    for line in candidates.lines() {
+        let row: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(row["provenance"]["teacher"]["run_id"], "run-synthetic");
+    }
+}

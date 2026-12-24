@@ -166,14 +166,20 @@ fn artifact_metadata(
     input: &HyperagentIngestInput<'_>,
     prepared: &PreparedArtifact,
 ) -> Result<ArtifactMetadata> {
-    let (manifest, manifest_sha256) = load_manifest(
+    let (mut manifest, manifest_sha256) = load_manifest(
         input,
         &prepared.pack,
         &prepared.artifact_sha256,
         &prepared.lines,
     )?;
-    let provider = load_provider_evidence(input, &prepared.artifact_sha256, &manifest)?;
     let envelopes = parse_envelopes(&prepared.lines, &manifest, &prepared.pack)?;
+    // Parsing verifies that records agree when the original manifest omits the run ID.
+    if manifest.run_id.is_none() {
+        manifest.run_id = envelopes
+            .first()
+            .and_then(|envelope| envelope.run_id.clone());
+    }
+    let provider = load_provider_evidence(input, &prepared.artifact_sha256, &manifest)?;
     let ValidatedProviderEvidence {
         evidence,
         evidence_sha256,

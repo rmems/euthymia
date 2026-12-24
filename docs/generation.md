@@ -288,7 +288,10 @@ cargo run -p euthymia-generate -- ingest-hyperagent \
 it does not make the rows trainable or exportable. When present, the evidence
 must use schema `euthymia-hyperagent-provider-evidence-v1`, be independent
 of the generated artifact, bind the exact artifact SHA-256, match the thread ID
-and run ID when present, and match the exact configured/registered revision. Thread-only
+and run ID when present, and match the exact configured/registered revision.
+When the manifest omits the run ID, all records must agree on the optional ID.
+That shared value is used for the evidence check, candidate provenance, and
+import report. The original manifest bytes and digest are preserved. Thread-only
 evidence is insufficient for a non-quarantined import: the exact records
 artifact digest is required. Such insufficient evidence is not copied into
 candidate provenance as valid evidence. Evidence with no revision claim, or a

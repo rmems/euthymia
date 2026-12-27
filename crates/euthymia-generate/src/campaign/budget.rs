@@ -129,7 +129,7 @@ pub fn reserve_export_budget(
         ReserveRecord {
             batch_id,
             amount,
-            note: "local issuance reserve; manual web execution cannot enforce remote provider spend",
+            note: "local issuance reserve; direct Hyperagent execution cannot enforce remote provider spend",
         },
     );
     Ok(amount)

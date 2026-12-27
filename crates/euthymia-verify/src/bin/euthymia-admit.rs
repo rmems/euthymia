@@ -30,7 +30,7 @@ struct Cli {
     /// Output root containing admitted/ and rejected/ (default: data)
     #[arg(long, default_value = "data")]
     output_root: PathBuf,
-    /// Admission report path (default: `OUTPUT_ROOT/admission_report.json`)
+    /// Unused admission report path (default: `OUTPUT_ROOT/admission_report.json`)
     #[arg(long)]
     report: Option<PathBuf>,
     /// Input candidate JSONL files; input verification fields are ignored

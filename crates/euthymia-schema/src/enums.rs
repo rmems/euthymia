@@ -266,8 +266,7 @@ pub enum VerificationStatus {
 #[serde(rename_all = "snake_case")]
 pub enum GenerationSurface {
     Procedural,
-    HyperagentWeb,
-    HyperagentMcpThread,
+    Hyperagent,
     #[serde(rename = "openrouter")]
     OpenRouter,
     MergeGateway,
@@ -279,10 +278,23 @@ pub enum GenerationSurface {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TeacherChannel {
-    HyperagentWeb,
-    HyperagentMcpThread,
+    Hyperagent,
     #[serde(rename = "openrouter")]
     OpenRouter,
     MergeGateway,
     DeepseekApi,
 }
+
+/// Exact direct Hyperagent picker labels. These imply no checkpoint or rights.
+pub const HYPERAGENT_MODELS: [&str; 8] = [
+    "DeepSeek V4.1 Flash 1214",
+    "DeepSeek V4.1 Flash",
+    "DeepSeek V4 Pro",
+    "DeepSeek V4 Flash",
+    "Kimi K3.1 Pro",
+    "Kimi K3",
+    "Kimi K2.6",
+    "Mistral Large 4",
+];
+
+pub const OPENROUTER_MODEL: &str = "deepseek/deepseek-v4.1-flash-1017";

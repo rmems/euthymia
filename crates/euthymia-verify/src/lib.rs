@@ -462,7 +462,7 @@ fn decide_row(
 }
 
 /// Run admission for one batch and write admitted rows, rejected rows, and a
-/// machine-readable report.
+/// machine-readable report to unused file paths.
 pub fn admit_batch(
     inputs: &[PathBuf],
     scorer: &impl Scorer,

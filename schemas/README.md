@@ -40,6 +40,13 @@ surface, and channel-specific teacher evidence. V1 validation is unchanged;
 the validator and admission decoder dispatch mixed v1/v2 SFT input by
 `schema_version` without weakening any admission gate.
 
+For direct Hyperagent rows, both `provenance.generation_surface` and
+`provenance.teacher.channel` must equal `hyperagent`. The validator checks
+`teacher.model_identity` against the [exact display labels](../docs/generation.md#configuration-contract).
+OpenRouter rows require `deepseek/deepseek-v4.1-flash-1017`. Retired channel
+values are rejected even in v2. Never relabel historical rows or reuse their
+evidence to pass validation.
+
 ## Validation
 
 JSON Schema alone cannot express every record rule. The

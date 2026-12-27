@@ -8,20 +8,20 @@ use serde::Deserialize;
 use crate::GenerationConfig;
 use crate::campaign::{BatchState, CampaignState};
 
-pub struct WebIngestInput<'a> {
-    pub paths: &'a WebIngestPaths,
+pub struct HyperagentIngestInput<'a> {
+    pub paths: &'a HyperagentIngestPaths,
     pub config: &'a GenerationConfig,
     pub campaign: &'a CampaignState,
     pub batch: &'a BatchState,
     pub taxonomy_sha256: &'a str,
 }
 
-pub const MANIFEST_SCHEMA: &str = "euthymia-hyperagent-web-manifest-v1";
-pub const RECORD_SCHEMA: &str = "euthymia-hyperagent-web-record-v1";
-pub const PROVIDER_EVIDENCE_SCHEMA: &str = "euthymia-hyperagent-web-provider-evidence-v1";
+pub const MANIFEST_SCHEMA: &str = "euthymia-hyperagent-manifest-v1";
+pub const RECORD_SCHEMA: &str = "euthymia-hyperagent-record-v1";
+pub const PROVIDER_EVIDENCE_SCHEMA: &str = "euthymia-hyperagent-provider-evidence-v1";
 
 #[derive(Debug, Clone)]
-pub struct WebIngestPaths {
+pub struct HyperagentIngestPaths {
     pub task_pack: PathBuf,
     pub records_jsonl: PathBuf,
     pub manifest: PathBuf,
@@ -30,7 +30,7 @@ pub struct WebIngestPaths {
 }
 
 #[derive(Debug)]
-pub struct WebIngestResult {
+pub struct HyperagentIngestResult {
     pub records: Vec<SftRecordV2>,
     pub report: serde_json::Value,
     pub quarantined: bool,
@@ -48,7 +48,7 @@ pub(crate) struct RecordsArtifact {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct WebManifest {
+pub(crate) struct HyperagentManifest {
     pub(crate) schema: String,
     pub(crate) thread_id: String,
     pub(crate) run_id: Option<String>,
@@ -68,7 +68,7 @@ pub(crate) struct GeneratedRecord {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct WebEnvelope {
+pub(crate) struct HyperagentEnvelope {
     pub(crate) schema: String,
     pub(crate) thread_id: String,
     pub(crate) run_id: Option<String>,

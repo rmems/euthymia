@@ -28,7 +28,7 @@ fn assert_conflicting_reimport_rejected(fixture: &ExportFixture, temp: &Path) {
             .into();
         },
     );
-    let evidence = evidence_for_artifact(temp, "conflicting.jsonl", &hash);
+    let evidence = evidence_for_artifact(fixture, temp, "conflicting.jsonl", &hash);
     let conflict = run_generate(&ingest_args(fixture, &records, &manifest, Some(&evidence)));
     assert!(!conflict.status.success());
     assert!(

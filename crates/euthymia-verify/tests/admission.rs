@@ -289,8 +289,16 @@ fn gold_calibration_admits_positives_and_rejects_all_negatives() {
     assert_gold_report(&report);
 
     // Same inputs + scorer + pipeline version reproduce the same report bytes.
-    assert_success(&run_admit(&args));
-    let rerun_text = fs::read_to_string(&report_path).expect("rerun report reads");
+    let rerun_root = temp.join("rerun");
+    let rerun = admit_args(
+        &scores,
+        "gold-calibration",
+        &rerun_root,
+        &[&positive, &negative],
+    );
+    assert_success(&run_admit(&rerun));
+    let rerun_text =
+        fs::read_to_string(rerun_root.join("admission_report.json")).expect("rerun report reads");
     assert_eq!(report_text, rerun_text);
 }
 
@@ -714,4 +722,37 @@ fn duplicate_valid_v2_teacher_ids_across_files_fail_before_admission() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("duplicate scenario_id"));
     assert!(!temp.join("admission_report.json").exists());
+}
+
+#[test]
+fn admission_refuses_to_replace_any_previous_artifact() {
+    let prior_bytes = b"prior admission artifact\n";
+    for destination in [
+        "admitted/preserve.jsonl",
+        "rejected/preserve.jsonl",
+        "admission_report.json",
+    ] {
+        let temp = test_dir("preserve-prior-artifact");
+        let batch = write_synthetic_batch(&temp);
+        let scores = write_synthetic_scores(&temp, &batch);
+        let root = temp.join("output");
+        let existing = root.join(destination);
+        fs::create_dir_all(existing.parent().unwrap()).unwrap();
+        fs::write(&existing, prior_bytes).unwrap();
+
+        let args = admit_args(&scores, "preserve", &root, &[&batch]);
+        let output = run_admit(&args);
+        assert!(!output.status.success(), "{destination} was reused");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("already exists"));
+        assert_eq!(fs::read(&existing).unwrap(), prior_bytes);
+        for other in [
+            root.join("admitted/preserve.jsonl"),
+            root.join("rejected/preserve.jsonl"),
+            root.join("admission_report.json"),
+        ] {
+            if other != existing {
+                assert!(!other.exists(), "{} was written", other.display());
+            }
+        }
+    }
 }

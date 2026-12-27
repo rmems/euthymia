@@ -1,0 +1,174 @@
+{
+  "schema": "euthymia-teacher-channels-v2",
+  "channels": {
+    "hyperagent": {
+      "models": {
+        "DeepSeek V4.1 Flash 1214": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#deepseek"
+        },
+        "DeepSeek V4.1 Flash": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#flash"
+        },
+        "DeepSeek V4 Pro": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#deepseek"
+        },
+        "DeepSeek V4 Flash": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#deepseek"
+        },
+        "Kimi K3.1 Pro": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#other"
+        },
+        "Kimi K3": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#kimi-k3"
+        },
+        "Kimi K2.6": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#other"
+        },
+        "Mistral Large 4": {
+          "permissions": {
+            "generation": {
+              "status": "not_assessed"
+            },
+            "distillation": {
+              "status": "not_assessed"
+            },
+            "redistribution": {
+              "status": "not_assessed"
+            }
+          },
+          "expected_model_revision": null,
+          "review_reference": "rights/hyperagent-review.md#other"
+        }
+      }
+    },
+    "openrouter": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": "deepseek/deepseek-v4.1-flash-1017",
+      "expected_model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518"
+    },
+    "merge_gateway": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": null,
+      "expected_model_revision": null
+    },
+    "deepseek_api": {
+      "permissions": {
+        "generation": {
+          "status": "not_assessed"
+        },
+        "distillation": {
+          "status": "not_assessed"
+        },
+        "redistribution": {
+          "status": "not_assessed"
+        }
+      },
+      "expected_model_identity": null,
+      "expected_model_revision": null
+    }
+  }
+}

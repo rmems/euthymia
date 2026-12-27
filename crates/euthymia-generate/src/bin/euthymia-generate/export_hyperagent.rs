@@ -1,43 +1,5 @@
 use super::*;
 
-fn validate_export_configuration(config: &GenerationConfig) -> Result<()> {
-    ensure!(
-        config.teacher.channel == "hyperagent_web",
-        "export-web-tasks supports only the exact hyperagent_web channel; other teacher channels require separate reviewed infrastructure"
-    );
-    ensure!(
-        config.teacher.provider != "owner_selected" && config.teacher.harness != "owner_selected",
-        "teacher provider and harness must be explicitly owner-configured before task-pack export"
-    );
-    ensure!(
-        config.teacher.transport == "manual_website",
-        "hyperagent_web task-pack export requires manual_website transport"
-    );
-    Ok(())
-}
-
-fn validate_export_rights(
-    config: &GenerationConfig,
-    rights: &euthymia_generate::rights::LoadedRights,
-) -> Result<()> {
-    let channel_rights = rights
-        .registry
-        .require_generation(&config.teacher.channel)?;
-    if let Some(expected) = channel_rights.expected_model_identity.as_deref() {
-        ensure!(
-            expected == config.teacher.model_identity,
-            "rights registry expected model identity does not match the owner config"
-        );
-    }
-    if let Some(expected) = channel_rights.expected_model_revision.as_deref() {
-        ensure!(
-            config.teacher.model_revision.as_deref() == Some(expected),
-            "rights registry expected model revision does not match the owner config"
-        );
-    }
-    Ok(())
-}
-
 fn record_duplicate_export(
     state_dir: &Path,
     campaign: &mut CampaignState,
@@ -48,7 +10,7 @@ fn record_duplicate_export(
         campaign,
         RetryRefusalInput {
             batch_id,
-            operation: "web task-pack export",
+            operation: "hyperagent task-pack export",
             currency_unit: &config.budget.currency_unit,
             timestamp: &utc_now_timestamp(),
         },
@@ -84,15 +46,17 @@ fn export_artifacts(
     );
     let instructions = download_instructions(pack);
     let run_bytes = serde_json::to_vec_pretty(&json!({
-        "schema":"euthymia-web-export-run-v1",
+        "schema":"euthymia-hyperagent-export-run-v1",
         "campaign_id":facts.campaign_id,
         "batch_id":facts.batch_id,
+        "channel":pack.channel,
+        "model_identity":pack.model_identity,
         "task_pack_sha256":pack.pack_sha256,
         "task_count":pack.tasks.len(),
         "rights_registry_sha256":facts.rights_sha256,
         "reserved_microcredits":facts.reserved_microcredits,
         "live_generation_performed":false,
-        "manual_web_remote_spend_limit":"local issuance control only; not a provider-side hard cap"
+        "manual_hyperagent_remote_spend_limit":"local issuance control only; not a provider-side hard cap"
     }))?;
     Ok(ExportArtifacts {
         pack_bytes,
@@ -170,7 +134,7 @@ struct PreparedExport {
 }
 
 fn validated_export_context(
-    args: &ExportWebArgs,
+    args: &ExportHyperagentArgs,
 ) -> Result<(
     GenerationConfig,
     CampaignState,
@@ -178,9 +142,8 @@ fn validated_export_context(
     euthymia_generate::rights::LoadedRights,
 )> {
     let (config, campaign, plan, _taxonomy) = load_campaign_context(&args.config, &args.state_dir)?;
-    validate_export_configuration(&config)?;
     let rights = load_rights(&args.rights)?;
-    validate_export_rights(&config, &rights)?;
+    rights.registry.require_generation(&config)?;
     Ok((config, campaign, plan, rights))
 }
 
@@ -229,7 +192,7 @@ fn checked_export_artifacts(
     Ok((pack, artifacts))
 }
 
-fn prepare_export(args: &ExportWebArgs) -> Result<PreparedExport> {
+fn prepare_export(args: &ExportHyperagentArgs) -> Result<PreparedExport> {
     let (config, mut campaign, plan, rights) = validated_export_context(args)?;
     let (batch_id, batch) =
         select_export_batch(&args.state_dir, &campaign, &plan, args.batch_id.clone())?;
@@ -257,7 +220,7 @@ fn prepare_export(args: &ExportWebArgs) -> Result<PreparedExport> {
     })
 }
 
-pub(super) fn export_web_tasks_command(args: ExportWebArgs) -> Result<()> {
+pub(super) fn export_hyperagent_tasks_command(args: ExportHyperagentArgs) -> Result<()> {
     let state_dir = args.state_dir.clone();
     let output_root = args.output_root.clone();
     let mut prepared = prepare_export(&args)?;
@@ -273,7 +236,7 @@ pub(super) fn export_web_tasks_command(args: ExportWebArgs) -> Result<()> {
         },
     )?;
     println!(
-        "exported {} manual web tasks for {}; pack_sha256={}; no live generation performed",
+        "exported {} direct Hyperagent tasks for {}; pack_sha256={}; no live generation performed",
         prepared.pack.tasks.len(),
         prepared.batch_id,
         prepared.pack.pack_sha256

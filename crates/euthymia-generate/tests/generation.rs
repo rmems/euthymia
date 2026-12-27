@@ -31,7 +31,7 @@ fn assert_success(output: &Output) {
 fn write_config(temp: &Path, adjust: impl FnOnce(&mut Value)) -> PathBuf {
     let root = workspace_root();
     let mut config: Value = serde_json::from_str(
-        &fs::read_to_string(root.join("config/sft-generation.v1.json")).expect("config reads"),
+        &fs::read_to_string(root.join("config/sft-generation.v2.json")).expect("config reads"),
     )
     .expect("config parses");
     adjust(&mut config);

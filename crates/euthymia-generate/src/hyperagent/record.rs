@@ -17,15 +17,15 @@ use crate::campaign::{
     BatchState, CampaignState, LaneStatus, normalized_text_hash, register_content_hash,
 };
 use crate::hyperagent_task::HyperagentTaskPack;
-use crate::rights::LoadedRights;
 
-use super::types::{ProviderEvidenceFile, WebEnvelope, WebManifest};
+use super::types::{HyperagentEnvelope, HyperagentManifest, ProviderEvidenceFile};
 
 #[derive(Clone, Copy)]
 pub(super) struct TeacherRecordContext<'a> {
     pub(super) provider: Option<&'a ProviderEvidenceFile>,
     pub(super) provider_sha256: Option<&'a str>,
-    pub(super) rights: &'a LoadedRights,
+    pub(super) rights_sha256: &'a str,
+    pub(super) terms_reference: &'a str,
     pub(super) artifact_sha256: &'a str,
     pub(super) manifest_sha256: &'a str,
     pub(super) config: &'a GenerationConfig,
@@ -52,43 +52,34 @@ fn provider_evidence_v2(
     }))
 }
 
-fn rights_source(rights: &LoadedRights) -> String {
-    rights
-        .registry
-        .channel("hyperagent_web")
-        .ok()
-        .and_then(|channel| channel.permissions.generation.terms_reference.clone())
-        .unwrap_or_else(|| "exact hyperagent_web rights registry entry".to_string())
-}
-
 fn teacher_provenance_v2(
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     pack: &HyperagentTaskPack,
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
     context: &TeacherRecordContext<'_>,
 ) -> Result<TeacherProvenanceV2> {
     let provider = context.provider;
     Ok(TeacherProvenanceV2 {
-        channel: TeacherChannel::HyperagentWeb,
+        channel: TeacherChannel::Hyperagent,
         task_sha256: envelope.task_sha256.clone(),
         task_pack_sha256: pack.pack_sha256.clone(),
         records_artifact_sha256: context.artifact_sha256.to_string(),
         manifest_sha256: context.manifest_sha256.to_string(),
         thread_id: manifest.thread_id.clone(),
-        run_id: envelope.run_id.clone().or_else(|| manifest.run_id.clone()),
+        run_id: manifest.run_id.clone(),
         generated_at_timestamp: envelope.generated_at.clone(),
         model_identity: envelope.model_identity.clone(),
         model_revision: provider.and_then(|evidence| evidence.model_revision.clone()),
         provider_evidence: provider_evidence_v2(provider, context.provider_sha256)?,
-        rights_evidence_sha256: context.rights.sha256.clone(),
-        rights_evidence_source: rights_source(context.rights),
+        rights_evidence_sha256: context.rights_sha256.to_owned(),
+        rights_evidence_source: context.terms_reference.to_owned(),
     })
 }
 
 struct ProvenanceArtifacts<'a> {
-    envelope: &'a WebEnvelope,
+    envelope: &'a HyperagentEnvelope,
     pack: &'a HyperagentTaskPack,
-    manifest: &'a WebManifest,
+    manifest: &'a HyperagentManifest,
     task: &'a crate::hyperagent_task::TaskSpec,
 }
 
@@ -103,7 +94,7 @@ fn provenance_v2(
         prompt_version: config.prompt_version.clone(),
         generated_at: artifacts.envelope.generated_at[..10].to_string(),
         seed: None,
-        generation_surface: GenerationSurface::HyperagentWeb,
+        generation_surface: GenerationSurface::Hyperagent,
         taxonomy_cell: artifacts.task.taxonomy_cell.clone(),
         taxonomy_sha256: context.taxonomy_sha256.to_string(),
         run_id: context.run_id.to_string(),
@@ -129,9 +120,9 @@ fn pending_verification() -> VerificationResult {
 }
 
 fn teacher_record(
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     pack: &HyperagentTaskPack,
-    manifest: &WebManifest,
+    manifest: &HyperagentManifest,
     context: TeacherRecordContext<'_>,
 ) -> Result<SftRecordV2> {
     let task = pack
@@ -174,14 +165,14 @@ fn teacher_record(
 
 pub(super) struct RecordBuildInput<'a> {
     pub(super) pack: &'a HyperagentTaskPack,
-    pub(super) manifest: &'a WebManifest,
+    pub(super) manifest: &'a HyperagentManifest,
     pub(super) shared: TeacherRecordContext<'a>,
     pub(super) batch: &'a BatchState,
     pub(super) campaign: &'a CampaignState,
 }
 
 impl<'a> RecordBuildInput<'a> {
-    pub(super) fn build_all(&self, envelopes: &[WebEnvelope]) -> Result<Vec<SftRecordV2>> {
+    pub(super) fn build_all(&self, envelopes: &[HyperagentEnvelope]) -> Result<Vec<SftRecordV2>> {
         let validator = RecordValidator::new(RecordKind::Sft)?;
         let mut artifact_content_hashes = HashSet::new();
         envelopes
@@ -192,7 +183,7 @@ impl<'a> RecordBuildInput<'a> {
 
     fn build_one(
         &self,
-        envelope: &WebEnvelope,
+        envelope: &HyperagentEnvelope,
         validator: &RecordValidator,
         artifact_content_hashes: &mut HashSet<String>,
     ) -> Result<SftRecordV2> {
@@ -206,7 +197,7 @@ impl<'a> RecordBuildInput<'a> {
     fn validate_novelty(
         &self,
         record: &SftRecordV2,
-        envelope: &WebEnvelope,
+        envelope: &HyperagentEnvelope,
         artifact_content_hashes: &mut HashSet<String>,
     ) -> Result<()> {
         let task_state = self
@@ -232,7 +223,10 @@ impl<'a> RecordBuildInput<'a> {
     }
 }
 
-fn validate_response_bounds(envelope: &WebEnvelope, config: &GenerationConfig) -> Result<()> {
+fn validate_response_bounds(
+    envelope: &HyperagentEnvelope,
+    config: &GenerationConfig,
+) -> Result<()> {
     ensure!(
         envelope.record.response.len() <= config.limits.max_response_bytes,
         "teacher response exceeds configured byte bound"
@@ -251,7 +245,7 @@ fn validate_response_bounds(envelope: &WebEnvelope, config: &GenerationConfig) -
 
 fn validate_record_content(
     record: &SftRecordV2,
-    envelope: &WebEnvelope,
+    envelope: &HyperagentEnvelope,
     validator: &RecordValidator,
 ) -> Result<()> {
     ensure!(

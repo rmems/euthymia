@@ -10,11 +10,11 @@ use euthymia_generate::campaign::{
     quality_report, reconcile_usage, record_audit_event, record_retry_refusal, record_usage,
     reserve_export_budget, save_batch_progress, save_campaign,
 };
+use euthymia_generate::hyperagent::{
+    HyperagentIngestPaths, ImportEvidence, ingest, mark_batch_imported,
+};
 use euthymia_generate::hyperagent_task::{
     build_task_pack, download_instructions, validate_task_pack,
-};
-use euthymia_generate::hyperagent_web::{
-    ImportEvidence, WebIngestPaths, ingest, mark_batch_imported,
 };
 use euthymia_generate::plan::{CampaignPlan, build_plan};
 use euthymia_generate::procedural::{
@@ -27,10 +27,10 @@ use euthymia_schema::validate::canonical_json_string;
 use serde::Serialize;
 use serde_json::json;
 
-#[path = "euthymia-generate/export_web.rs"]
-mod export_web;
-#[path = "euthymia-generate/ingest_web.rs"]
-mod ingest_web;
+#[path = "euthymia-generate/export_hyperagent.rs"]
+mod export_hyperagent;
+#[path = "euthymia-generate/ingest_hyperagent.rs"]
+mod ingest_hyperagent;
 #[path = "euthymia-generate/procedural_ops.rs"]
 mod procedural_ops;
 #[path = "euthymia-generate/support.rs"]
@@ -75,7 +75,7 @@ struct ProceduralArgs {
 }
 
 #[derive(Args)]
-struct ExportWebArgs {
+struct ExportHyperagentArgs {
     #[arg(long)]
     config: PathBuf,
     #[arg(long)]
@@ -89,7 +89,7 @@ struct ExportWebArgs {
 }
 
 #[derive(Args)]
-struct IngestWebArgs {
+struct IngestHyperagentArgs {
     #[arg(long)]
     config: PathBuf,
     #[arg(long)]
@@ -110,9 +110,9 @@ struct IngestWebArgs {
     provider_evidence: Option<PathBuf>,
 }
 
-impl IngestWebArgs {
-    fn paths(&self) -> WebIngestPaths {
-        WebIngestPaths {
+impl IngestHyperagentArgs {
+    fn paths(&self) -> HyperagentIngestPaths {
+        HyperagentIngestPaths {
             task_pack: self.task_pack.clone(),
             records_jsonl: self.records_jsonl.clone(),
             manifest: self.manifest.clone(),
@@ -170,10 +170,10 @@ enum Command {
     Plan(CampaignArgs),
     /// Generate one bounded procedural batch into a fresh output directory
     Procedural(ProceduralArgs),
-    /// Export one bounded HyperAgent website task pack after exact-channel rights approval
-    ExportWebTasks(ExportWebArgs),
-    /// Import unchanged original HyperAgent JSONL/manifest artifacts locally
-    IngestWeb(IngestWebArgs),
+    /// Export one bounded Hyperagent task pack after exact-channel rights approval
+    ExportHyperagentTasks(ExportHyperagentArgs),
+    /// Import unchanged original Hyperagent JSONL/manifest artifacts locally
+    IngestHyperagent(IngestHyperagentArgs),
     /// Record independently observed usage. Omitting amount records unknown usage, never zero.
     RecordUsage(RecordUsageArgs),
     /// Mark unknown usage reconciled after operator review; no amount is inferred
@@ -305,8 +305,8 @@ fn acquire_campaign_lock(command: &Command) -> Result<Option<CampaignLock>> {
     let state_dir = match command {
         Command::Plan(args) => Some(&args.state_dir),
         Command::Procedural(args) => Some(&args.state_dir),
-        Command::ExportWebTasks(args) => Some(&args.state_dir),
-        Command::IngestWeb(args) => Some(&args.state_dir),
+        Command::ExportHyperagentTasks(args) => Some(&args.state_dir),
+        Command::IngestHyperagent(args) => Some(&args.state_dir),
         Command::RecordUsage(args) => Some(&args.common.state_dir),
         Command::ReconcileUsage(args) => Some(&args.common.state_dir),
         Command::Report(args) => Some(&args.state_dir),
@@ -320,8 +320,10 @@ fn main() -> Result<()> {
     let _campaign_lock = acquire_campaign_lock(&cli.command)?;
     match cli.command {
         Command::Procedural(args) => procedural_ops::procedural_command(args),
-        Command::ExportWebTasks(args) => export_web::export_web_tasks_command(args),
-        Command::IngestWeb(args) => ingest_web::ingest_web_command(args),
+        Command::ExportHyperagentTasks(args) => {
+            export_hyperagent::export_hyperagent_tasks_command(args)
+        }
+        Command::IngestHyperagent(args) => ingest_hyperagent::ingest_hyperagent_command(args),
         command => dispatch_offline_command(command),
     }
 }

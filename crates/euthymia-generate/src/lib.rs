@@ -4,8 +4,8 @@
 
 pub mod campaign;
 pub mod config;
+pub mod hyperagent;
 pub mod hyperagent_task;
-pub mod hyperagent_web;
 pub mod plan;
 pub mod procedural;
 mod procedural_diversity;

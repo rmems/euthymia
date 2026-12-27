@@ -139,6 +139,60 @@
               "teacher"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "hyperagent"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          },
+          "then": {
+            "properties": {
+              "generation_surface": {
+                "const": "hyperagent"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "openrouter"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          },
+          "then": {
+            "properties": {
+              "generation_surface": {
+                "const": "openrouter"
+              }
+            }
+          }
         }
       ],
       "description": "Schema v2 provenance for generated SFT candidates.",

@@ -313,3 +313,26 @@ fn published_schema_requires_the_surface_specific_teacher() {
         assert!(!validator.is_valid(&row));
     }
 }
+
+#[test]
+fn published_schema_requires_the_teacher_channel_surface() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schemas/sft_record.v2.json")).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for (channel, model) in [
+        ("hyperagent", "Kimi K3"),
+        ("openrouter", euthymia_schema::enums::OPENROUTER_MODEL),
+    ] {
+        let mut row = serde_json::to_value(teacher_record()).unwrap();
+        row["provenance"]["generation_surface"] = channel.into();
+        row["provenance"]["teacher"]["channel"] = channel.into();
+        row["provenance"]["teacher"]["model_identity"] = model.into();
+        assert!(validator.is_valid(&row), "valid {channel} teacher row");
+
+        row["provenance"]["generation_surface"] = "deepseek_api".into();
+        assert!(
+            !validator.is_valid(&row),
+            "mismatched {channel} teacher row"
+        );
+    }
+}

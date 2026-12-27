@@ -61,9 +61,21 @@ pub fn sft_record_v2_schema() -> Value {
             }}
         })
     };
+    let teacher_channel_rule = |channel: TeacherChannel| {
+        json!({
+            "if": {"required": ["teacher"], "properties": {
+                "teacher": {"type": "object", "required": ["channel"], "properties": {
+                    "channel": {"const": channel}
+                }}
+            }},
+            "then": {"properties": {"generation_surface": {"const": channel}}}
+        })
+    };
     schema["$defs"]["ProvenanceV2"]["allOf"] = json!([
         surface_rule(TeacherChannel::Hyperagent),
-        surface_rule(TeacherChannel::OpenRouter)
+        surface_rule(TeacherChannel::OpenRouter),
+        teacher_channel_rule(TeacherChannel::Hyperagent),
+        teacher_channel_rule(TeacherChannel::OpenRouter)
     ]);
     schema["$defs"]["TeacherProvenanceV2"]["allOf"] = json!([
         model_rule(TeacherChannel::Hyperagent, &HYPERAGENT_MODELS),

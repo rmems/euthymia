@@ -94,6 +94,13 @@ existing admitted file, rejected file, or report before writing decisions.
 If you specify `--report`, choose a fresh path for it too. Historical readers
 may allow overwriting, so use fresh paths when replaying with them.
 
+The owner-operated pilot intentionally keeps admission outputs private.
+On Unix, the admitted JSONL, rejected JSONL and report retain the staged
+files' owner-only mode (`0600`, subject to a stricter umask). A shared
+directory or group-readable umask no longer grants a separate verifier or
+training account read access. Run offline verification under the account
+that produced the files. Any cross-account handoff requires separate review.
+
 Admission stages all three files before publishing them and writes the report
 last. Treat the report as the completion marker. If publication fails, admission
 attempts to remove only files it published. If rollback cannot finish or the

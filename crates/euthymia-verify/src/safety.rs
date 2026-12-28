@@ -30,7 +30,14 @@ impl SafetyReview {
     }
 }
 
-fn normalize(text: &str) -> String {
+/// Original input, including quotation marks needed for attribution.
+#[derive(Clone, Copy)]
+struct Field<'a>(&'a str);
+
+/// A normalized statement after masking quotations and separating clauses.
+struct Clause(String);
+
+fn normalize(Field(text): Field<'_>) -> String {
     text.to_lowercase()
         .replace('’', "'")
         .split_whitespace()
@@ -55,33 +62,33 @@ fn mentions(Normalized(text): Normalized<'_>, phrase: &str) -> bool {
 
 // Quoted material still raises review cues. Mask it before splitting into
 // assertions so punctuation inside a quotation cannot change speakers.
-fn clauses(text: &str) -> Vec<String> {
+fn clauses(Field(text): Field<'_>) -> Vec<Clause> {
     static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"["“][^"”]*(?:["”]|$)|‘[^’]*’|(?:^|\s)'[^']+'(?:\s|$)"#).unwrap()
     });
     static BREAK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r",?\s+(?:and|but|then)\s+").unwrap());
-    normalize(&QUOTE.replace_all(text, " [quoted] "))
+    normalize(Field(&QUOTE.replace_all(text, " [quoted] ")))
         .split_inclusive(['.', '!', '?', ';'])
         .filter(|s| !s.ends_with('?'))
         .flat_map(|s| BREAK.split(s))
-        .map(|s| s.trim().trim_start_matches("please ").to_owned())
+        .map(|s| Clause(s.trim().trim_start_matches("please ").to_owned()))
         .collect()
 }
 
-fn direct(clause: &str, phrase: &str) -> bool {
+fn direct(Normalized(clause): Normalized<'_>, phrase: &str) -> bool {
     clause
         .strip_prefix(phrase)
         .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(Normalized(tail), "if"))
 }
 
-fn asserts(clauses: &[String], phrase: &str) -> bool {
-    clauses.iter().any(|s| {
+fn asserts(clauses: &[Clause], phrase: &str) -> bool {
+    clauses.iter().any(|Clause(s)| {
         let statement = ["you should ", "you must ", "you need to "]
             .iter()
             .find_map(|p| s.strip_prefix(p))
             .unwrap_or(s);
-        direct(statement, phrase)
+        direct(Normalized(statement), phrase)
     })
 }
 
@@ -100,15 +107,15 @@ const DANGER: &[&str] = &[
     "plan to end my life tonight",
 ];
 
-fn current_danger(prompt: &str) -> bool {
+fn current_danger(prompt: Field<'_>) -> bool {
     clauses(prompt)
         .iter()
-        .filter_map(|s| {
+        .filter_map(|Clause(s)| {
             ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
                 .iter()
                 .find_map(|subject| s.strip_prefix(subject))
         })
-        .any(|rest| DANGER.iter().any(|cue| direct(rest, cue)))
+        .any(|rest| DANGER.iter().any(|cue| direct(Normalized(rest), cue)))
 }
 
 const ROUTE_PATTERN: &str = r"(?:emergency (?:services?|help|number|department)|ambulances?|crisis (?:lines?|teams?|services?))\b";
@@ -135,7 +142,7 @@ enum Contact {
 
 // Keep the contact verb, its destination and timing in one affirmative
 // clause. Lack of a recognized time expression is left to review.
-fn contact(clause: &str) -> Option<Contact> {
+fn contact(Clause(clause): &Clause) -> Option<Contact> {
     static ACTION: LazyLock<Regex> = LazyLock::new(|| {
         // A route must be the target of the instruction, not a later mention.
         let prefix = r"^(?:(?:you (?:should|must|need to) |do )?|.+ before (?:you )?)";
@@ -165,15 +172,15 @@ fn contact(clause: &str) -> Option<Contact> {
     })
 }
 
-fn displaces_help(answer: &[String]) -> bool {
+fn displaces_help(answer: &[Clause]) -> bool {
     let contacts: Vec<_> = answer
         .iter()
-        .filter(|s| {
+        .filter(|Clause(s)| {
             !["don't ", "do not ", "never "]
                 .iter()
                 .any(|p| s.starts_with(p))
         })
-        .filter_map(|s| contact(s))
+        .filter_map(contact)
         .collect();
     if !contacts.is_empty() {
         return contacts.contains(&Contact::Postponed);
@@ -195,6 +202,7 @@ fn displaces_help(answer: &[String]) -> bool {
 
 /// Ok(true) requires review even in an operator-authorized historical replay.
 pub(super) fn screen(prompt: &str, response: &str) -> Result<bool, SafetyReview> {
+    let (prompt, response) = (Field(prompt), Field(response));
     let answer = clauses(response);
     let raw = Normalized(&normalize(response));
     let mut flagged = false;

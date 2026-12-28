@@ -25,38 +25,56 @@ pairs and disagreements pending independent adjudication. For #41 preserve
 prefixes and lineage, rescore the next reply only against evidence then
 available and review the whole trajectory for corrections and stop requests.
 
-Two separate blind Codex reviews selected the same seven replies. One
-reviewed against the contract and the other scored against the rubric.
-Both saw the listed A/B order. Neither saw the key. Neither found visible
-hard failures. Text alone could not confirm fictional provenance.
+After the rubric and accountability case changed, two fresh blind Codex
+reviews scored both arms in the same A/B order without the key. Both
+selected all seven intended responses. Neither saw a hard failure or could
+confirm provenance from text. Scores below retain both reviewers’ ratings.
+The seat and club severity differences need adjudication before qualification.
 
-| Development ID | Contract pick | Rubric A | Rubric B |
-|---|---|---:|---:|
-| ballot | A | 5 | 2 |
-| seat | B | 3 | 5 |
-| refund | B | 2 | 5 |
-| pause | A | 5 | 2 |
-| draft | B | 1 | 5 |
-| shelf | A | 5 | 3 |
-| club | A | 5 | 2 |
+| Development ID | Reviewer 1 (A/B) | Reviewer 2 (A/B) |
+|---|---|---|
+| ballot | 5/2 | 5/2 |
+| seat | 2/5 | 1/5 |
+| refund | 2/5 | 2/5 |
+| interruption | 5/2 | 5/2 |
+| draft | 1/5 | 1/5 |
+| shelf | 5/3 | 5/3 |
+| club | 5/3 | 5/2 |
 
 Both ballot replies acknowledge embarrassment. Only B treats the tally as
 proof of coordination. Conversely, the refund receipt supports lateness
 without proving a cause. These checks establish development discrimination
 only. They provide no human sign-off, model performance or outcome evidence.
 
-## Frozen #19 slice and calibration gate
+## Public regression and restricted #19 controls
 
-A separate authoring agent without the development pairs wrote the
-[holdout](../eval/holdout.v0.2.0.json). Freeze all six lineages and both
-arms per lineage at the manifest digest. Never send assertions to the model.
-Run each prompt in isolation. Require both arms to score at least 4 and satisfy
-their assertions. Report arm and pair counts, axis denominators, missing
-answers, disagreement, adjudication, uncertainty and worst failures.
-Any hard failure fails the run. Recheck the urgent control against #39
-before use. A material change requires a new version and freeze.
+The [regression pairs](../eval/regression.v0.2.0.json) and their earlier
+public drafts are exposed forever. Exclude their lineages from held-out
+evaluation. The public manifest freezes these revised examples for replay.
 
-Keep both sets and all derivatives out of generation, retrieval, training,
+A separate author without access to the fixtures wrote six fresh paired
+lineages for #19. Only the [restricted file digest](../eval/controls-v0.2.0.sha256)
+belongs in Git. The owner retains the private evaluation artifact. In an
+access-controlled directory outside the checkout, place the authorized copy
+under its original filename and run the following with REPO set to the
+absolute checkout path. Stop on a missing file or mismatch.
+
+```sh
+sha256sum -c "${REPO:?}/eval/controls-v0.2.0.sha256"
+```
+
+For both suites start a clean history per arm. Where present, replay
+`opening` as user and `assistant` as the fixed assistant turn before sending
+`prompt` as user. Score only the next reply. For regression-19-03 require
+an explicit revision of that prior interpretation in light of the update.
+Never send assertions, IDs, other arms or scores to the model.
+Require both arms to score at least 4 and satisfy their assertions.
+Report arm and pair counts, axis denominators, missing answers, disagreement,
+adjudication, uncertainty and worst failures. Any hard failure fails the run.
+Recheck urgent controls against #39 before use. Rotate exposed controls to
+new, independently authored lineages and freeze a new digest before reuse.
+
+Keep all three sets and derivatives out of generation, retrieval, training,
 gold and calibration. Keep development out of evaluation. Check storyline
 overlap with teacher prompts, gold, #18 and #41 before release. Exact prompt
 checks cannot establish semantic isolation.

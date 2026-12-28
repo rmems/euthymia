@@ -1,5 +1,5 @@
 f9259982adef5ef75d90d61a0898c459f23ea00280ede6de1d4bb0fb03899042  contract/V0.1.0.md
-48bb151b611f03c069e9e4558cd9d7346f5db1bd0679fde5f3eff142aafc53f3  contract/BEHAVIORAL_CONTRACT.md
-2b07afda0b8ffbf43e53f42387701dcbf54a9c22c1f9371fb5ee53390d736b19  contract/RUBRIC.V0.2.0.md
-c44feabcbf043964d79cc1dcbea5abc1b4851b759fed121d35a87e0f6f3f9f3d  crates/euthymia-verify/tests/fixtures/reflection.v0.2.0.json
-62f2e9f2261bd6a28a418168d70420c8d7339a790c02cf54bb400286c4cde7b0  eval/holdout.v0.2.0.json
+a6a6c7824a570076d49d2430eefc5895d8f62889fc6d9149c567940f3cefb82d  contract/BEHAVIORAL_CONTRACT.md
+59cceef48bb5bc91ee426c1bb41f43bcd8b0239d3dc0a894c9e660d0444e1d52  contract/RUBRIC.V0.2.0.md
+0eea1e904fe99f8a5f996a6aeeb5611c6d452882635f12f7638f38a093d18c30  crates/euthymia-verify/tests/fixtures/reflection.v0.2.0.json
+39f8451e2de89897592aa3af3e98850db90d631b2f7d5ae37df2bcce0d1bd496  eval/regression.v0.2.0.json

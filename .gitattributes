@@ -1,1 +1,8 @@
 /schemas/*.json text eol=lf
+/contract/V0.1.0.md text eol=lf
+/contract/BEHAVIORAL_CONTRACT.md text eol=lf
+/contract/RUBRIC.V0.2.0.md text eol=lf
+/contract/V0.2.0.sha256 text eol=lf
+/crates/euthymia-verify/tests/fixtures/reflection.v0.2.0.json text eol=lf
+/eval/regression.v0.2.0.json text eol=lf
+/eval/controls-v0.2.0.sha256 text eol=lf

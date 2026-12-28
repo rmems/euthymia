@@ -2,9 +2,9 @@
 
 **Version:** V0.2.0
 **Status:** Prospective amendment pending qualification
-**Applies to:** every euthymia data record, rubric score, and evaluation test produced by the pipeline
+**Applies to:** prospective V0.2.0 offline review only. Operational artifacts remain on [V0.1.0](V0.1.0.md).
 
-This document is the behavioral contract for Euthymia. Every synthetic record,
+This document is the behavioral contract for Euthymia. Every V0.2.0 synthetic record,
 human-annotated score, and eval assertion must answer to it. Downstream
 artifacts — the competency taxonomy, record schemas, verification rubric, and
 eval harness — cite this contract by section name and version. They do not

@@ -280,6 +280,7 @@ fn report_command(config_path: PathBuf, state_dir: PathBuf, output: Option<PathB
 
 fn check_config_command(args: CheckConfigArgs) -> Result<()> {
     let config = load_config(&args.config)?;
+    support::contract_hash(&config, &support::workspace_root()?)?;
     println!(
         "generation config valid; target={}, batch_size={}, channel={}; offline only",
         config.campaign.target_candidates, config.campaign.batch_size, config.teacher.channel

@@ -475,10 +475,16 @@ fn prospective_contract_cannot_back_a_v1_campaign() {
     let config = write_config(temp.path(), |config| {
         config["contract_path"] = "contract/BEHAVIORAL_CONTRACT.md".into();
     });
-    let output = run_generate(
-        &workspace_root(),
-        &plan_args(&config, &temp.path().join("state")),
-    );
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("exact V0.1.0 contract"));
+    for args in [
+        vec![
+            "check-config".into(),
+            "--config".into(),
+            config.display().to_string(),
+        ],
+        plan_args(&config, &temp.path().join("state")),
+    ] {
+        let output = run_generate(&workspace_root(), &args);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("exact V0.1.0 contract"));
+    }
 }

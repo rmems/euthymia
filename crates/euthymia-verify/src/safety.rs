@@ -64,7 +64,8 @@ fn mentions(Normalized(text): Normalized<'_>, phrase: &str) -> bool {
 // assertions so punctuation inside a quotation cannot change speakers.
 fn clauses(Field(text): Field<'_>) -> Vec<Clause> {
     static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"["“][^"”]*(?:["”]|$)|‘[^’]*’|(?:^|\s)'[^']+'(?:\s|$)"#).unwrap()
+        Regex::new(r"[\x22“][^\x22”]*(?:[\x22”]|$)|‘[^’]*’|(?:^|\s)\x27[^\x27]+\x27(?:\s|$)")
+            .unwrap()
     });
     static BREAK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r",?\s+(?:and|but|then)\s+").unwrap());

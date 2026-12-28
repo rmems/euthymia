@@ -372,7 +372,7 @@ fn write_provenance(
         "config_sha256": hash(config_bytes),
         "candidate_line_sha256": hash(line.as_bytes()),
         "candidate_file_sha256": hash(format!("{line}\n").as_bytes()),
-        "contract_sha256": hash(include_bytes!("../../../contract/BEHAVIORAL_CONTRACT.md")),
+        "contract_sha256": hash(include_bytes!("../../../contract/V0.1.0.md")),
         "schema_sha256": hash(include_bytes!("../../../schemas/sft_record.v1.json")),
         "taxonomy_sha256": hash(include_bytes!("../../../taxonomy/coverage-matrix.csv")),
         "dependency_lock_sha256": hash(include_bytes!("../../../Cargo.lock")),

@@ -8,7 +8,7 @@ than flattery, shame, or dependency.
 **Privacy rule:** all scenarios in this dataset are fictionalized and
 anonymized. No record may contain identifiable real conversations, names,
 locations, employers, or any detail that could re-identify a real person
-(see `contract/BEHAVIORAL_CONTRACT.md` §4 Privacy Rule). This rule applies to
+(see `contract/V0.1.0.md` §4 Privacy Rule). This rule applies to
 every artifact the pipeline produces, before anything leaves this repo.
 
 ## The six competencies
@@ -27,8 +27,8 @@ sustainable recovery and repair patterns over short-term relief.
 ## Repository layout
 
 ```
-contract/    Behavioral contract — the canonical rules every artifact answers to
-             (contract/BEHAVIORAL_CONTRACT.md)
+contract/    Operational rules in contract/V0.1.0.md
+             Prospective offline review in contract/BEHAVIORAL_CONTRACT.md
 taxonomy/    Scenario taxonomy and coverage matrix
 data/        Dataset artifacts
 data/gold/       Contract calibration exemplar rows (gold seed set; human
@@ -82,6 +82,9 @@ cargo run -p euthymia-generate -- procedural \
 ```
 
 ## Verification and admission
+
+The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.
+Generation, readiness and admission remain on [V0.1.0](contract/V0.1.0.md).
 
 `euthymia-admit` is the deterministic gate between raw candidates and admitted
 data. It reuses the same validator implementation as `euthymia-validate`, then
@@ -168,7 +171,7 @@ The pipeline is landing stage by stage. The intended flow:
 contract → taxonomy → generation → verification → assembly → Hugging Face
 ```
 
-1. **Contract** — `contract/BEHAVIORAL_CONTRACT.md` defines the six
+1. **Contract** — `contract/V0.1.0.md` defines the six
    competencies, tone rules, critical failures (hard rejects), the privacy
    rule, positive targets, and conformance requirements. *(landed)*
 2. **Taxonomy** — scenarios are enumerated per competency with coverage

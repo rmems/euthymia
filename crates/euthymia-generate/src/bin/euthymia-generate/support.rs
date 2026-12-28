@@ -70,19 +70,28 @@ hyperagent-task
     Ok(material)
 }
 
+pub(super) fn contract_hash(config: &GenerationConfig, root: &Path) -> Result<String> {
+    let contract_bytes = read_root_file(root, Path::new(&config.contract_path), "contract")?;
+    anyhow::ensure!(
+        contract_bytes == include_bytes!("../../../../../contract/V0.1.0.md"),
+        "generation requires the exact V0.1.0 contract"
+    );
+    Ok(sha256_hex(&contract_bytes))
+}
+
 pub(super) fn input_hashes(
     config: &GenerationConfig,
     root: &Path,
 ) -> Result<(InputHashes, Taxonomy)> {
     let taxonomy = load_taxonomy(config, root)?;
     let template_sha256 = sha256_hex(&template_material(root, config)?);
-    let contract_bytes = read_root_file(root, Path::new(&config.contract_path), "contract")?;
+    let contract_sha256 = contract_hash(config, root)?;
     Ok((
         InputHashes {
             config_sha256: config_sha256(config)?,
             template_sha256,
             taxonomy_sha256: taxonomy.taxonomy_sha256.clone(),
-            contract_sha256: sha256_hex(&contract_bytes),
+            contract_sha256,
         },
         taxonomy,
     ))

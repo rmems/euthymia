@@ -13,7 +13,7 @@ pub fn request(config: &Config) -> Value {
         "version": 1,
         "scope": "fictional_everyday_puzzle_candidate_only",
         "config": config,
-        "contract_sha256": hash(include_bytes!("../../../contract/BEHAVIORAL_CONTRACT.md")),
+        "contract_sha256": hash(include_bytes!("../../../contract/V0.1.0.md")),
         "schema_sha256": hash(include_bytes!("../../../schemas/sft_record.v1.json")),
         "generation_authorization": "not_assessed",
         "request_body": {

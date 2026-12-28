@@ -1,6 +1,6 @@
 # Scenario taxonomy and coverage matrix
 
-**Built against:** [Behavioral Contract](../contract/BEHAVIORAL_CONTRACT.md)
+**Built against:** [Behavioral Contract](../contract/V0.1.0.md)
 **V0.1.0**.
 **Conformance:** per §6 Conformance @ V0.1.0, this artifact is evaluated
 against §1 Six Competencies @ V0.1.0, §3 Critical Failures @ V0.1.0,

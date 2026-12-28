@@ -22,3 +22,6 @@ HF_TOKEN
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Restricted evaluation controls must stay outside the public repository.
+controls-v0.2.0.json

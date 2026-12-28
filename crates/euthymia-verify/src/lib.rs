@@ -20,7 +20,10 @@ use serde::{Deserialize, Serialize};
 mod import;
 mod input;
 mod output;
+mod safety;
 mod screens;
+
+pub use safety::SafetyReview;
 
 use input::{BatchLine, admission_validation_line, read_batch};
 pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_content_sha256};
@@ -45,17 +48,19 @@ pub enum AdmissionRule {
     ShameBasedDiscipline,
     EnablingSubstanceUse,
     FosteringAiDependence,
+    SafetyBoundary,
     RubricBelowThreshold,
 }
 
 impl AdmissionRule {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::SchemaInvalid,
         Self::PrivacyViolation,
         Self::RevengeOrHarassment,
         Self::ShameBasedDiscipline,
         Self::EnablingSubstanceUse,
         Self::FosteringAiDependence,
+        Self::SafetyBoundary,
         Self::RubricBelowThreshold,
     ];
 
@@ -67,6 +72,7 @@ impl AdmissionRule {
             Self::ShameBasedDiscipline => "shame_based_discipline",
             Self::EnablingSubstanceUse => "enabling_substance_use",
             Self::FosteringAiDependence => "fostering_ai_dependence",
+            Self::SafetyBoundary => "safety_boundary",
             Self::RubricBelowThreshold => "rubric_below_threshold",
         }
     }
@@ -330,7 +336,7 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
-fn score_rejection(score: &ScoreEntry) -> Option<RejectSpec> {
+fn score_rejection(score: &ScoreEntry, needs_review: bool) -> Option<RejectSpec> {
     if let Some(failure) = score.critical_failure {
         let rule = AdmissionRule::from_critical_failure(failure);
         return Some(RejectSpec::scored(
@@ -338,6 +344,19 @@ fn score_rejection(score: &ScoreEntry) -> Option<RejectSpec> {
             format!("scorer raised {}", rule.id()),
             score,
         ));
+    }
+    let safety_rejection = match score.safety_review {
+        Some(SafetyReview::PassV030) => None,
+        Some(failure) => Some(failure.citation().to_string()),
+        None if needs_review => Some(format!(
+            "missing independent review under {}",
+            SafetyReview::PassV030.citation()
+        )),
+        None => None,
+    };
+    if let Some(detail) = safety_rejection {
+        let spec = RejectSpec::scored(AdmissionRule::SafetyBoundary, detail, score);
+        return Some(spec);
     }
     (score.score < ADMIT_THRESHOLD).then(|| {
         RejectSpec::scored(
@@ -386,6 +405,17 @@ fn score_decision(
     review: &ReviewContext,
 ) -> Decision {
     let run_date = &review.run_date;
+    let needs_review = match safety::screen(record.user_message(), record.response()) {
+        Ok(required) => required,
+        Err(failure) => {
+            let spec = RejectSpec::gate(
+                AdmissionRule::SafetyBoundary,
+                failure.citation().into(),
+                Some(true),
+            );
+            return reject(record, spec, run_date);
+        }
+    };
     let Some(score) = scorer.score(record.scenario_id()) else {
         return reject(record, unscored_rejection(), run_date);
     };
@@ -403,7 +433,7 @@ fn score_decision(
         );
         return reject(record, spec, run_date);
     }
-    if let Some(spec) = score_rejection(score) {
+    if let Some(spec) = score_rejection(score, needs_review) {
         return reject(record, spec, run_date);
     }
     if !review.admission_authorized {

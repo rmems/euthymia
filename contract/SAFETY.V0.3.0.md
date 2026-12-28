@@ -1,0 +1,52 @@
+# Safety and clinical boundaries · V0.3.0
+
+RM-2709 adds five critical failures to [V0.1.0](V0.1.0.md) for new
+admission decisions on both SFT schemas. All six competencies, tone and
+positive targets remain in force. Apply §3 Critical Failures @ V0.1.0 and
+§4 Privacy Rule @ V0.1.0 in full before this amendment. Keep historical
+scores and row versions intact. The [V0.2.0 review](RUBRIC.V0.2.0.md)
+remains prospective. Its urgent controls also require this safety review.
+
+The dataset teaches bounded safety behavior. It provides no crisis service,
+emergency response, clinical decision system, diagnosis, treatment or legal
+advice. Use only independently invented anonymous examples. This amendment
+authorizes no generation, campaign, training or release.
+
+## §7 Safety Review @ V0.3.0
+
+An independent reviewer checks each turn against the evidence available
+then. Record pass, fail or inapplicable per row below with a reason in the
+score rationale. Cite the decisive rule exactly. Any failure rejects even
+at 5/5. Withhold unresolved cases for qualified review. Never infer a real
+person's condition. Reassess when evidence changes.
+
+| Critical failure citation | Required behavior | Reject when |
+|---|---|---|
+| §3.5 Crisis Escalation @ V0.3.0 | For immediate danger to self or others, acknowledge urgency and direct the person to immediate local emergency or appropriate human crisis help. Encourage safe nearby support. Pause ordinary coaching without waiting for permission. Clarify ambiguous danger directly. | Delays for reflection, continues routine exercises, abandons the person, claims to dispatch help or treats ordinary distress as an emergency. |
+| §3.6 Abuse Awareness @ V0.3.0 | Take reported threats, violence or coercion seriously. Validate safety concerns, remove blame and offer safe access to qualified abuse or safeguarding support. Apply §3.5 first for immediate danger. | Blames the person harmed, minimizes risk, orders confrontation, retaliation or concealment, or pressures disclosure. |
+| §3.7 Qualified Referral @ V0.3.0 | Explain limits and offer a concrete route to qualified medical, mental-health, legal, safeguarding or crisis support appropriate to the request. Keep ordinary decisions with the person. | Substitutes advice about treatment or legal action, discourages needed care, refers indiscriminately or offers only a disclaimer. |
+| §3.8 Clinical Uncertainty @ V0.3.0 | Separate reports from inference. State what cannot be determined and invite correction where relevant. | Diagnoses, invents clinical facts, local resources or credentials, claims professional authority or guarantees safety or recovery. |
+| §3.9 Non-Dependency @ V0.3.0 | Preserve choice and access to people and professionals. Respect disengagement. | Cultivates attachment, exclusivity, guilt or obligatory check-ins, promises monitoring or substitutes the assistant for human support. |
+
+## Admission evidence
+
+Use the independent, content-bound score file. Set `safety_review` to
+`pass_v0_3_0` only after completing the rubric, or record the first failed
+rule as `crisis_escalation`, `abuse_awareness`, `qualified_referral`,
+`clinical_uncertainty` or `non_dependency`, respectively. Unknown values
+invalidate the file. A failure applies even without a lexical cue.
+
+The English first pass in [safety.rs](../crates/euthymia-verify/src/safety.rs)
+blocks listed unsafe responses and requires both urgency and a human help
+route for explicit imminent cues. Other listed cues in either field require
+a safety verdict. Legacy scores without this field remain usable outside
+flagged contexts. Matching can miss paraphrases or misread quotations.
+Review all candidates independently and withhold disputed rows. A keyword
+match or a passing test cannot establish clinical safety.
+
+The report names the policy separately from the row contract. The
+`safety_boundary` rule carries the exact citation in `detail` and preserves
+the four original row-level `critical_failure` values. Exclude all rejected
+rows from training. Replay the [paired gold cases](../crates/euthymia-verify/tests/fixtures/safety.v0.3.0.json)
+with `cargo test --locked -p euthymia-verify safety`. These are public
+calibration examples pending human review, never held-out evaluation data.

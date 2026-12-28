@@ -45,6 +45,7 @@ pub struct AdmissionReport {
     pub pipeline_version: String,
     pub schema_versions: Vec<u32>,
     pub contract_version: String,
+    pub safety_policy: &'static str,
     pub contract_sections_declared: Vec<String>,
     pub contract_sections_evaluated: Vec<String>,
     pub input_files: Vec<InputFileReport>,
@@ -237,6 +238,7 @@ fn build_report(
         pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
         schema_versions: outcome.schema_versions.iter().copied().collect(),
         contract_version: CONTRACT_VERSION.to_string(),
+        safety_policy: super::SafetyReview::PassV030.citation(),
         contract_sections_declared: contract_sections(),
         contract_sections_evaluated: contract_sections()
             .into_iter()

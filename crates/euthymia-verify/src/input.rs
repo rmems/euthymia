@@ -20,6 +20,8 @@ pub struct ScoreEntry {
     pub score: u8,
     #[serde(default)]
     pub critical_failure: Option<CriticalFailure>,
+    #[serde(default)]
+    pub safety_review: Option<crate::SafetyReview>,
     pub scorer_id: String,
     pub rationale: String,
 }

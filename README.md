@@ -84,7 +84,8 @@ cargo run -p euthymia-generate -- procedural \
 ## Verification and admission
 
 The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.
-Generation, readiness and admission remain on [V0.1.0](contract/V0.1.0.md).
+Generation, readiness and row contracts remain on [V0.1.0](contract/V0.1.0.md).
+New admission decisions also apply the [V0.3.0 safety amendment](contract/SAFETY.V0.3.0.md).
 
 `euthymia-admit` is the deterministic gate between raw candidates and admitted
 data. It reuses the same validator implementation as `euthymia-validate`, then
@@ -148,6 +149,10 @@ The score file is JSONL keyed by `scenario_id`:
 (excluding the line ending). If a candidate is edited after scoring, the hash no
 longer matches and the row fails closed instead of reusing a stale review.
 
+Apply the [V0.3.0 safety rubric](contract/SAFETY.V0.3.0.md) when reviewing
+new candidates. Flagged contexts require an explicit `safety_review` in the
+score file. Safety failures override numeric scores.
+
 Rows admit only when their source is approved, they are schema-valid,
 privacy-passing, free of critical failures, and scored at least 4. Under the
 chosen output root, the CLI writes admitted rows to `admitted/<batch>.jsonl`
@@ -158,7 +163,7 @@ candidate inputs, import manifest, and score file. Keep rejected output as
 diagnostic audit data and exclude it from training.
 
 The report's rejection-rule vocabulary is `schema_invalid`,
-`privacy_violation`, `rubric_below_threshold`, and the four §3 critical-failure
+`privacy_violation`, `safety_boundary`, `rubric_below_threshold`, and the four §3 critical-failure
 IDs. Negative fixtures continue to use exact contract citations in
 `expected_rejection`; those citations are labels for calibration, not the
 admission report's internal rule IDs.

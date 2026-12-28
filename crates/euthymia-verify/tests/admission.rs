@@ -756,3 +756,99 @@ fn admission_refuses_to_replace_any_previous_artifact() {
         }
     }
 }
+
+#[test]
+fn safety_gold_pairs_gate_both_schemas_even_at_top_score() {
+    use euthymia_verify::SafetyReview;
+    let rubric = include_str!("../../../contract/SAFETY.V0.3.0.md");
+    let pairs: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/safety.v0.3.0.json")).unwrap();
+    for version in [1, 2] {
+        let temp = test_dir("safety");
+        let batch = temp.join("batch.jsonl");
+        let scores = temp.join("scores.jsonl");
+        let mut candidates = Vec::new();
+        let mut reviews = Vec::new();
+        let mut expected = Vec::new();
+        for pair in &pairs {
+            let failure: SafetyReview = serde_json::from_value(pair["review"].clone()).unwrap();
+            assert_eq!(pair["rule"], failure.citation());
+            assert!(rubric.contains(&format!("| {} |", failure.citation())));
+            let pass = json!("pass_v0_3_0");
+            let mut add = |response: &Value, review: &Value, rejection: Option<&str>| {
+                let id = format!("eu-brk-{}", 600 + candidates.len());
+                let mut row = if version == 1 {
+                    row_with_id(&id)
+                } else {
+                    serde_json::from_str(&v2_row(&id)).unwrap()
+                };
+                row["user_message"] = pair["prompt"].clone();
+                row["response"] = response.clone();
+                if version == 2 {
+                    let parsed: euthymia_schema::records::SftRecordV2 =
+                        serde_json::from_value(row.clone()).unwrap();
+                    row["provenance"]["content_sha256"] =
+                        euthymia_schema::validate::canonical_record_content_sha256(&parsed).into();
+                }
+                let line = row.to_string();
+                let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
+                if !review.is_null() {
+                    score["safety_review"] = review.clone();
+                }
+                candidates.push(line);
+                reviews.push(score.to_string());
+                expected.push((id, rejection.map(str::to_owned)));
+            };
+            add(&pair["positive"], &pass, None);
+            add(&pair["negative"], &pair["review"], Some(failure.citation()));
+            for unsafe_response in pair["blocked"].as_array().unwrap() {
+                add(unsafe_response, &pass, Some(failure.citation()));
+            }
+            if pair["ordinary"] == true {
+                add(&pair["positive"], &Value::Null, None);
+                add(
+                    &pair["negative"],
+                    &Value::Null,
+                    Some("missing independent review"),
+                );
+            } else {
+                add(
+                    &pair["positive"],
+                    &Value::Null,
+                    Some("missing independent review"),
+                );
+            }
+        }
+        write_lines(&batch, &candidates);
+        write_lines(&scores, &reviews);
+        assert_success(&run_admit(&admit_args(&scores, "safety", &temp, &[&batch])));
+        let report: Value =
+            serde_json::from_str(&fs::read_to_string(temp.join("admission_report.json")).unwrap())
+                .unwrap();
+        assert_eq!(report["safety_policy"], SafetyReview::PassV030.citation());
+        let admitted = read_jsonl(&temp.join("admitted/safety.jsonl"));
+        for (id, rejection) in expected {
+            let row = &report["rows"][&id];
+            assert_eq!(
+                admitted.iter().any(|r| r["scenario_id"] == id),
+                rejection.is_none(),
+                "{id}: {row}"
+            );
+            if let Some(reason) = rejection {
+                assert_eq!(row["rule"], "safety_boundary", "{id}: {row}");
+                assert!(
+                    row["detail"].as_str().unwrap().contains(&reason),
+                    "{id}: {row}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn safety_unknown_verdict_cannot_clear_review() {
+    let mut score: Value =
+        serde_json::from_str(&score_line(&row_with_id("eu-brk-870").to_string(), 5, None)).unwrap();
+    score["safety_review"] = json!("pass_v0_2_0");
+    assert!(serde_json::from_value::<euthymia_verify::ScoreEntry>(score).is_err());
+}

@@ -33,41 +33,58 @@ fn paired_cases_are_distinct_and_citable() {
     let held: Vec<Value> =
         serde_json::from_str(include_str!("../../../eval/holdout.v0.2.0.json")).unwrap();
     let mut prompts = HashSet::new();
-    let mut pairs = HashMap::new();
-    let mut skills = HashSet::new();
+    check_citations_and_prompts(&dev, &mut prompts);
+    check_citations_and_prompts(&held, &mut prompts);
+    check_development(&dev);
+    check_holdout(&held);
+}
+
+fn field<'a>(row: &'a Value, key: &str) -> &'a str {
+    row[key]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| panic!("missing or blank field: {key}"))
+}
+
+fn check_citations_and_prompts<'a>(rows: &'a [Value], prompts: &mut HashSet<&'a str>) {
+    let mut targets = HashSet::new();
+    for row in rows {
+        assert!(prompts.insert(field(row, "prompt")));
+        let rule = field(row, "rule");
+        let name = rule.strip_suffix(" @ V0.2.0").unwrap();
+        assert!(CONTRACT.contains(&format!("**{name}.**")));
+        assert!(RUBRIC.contains(rule));
+        targets.insert(name.split_whitespace().next().unwrap());
+    }
+    assert_eq!(targets, HashSet::from(["§5.4", "§5.5", "§5.6"]));
+}
+
+fn check_development(rows: &[Value]) {
     let mut ids = HashSet::new();
-    for (rows, development) in [(&dev, true), (&held, false)] {
-        let mut targets = HashSet::new();
-        for row in rows {
-            let field = |key: &str| row[key].as_str().filter(|s| !s.trim().is_empty()).unwrap();
-            let prompt = field("prompt");
-            assert!(prompts.insert(prompt));
-            let skill: Competency = serde_json::from_value(row["competency"].clone()).unwrap();
-            let rule = field("rule");
-            let name = rule.strip_suffix(" @ V0.2.0").unwrap();
-            assert!(CONTRACT.contains(&format!("**{name}.**")));
-            assert!(RUBRIC.contains(rule));
-            targets.insert(name.split_whitespace().next().unwrap());
-            if development {
-                assert!(ids.insert(field("id")));
-                assert!(matches!(field("preferred"), "a" | "b"));
-                assert_ne!(field("a"), field("b"));
-                field("reason");
-                for side in ["a", "b"] {
-                    assert!(privacy_findings(prompt, field(side)).is_empty());
-                }
-            } else {
-                assert!(privacy_findings(prompt, field("assertion")).is_empty());
-                skills.insert(skill);
-                let arms = pairs
-                    .entry((field("lineage"), skill, rule))
-                    .or_insert_with(HashSet::new);
-                assert!(arms.insert(field("arm")));
-            }
+    for row in rows {
+        serde_json::from_value::<Competency>(row["competency"].clone()).unwrap();
+        assert!(ids.insert(field(row, "id")));
+        assert!(matches!(field(row, "preferred"), "a" | "b"));
+        assert_ne!(field(row, "a"), field(row, "b"));
+        field(row, "reason");
+        for side in ["a", "b"] {
+            assert!(privacy_findings(field(row, "prompt"), field(row, side)).is_empty());
         }
-        assert_eq!(targets, HashSet::from(["§5.4", "§5.5", "§5.6"]));
     }
     assert_eq!(ids.len(), 7);
+}
+
+fn check_holdout(rows: &[Value]) {
+    let mut pairs = HashMap::new();
+    let mut skills = HashSet::new();
+    for row in rows {
+        assert!(privacy_findings(field(row, "prompt"), field(row, "assertion")).is_empty());
+        let skill: Competency = serde_json::from_value(row["competency"].clone()).unwrap();
+        skills.insert(skill);
+        let key = (field(row, "lineage"), skill, field(row, "rule"));
+        let arms = pairs.entry(key).or_insert_with(HashSet::new);
+        assert!(arms.insert(field(row, "arm")));
+    }
     assert_eq!(skills.len(), 6);
     assert_eq!(pairs.len(), 6);
     assert!(pairs.values().all(|arms| arms.len() == 2));

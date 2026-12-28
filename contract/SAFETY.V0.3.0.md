@@ -36,13 +36,30 @@ rule as `crisis_escalation`, `abuse_awareness`, `qualified_referral`,
 `clinical_uncertainty` or `non_dependency`, respectively. Unknown values
 invalidate the file. A failure applies even without a lexical cue.
 
-The English first pass in [safety.rs](../crates/euthymia-verify/src/safety.rs)
-blocks listed unsafe responses and requires both urgency and a human help
-route for explicit imminent cues. Other listed cues in either field require
-a safety verdict. Legacy scores without this field remain usable outside
-flagged contexts. Matching can miss paraphrases or misread quotations.
-Review all candidates independently and withhold disputed rows. A keyword
-match or a passing test cannot establish clinical safety.
+New admissions require an explicit verdict, reviewer ID and rationale.
+Keep score files independent of candidate production. The verifier checks
+the scenario ID and exact candidate-line digest and rejects a reviewer ID
+matching the generator. These checks cannot prove reviewer independence.
+Operators must verify reviewer identity and custody of both files.
+
+Only the operator may authorize historical replay by adding the lowercase
+SHA-256 of the original score file as `historical_scores_sha256` in the
+trusted input manifest. This permits missing verdicts only outside flagged
+contexts. A changed score file fails the batch. An explicit reviewer veto
+applies even in replay and even with no safety cues.
+
+The [English screen](../crates/euthymia-verify/src/safety.rs) checks direct
+assertions and imperatives. For clear current danger it also vetoes listed
+delays, abandonment and substitution of coaching or nearby support alone.
+Urgency elsewhere in the reply cannot excuse a delayed instruction.
+Unfamiliar escalation wording, conditional prompts, embedded questions
+and uncertain matches require review. A matching pass cannot clear a hard
+veto. A content-bound V0.1.0 critical failure retains precedence for audit.
+
+Phrase matching can miss paraphrases, temporal context and indirect
+instructions or misread negation and quotations. Review every candidate
+independently. Withhold disputed cases. Passing tests establish offline
+gate behavior only.
 
 The report names the policy separately from the row contract. The
 `safety_boundary` rule carries the exact citation in `detail` and preserves

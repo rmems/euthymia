@@ -20,7 +20,7 @@ pub struct ScoreEntry {
     pub score: u8,
     #[serde(default)]
     pub critical_failure: Option<CriticalFailure>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safety_review: Option<crate::SafetyReview>,
     pub scorer_id: String,
     pub rationale: String,

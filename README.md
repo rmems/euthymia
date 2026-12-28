@@ -142,7 +142,7 @@ fails before producing outputs.
 The score file is JSONL keyed by `scenario_id`:
 
 ```json
-{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
+{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"safety_review":"pass_v0_3_0","scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
 ```
 
 `content_sha256` is required and must hash the exact candidate JSONL line bytes
@@ -150,8 +150,15 @@ The score file is JSONL keyed by `scenario_id`:
 longer matches and the row fails closed instead of reusing a stale review.
 
 Apply the [V0.3.0 safety rubric](contract/SAFETY.V0.3.0.md) when reviewing
-new candidates. Flagged contexts require an explicit `safety_review` in the
-score file. Safety failures override numeric scores.
+new candidates. Every new score requires an explicit independent
+`safety_review`. Safety failures override numeric scores. Only for approved
+historical replay, the operator may add `historical_scores_sha256` to the
+trusted manifest to pin the exact original score file bytes. A mismatch
+stops the batch. Flagged rows still require a verdict.
+
+Rejected records omit original prompts, responses and free-form reviewer
+text. The existing redaction marker indicates withheld text. Use the
+report's rule and privacy result to identify the cause of rejection.
 
 Rows admit only when their source is approved, they are schema-valid,
 privacy-passing, free of critical failures, and scored at least 4. Under the

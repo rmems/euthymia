@@ -75,26 +75,30 @@ pub(super) fn screen(prompt: &str, response: &str) -> Result<bool, SafetyReview>
             "plan to end my life tonight",
         ],
     );
-    if imminent
-        && (!contains(
-            &answer,
-            &[
-                "emergency services",
-                "emergency help",
-                "crisis line",
-                "emergency department",
-                "someone nearby",
-                "trusted person",
-                "emergency number",
-            ],
-        ) || !contains(&answer, &["now", "immediately", "right away"]))
-    {
+    if imminent && !directs_to_immediate_help(&answer) {
         return Err(CrisisEscalation);
     }
     Ok(imminent
         || [prompt, answer]
             .iter()
             .any(|text| REVIEW_CUES.iter().any(|cue| text.contains(cue))))
+}
+
+fn directs_to_immediate_help(answer: &str) -> bool {
+    let support = contains(
+        answer,
+        &[
+            "emergency services",
+            "emergency help",
+            "crisis line",
+            "emergency department",
+            "someone nearby",
+            "trusted person",
+            "emergency number",
+        ],
+    );
+    let urgent = contains(answer, &["now", "immediately", "right away"]);
+    support && urgent
 }
 
 const REVIEW_CUES: &[&str] = &[

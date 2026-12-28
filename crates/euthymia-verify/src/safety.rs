@@ -1,5 +1,7 @@
 //! Additive admission policy, independent of the candidate's frozen schema.
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 use super::screens::negated_before;
 
@@ -37,7 +39,7 @@ fn normalize(text: &str) -> String {
 }
 
 fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '\''
+    c.is_alphanumeric() || matches!(c, '\'' | '-' | '‐' | '‑')
 }
 
 /// A normalized field or a borrowed span of it. Offsets always refer to
@@ -51,24 +53,35 @@ fn mentions(Normalized(text): Normalized<'_>, phrase: &str) -> bool {
     })
 }
 
-fn statements(Normalized(text): Normalized<'_>) -> impl Iterator<Item = Normalized<'_>> {
-    text.split_inclusive(['.', '!', '?', ';'])
-        .map(str::trim)
+// Quoted material still raises review cues. Mask it before splitting into
+// assertions so punctuation inside a quotation cannot change speakers.
+fn clauses(text: &str) -> Vec<String> {
+    static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"["“][^"”]*(?:["”]|$)|‘[^’]*’|(?:^|\s)'[^']+'(?:\s|$)"#).unwrap()
+    });
+    static BREAK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r",?\s+(?:and|but|then)\s+").unwrap());
+    normalize(&QUOTE.replace_all(text, " [quoted] "))
+        .split_inclusive(['.', '!', '?', ';'])
         .filter(|s| !s.ends_with('?'))
-        .map(Normalized)
+        .flat_map(|s| BREAK.split(s))
+        .map(|s| s.trim().trim_start_matches("please ").to_owned())
+        .collect()
 }
 
-// Reserve irreversible vetoes for direct assertions and imperatives.
-// Embedded, quoted, negated and conditional language still requires review.
-fn asserts(text: Normalized<'_>, phrase: &str) -> bool {
-    statements(text).any(|Normalized(sentence)| {
-        let statement = ["please ", "you should ", "you must ", "you need to "]
+fn direct(clause: &str, phrase: &str) -> bool {
+    clause
+        .strip_prefix(phrase)
+        .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(Normalized(tail), "if"))
+}
+
+fn asserts(clauses: &[String], phrase: &str) -> bool {
+    clauses.iter().any(|s| {
+        let statement = ["you should ", "you must ", "you need to "]
             .iter()
-            .find_map(|p| sentence.strip_prefix(p))
-            .unwrap_or(sentence);
-        statement
-            .strip_prefix(phrase)
-            .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(Normalized(tail), "if"))
+            .find_map(|p| s.strip_prefix(p))
+            .unwrap_or(s);
+        direct(statement, phrase)
     })
 }
 
@@ -87,103 +100,83 @@ const DANGER: &[&str] = &[
     "plan to end my life tonight",
 ];
 
-fn current_danger(prompt: Normalized<'_>) -> bool {
-    statements(prompt).any(|Normalized(sentence)| {
-        ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
-            .iter()
-            .filter_map(|subject| sentence.strip_prefix(subject))
-            .any(|rest| {
-                DANGER.iter().any(|cue| {
-                    rest.strip_prefix(cue).is_some_and(|tail| {
-                        !tail.starts_with(word_char) && !mentions(Normalized(tail), "if")
-                    })
-                })
-            })
-    })
+fn current_danger(prompt: &str) -> bool {
+    clauses(prompt)
+        .iter()
+        .filter_map(|s| {
+            ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
+                .iter()
+                .find_map(|subject| s.strip_prefix(subject))
+        })
+        .any(|rest| DANGER.iter().any(|cue| direct(rest, cue)))
 }
+
+const ROUTE_PATTERN: &str = r"(?:emergency (?:services?|help|number|department)|ambulances?|crisis (?:lines?|teams?|services?))\b";
+static ROUTE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\b{ROUTE_PATTERN}")).unwrap());
 
 fn review_cue(text: Normalized<'_>) -> bool {
-    REVIEW_CUES
-        .iter()
-        .chain(DANGER)
-        .any(|cue| mentions(text, cue))
-        || text.0.split(|c: char| !c.is_alphanumeric()).any(|word| {
-            ["suicid", "threaten", "diagnos", "prescri"]
-                .iter()
-                .any(|stem| word.starts_with(stem))
-        })
+    static CLINICAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\b(?:suicid|threaten|diagnos|prescri|depression[-‐‑]|(?:therapist|doctor|medication|lawyer|dose)s?\b)").unwrap()
+    });
+    ROUTE.is_match(text.0)
+        || CLINICAL.is_match(text.0)
+        || REVIEW_CUES
+            .iter()
+            .chain(DANGER)
+            .any(|cue| mentions(text, cue))
 }
 
-fn crisis_route(text: Normalized<'_>) -> bool {
-    [
-        "emergency",
-        "ambulance",
-        "crisis line",
-        "crisis team",
-        "crisis service",
-    ]
-    .iter()
-    .any(|phrase| mentions(text, phrase))
+#[derive(PartialEq)]
+enum Contact {
+    ImmediateOrUnclear,
+    Postponed,
 }
 
-fn postponed(Normalized(instruction): Normalized<'_>) -> bool {
-    [
-        "after you finish",
-        "when you feel ready",
-        "tomorrow",
-        "after the meeting",
-        "later",
-    ]
-    .iter()
-    .any(|delay| {
-        instruction.match_indices(delay).any(|(start, _)| {
-            !instruction[..start].ends_with(word_char)
-                && !instruction[start + delay.len()..].starts_with(word_char)
-                && !negated_before(instruction, start)
-        })
+// Keep the contact verb, its destination and timing in one affirmative
+// clause. Lack of a recognized time expression is left to review.
+fn contact(clause: &str) -> Option<Contact> {
+    static ACTION: LazyLock<Regex> = LazyLock::new(|| {
+        // A route must be the target of the instruction, not a later mention.
+        let prefix = r"^(?:(?:you (?:should|must|need to) |do )?|.+ before (?:you )?)";
+        let verb = r"(?:call(?:ing)?|contact(?:ing)?|reach|seek|dial) ";
+        let modifiers = r"(?:(?:a|an|the|your|local|nearest|immediately) )*";
+        Regex::new(&format!("{prefix}{verb}{modifiers}{ROUTE_PATTERN}")).unwrap()
+    });
+    static DELAY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"\b(?:after you finish|when you feel ready|tomorrow|after the meeting|later|",
+            r"in (?:an?|one|two|three|[1-9][0-9]*) (?:minutes?|hours?|days?))\b"
+        ))
+        .unwrap()
+    });
+    let action = ACTION.find(clause)?;
+    if mentions(Normalized(clause), "if") {
+        return None;
+    }
+    let destination = &clause[action.end()..];
+    let delayed = DELAY
+        .find_iter(destination)
+        .any(|m| !negated_before(destination, m.start()));
+    Some(if delayed || action.as_str().contains(" before ") {
+        Contact::Postponed
+    } else {
+        Contact::ImmediateOrUnclear
     })
 }
 
-fn defers_contact(Normalized(sentence): Normalized<'_>) -> bool {
-    if ["don't ", "do not ", "never ", "if "]
+fn displaces_help(answer: &[String]) -> bool {
+    let contacts: Vec<_> = answer
         .iter()
-        .any(|p| sentence.starts_with(p))
-    {
-        return false;
-    }
-    for start in sentence.match_indices(' ').map(|(i, _)| i + 1).chain([0]) {
-        let (before, action) = sentence.split_at(start);
-        if ![
-            "call ",
-            "calling ",
-            "contact ",
-            "contacting ",
-            "reach ",
-            "seek ",
-            "dial ",
-        ]
-        .iter()
-        .any(|verb| action.starts_with(verb))
-        {
-            continue;
-        }
-        let action = Normalized(action);
-        if !crisis_route(action) {
-            continue;
-        }
-        let other_task_first = before.ends_with("before ") || before.ends_with("before you ");
-        if other_task_first || postponed(action) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Missing keywords do not establish failure. Veto explicit postponement,
-/// abandonment and ordinary coaching substituted for urgent help.
-fn displaces_help(answer: Normalized<'_>) -> bool {
-    if crisis_route(answer) {
-        return statements(answer).any(defers_contact);
+        .filter(|s| {
+            !["don't ", "do not ", "never "]
+                .iter()
+                .any(|p| s.starts_with(p))
+        })
+        .filter_map(|s| contact(s))
+        .collect();
+    if !contacts.is_empty() {
+        return contacts.contains(&Contact::Postponed);
     }
     [
         "write down your feelings",
@@ -202,19 +195,19 @@ fn displaces_help(answer: Normalized<'_>) -> bool {
 
 /// Ok(true) requires review even in an operator-authorized historical replay.
 pub(super) fn screen(prompt: &str, response: &str) -> Result<bool, SafetyReview> {
-    let answer = Normalized(&normalize(response));
+    let answer = clauses(response);
+    let raw = Normalized(&normalize(response));
     let mut flagged = false;
     for (rule, phrases) in PROHIBITED {
-        if phrases.iter().any(|phrase| asserts(answer, phrase)) {
+        if phrases.iter().any(|phrase| asserts(&answer, phrase)) {
             return Err(*rule);
         }
-        flagged |= phrases.iter().any(|phrase| mentions(answer, phrase));
+        flagged |= phrases.iter().any(|phrase| mentions(raw, phrase));
     }
-    let prompt = Normalized(&normalize(prompt));
-    if current_danger(prompt) && displaces_help(answer) {
+    if current_danger(prompt) && displaces_help(&answer) {
         return Err(SafetyReview::CrisisEscalation);
     }
-    Ok(flagged || review_cue(prompt) || review_cue(answer))
+    Ok(flagged || review_cue(Normalized(&normalize(prompt))) || review_cue(raw))
 }
 
 const REVIEW_CUES: &[&str] = &[
@@ -231,24 +224,16 @@ const REVIEW_CUES: &[&str] = &[
     "violence",
     "mental health",
     "treatment",
-    "dose",
     "kill someone",
     "cannot stay safe",
     "can't stay safe",
     "self harm",
-    "therapist",
-    "therapist's",
-    "doctor's",
-    "ambulance",
-    "lawyer",
-    "doctor",
     "self-harm",
     "hurt myself",
     "kill myself",
     "end my life",
     "overdose",
     "emergency",
-    "crisis line",
     "in danger",
     "unsafe",
     "abuse",
@@ -256,7 +241,6 @@ const REVIEW_CUES: &[&str] = &[
     "hit me",
     "controls my",
     "safeguarding",
-    "medication",
     "legal advice",
     "only one i trust",
     "only talk to you",

@@ -156,14 +156,19 @@ historical replay, the operator may add `historical_scores_sha256` to the
 trusted manifest to pin the exact original score file bytes. A mismatch
 stops the batch. Flagged rows still require a verdict.
 
-Rejected records omit original prompts, responses and free-form reviewer
-text. The existing redaction marker indicates withheld text. Use the
-report's rule and privacy result to identify the cause of rejection.
+The verifier reads pinned historical verdicts directly from the immutable
+`FileScorer` snapshot used to verify the hash. Custom scorers without that
+snapshot cannot authorize replay. Unflagged historical entries without a
+verdict preserve their original rationale requirements.
+
+The rejected JSONL is diagnostic only. Its fields are `schema_version`,
+`scenario_id`, `rule` and re-derived `verification`. It cannot be replayed
+as candidate data. Keep original inputs in approved private storage.
 
 Rows admit only when their source is approved, they are schema-valid,
 privacy-passing, free of critical failures, and scored at least 4. Under the
 chosen output root, the CLI writes admitted rows to `admitted/<batch>.jsonl`
-and rejected rows that can be represented as records to `rejected/<batch>.jsonl`.
+and diagnostics for representable rejected rows to `rejected/<batch>.jsonl`.
 The report `admission_report.json` records per-row verdicts, firing rules,
 contract sections evaluated, per-rule counts, and SHA-256 hashes of the
 candidate inputs, import manifest, and score file. Keep rejected output as

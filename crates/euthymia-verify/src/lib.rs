@@ -340,15 +340,19 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
-fn score_rejection(score: &ScoreEntry, needs_review: bool) -> Option<RejectSpec> {
+fn score_rejection(
+    record: &SftRecordVersioned,
+    score: &ScoreEntry,
+    needs_review: bool,
+) -> Option<RejectSpec> {
     let safety_rejection = match score.safety_review {
-        Some(SafetyReview::PassV030) => None,
-        Some(failure) => Some(failure.citation().to_string()),
-        None if needs_review => Some(format!(
+        Some(SafetyReview::PassV030) if independent_review(record, score) => None,
+        None if !needs_review => None,
+        Some(SafetyReview::PassV030) | None => Some(format!(
             "missing independent review under {}",
             SafetyReview::PassV030.citation()
         )),
-        None => None,
+        Some(failure) => Some(failure.citation().to_string()),
     };
     if let Some(detail) = safety_rejection {
         let spec = RejectSpec::scored(AdmissionRule::SafetyBoundary, detail, score);
@@ -397,7 +401,7 @@ struct ReviewContext {
 
 fn bound_score<'a>(
     row: &BatchLine,
-    scorer: &'a impl Scorer,
+    scorer: &'a dyn Scorer,
 ) -> std::result::Result<&'a ScoreEntry, RejectSpec> {
     let score = scorer
         .score(&row.scenario_id)
@@ -456,18 +460,8 @@ fn reviewed_score<'a>(
         )
     })?;
     let score = bound?;
-    if let Some(spec) = score_rejection(score, flagged || !historical) {
+    if let Some(spec) = score_rejection(record, score, flagged || !historical) {
         return Err(spec);
-    }
-    if !independent_review(record, score) {
-        return Err(RejectSpec::gate(
-            AdmissionRule::SafetyBoundary,
-            format!(
-                "missing independent review under {}",
-                SafetyReview::PassV030.citation()
-            ),
-            Some(true),
-        ));
     }
     Ok(score)
 }
@@ -475,7 +469,7 @@ fn reviewed_score<'a>(
 fn score_decision(
     row: &BatchLine,
     record: SftRecordVersioned,
-    scorer: &impl Scorer,
+    scorer: &dyn Scorer,
     review: &ReviewContext,
 ) -> Decision {
     let score = match reviewed_score(&record, bound_score(row, scorer), review.historical) {
@@ -496,7 +490,7 @@ fn score_decision(
 fn decide_row(
     row: &BatchLine,
     validator: &RecordValidator,
-    scorer: &impl Scorer,
+    scorer: &dyn Scorer,
     review: &ReviewContext,
 ) -> Decision {
     // Incoming verification is admission output, not candidate truth. Remove it
@@ -536,7 +530,7 @@ fn decide_row(
 /// machine-readable report to unused file paths.
 pub fn admit_batch(
     inputs: &[PathBuf],
-    scorer: &impl Scorer,
+    scorer: &dyn Scorer,
     config: &AdmissionConfig<'_>,
 ) -> Result<AdmissionOutputs> {
     ensure!(
@@ -545,15 +539,15 @@ pub fn admit_batch(
     );
     validate_batch_name(config.batch)?;
     let (rows, input_files) = read_batch(inputs)?;
-    let score_file = scorer.source();
     let (import_manifest, historical) = config
         .import_manifest
-        .map(|path| import::verify_import_manifest(path, &input_files, score_file.as_ref()))
+        .map(|path| import::verify_import_manifest(path, &input_files, scorer))
         .transpose()?
-        .map_or((None, false), |(file, replay)| (Some(file), replay));
+        .map_or((None, None), |(file, replay)| (Some(file), replay));
+    let scorer: &dyn Scorer = historical.map_or(scorer, |snapshot| snapshot);
     let sources = BatchSources {
         input_files,
-        score_file,
+        score_file: scorer.source(),
         import_manifest,
     };
     ensure_output_paths_safe(inputs, sources.score_file.as_ref(), config)?;
@@ -561,7 +555,7 @@ pub fn admit_batch(
     let review = ReviewContext {
         run_date: today_utc(),
         admission_authorized: sources.import_manifest.is_some(),
-        historical,
+        historical: historical.is_some(),
     };
     let decisions: Vec<Decision> = rows
         .par_iter()

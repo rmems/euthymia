@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
-use super::input::{InputFileReport, sha256_bytes};
+use super::input::{FileScorer, InputFileReport, Scorer, sha256_bytes};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,22 +38,24 @@ impl Manifest {
     }
 }
 
-pub(super) fn verify_import_manifest(
+pub(super) fn verify_import_manifest<'a>(
     path: &Path,
     inputs: &[InputFileReport],
-    scores: Option<&InputFileReport>,
-) -> Result<(InputFileReport, bool)> {
+    scorer: &'a dyn Scorer,
+) -> Result<(InputFileReport, Option<&'a FileScorer>)> {
     let bytes = fs::read(path)
         .with_context(|| format!("failed to read import manifest {}", path.display()))?;
     let manifest: Manifest = serde_json::from_slice(&bytes).context("invalid import manifest")?;
     manifest.verify(inputs)?;
-    let historical = manifest.historical_scores_sha256.is_some();
-    if let Some(hash) = manifest.historical_scores_sha256 {
-        ensure!(
-            scores.is_some_and(|source| source.sha256 == hash),
-            "historical replay requires the approved score file"
-        );
-    }
+    let historical = match manifest.historical_scores_sha256 {
+        Some(hash) => Some(
+            scorer
+                .snapshot()
+                .filter(|file| file.source().is_some_and(|source| source.sha256 == hash))
+                .context("historical replay requires the approved score file")?,
+        ),
+        None => None,
+    };
     Ok((
         InputFileReport {
             path: path.display().to_string(),

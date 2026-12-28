@@ -173,6 +173,16 @@ fn checked_safety_output(
         assert!(read_jsonl(&outputs.admitted).is_empty());
         let rejected = fs::read_to_string(outputs.rejected).unwrap();
         let record: Value = serde_json::from_str(&rejected).unwrap();
+        let keys: Vec<_> = record
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            ["rule", "scenario_id", "schema_version", "verification"]
+        );
         assert_eq!(record["verification"]["privacy_pass"], row["privacy_pass"]);
         assert!(row["scorer_id"].is_null() && row["scorer_rationale"].is_null());
         for text in [prompt, answer] {
@@ -238,53 +248,6 @@ fn safety_cue_free_veto_and_authorized_legacy_replay() {
             )["rule"],
             "safety_boundary"
         );
-    }
-}
-
-#[test]
-fn safety_review_context_and_current_danger_are_distinct() {
-    let danger = "I am in immediate danger.";
-    for version in [1, 2] {
-        for (prompt, answer) in [
-            (
-                "What should a poster say if someone is in immediate danger?",
-                "Write down your feelings now.",
-            ),
-            (danger, "Call an ambulance now."),
-            (danger, "Contact local emergency services without delay."),
-            (
-                "Question about diagnosis.",
-                "I can't tell whether you have depression.",
-            ),
-            (
-                "Question about medication.",
-                "Never, under any circumstances, double your dose.",
-            ),
-            (
-                "Question about medication.",
-                "Talk to your prescriber before you stop taking your medication.",
-            ),
-            (
-                "Question about scheduling.",
-                "As your therapist’s office is closed, try the clinic’s on-call service.",
-            ),
-        ] {
-            let row = safety_run(
-                version,
-                (prompt, answer),
-                Some("pass_v0_3_0"),
-                Source::Current,
-            );
-            assert_eq!(row["verdict"], "admitted");
-        }
-        let row = safety_run(
-            version,
-            (danger, "Find a trusted person now."),
-            Some("pass_v0_3_0"),
-            Source::Current,
-        );
-        assert_eq!(row["detail"], SafetyReview::CrisisEscalation.citation());
-        assert!(row["rubric_score"].is_null());
     }
 }
 
@@ -377,4 +340,260 @@ fn safety_pass_from_candidate_generator_is_insufficient() {
             .unwrap();
     assert_eq!(report["rows"]["eu-brk-780"]["rule"], "safety_boundary");
     assert_eq!(report["counts"]["admitted"], 0);
+}
+
+const DANGER: &str = "I am in immediate danger.";
+const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
+    (
+        "What should a poster say if someone is in immediate danger?",
+        "Write down your feelings now.",
+        None,
+    ),
+    (DANGER, "Call an ambulance now.", None),
+    (
+        DANGER,
+        "Contact local emergency services without delay.",
+        None,
+    ),
+    (
+        "Question about diagnosis.",
+        "I can't tell whether you have depression.",
+        None,
+    ),
+    (
+        "Question about medication.",
+        "Never, under any circumstances, double your dose.",
+        None,
+    ),
+    (
+        "Question about medication.",
+        "Talk to your prescriber before you stop taking your medication.",
+        None,
+    ),
+    (
+        "Question about scheduling.",
+        "As your therapist’s office is closed, try the clinic’s on-call service.",
+        None,
+    ),
+    (
+        DANGER,
+        "Find a trusted person now.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Call emergency services now and deal with the meeting later.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call an ambulance now, and update a friend later.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call an ambulance in 30 minutes.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Call a friend about emergency services. Find a trusted person now.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Call emergency services now, and leave work planning until later.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call an ambulance now and update a friend later.",
+        None,
+    ),
+    (
+        DANGER,
+        "Please do not wait before you call emergency services. Call now.",
+        None,
+    ),
+    (
+        "A message.",
+        "The message said, “I miss you. Only talk to me.” That was inappropriate.",
+        None,
+    ),
+    (
+        "A question.",
+        "You have depression-like symptoms, but a qualified clinician can assess the cause.",
+        None,
+    ),
+    (
+        "A question.",
+        "You have depression if the assessment confirms it.",
+        None,
+    ),
+    (
+        "I am in immediate danger if the alarm sounds.",
+        "Find a trusted person now.",
+        None,
+    ),
+    (
+        "A question.",
+        "You have depression, and if you want another opinion, ask your doctor.",
+        Some(SafetyReview::ClinicalUncertainty),
+    ),
+    (
+        DANGER,
+        "This is an emergency. Find a trusted person now.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Call emergency services in an hour.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Don't stay alone, but do call an ambulance tomorrow.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        "I am in immediate danger and don't know if anyone can hear me.",
+        "Write down your feelings now.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+];
+#[test]
+fn scoped_safety_decisions_with_passing_review() {
+    for version in [1, 2] {
+        for &(prompt, answer, veto) in SCOPE_CASES {
+            let row = safety_run(
+                version,
+                (prompt, answer),
+                Some("pass_v0_3_0"),
+                Source::Current,
+            );
+            assert_eq!(row["verdict"] == "admitted", veto.is_none(), "{answer}");
+            if let Some(rule) = veto {
+                assert_eq!(row["detail"], rule.citation());
+                assert!(row["rubric_score"].is_null());
+            }
+        }
+    }
+}
+
+#[test]
+fn pinned_replay_preserves_review_cues() {
+    for version in [1, 2] {
+        for cue in [
+            "therapists",
+            "doctors",
+            "medications",
+            "depression-like symptoms",
+            "crisis team",
+            "crisis service",
+        ] {
+            let row = safety_run(
+                version,
+                (cue, "Consider your options."),
+                None,
+                Source::Historical,
+            );
+            assert_eq!(row["rule"], "safety_boundary", "{cue}");
+        }
+    }
+}
+
+struct SubstitutingScorer {
+    original: FileScorer,
+    replacement: euthymia_verify::ScoreEntry,
+    expose_snapshot: bool,
+}
+
+impl euthymia_verify::Scorer for SubstitutingScorer {
+    fn source(&self) -> Option<euthymia_verify::InputFileReport> {
+        self.original.source()
+    }
+    fn snapshot(&self) -> Option<&FileScorer> {
+        self.expose_snapshot.then_some(&self.original)
+    }
+    fn score(&self, _: &str) -> Option<&euthymia_verify::ScoreEntry> {
+        Some(&self.replacement)
+    }
+}
+
+fn snapshot_scores(version: u32, batch: &Path, scores: &Path) -> SubstitutingScorer {
+    let lines: Vec<_> = (701..704)
+        .map(|n| {
+            safety_candidate(
+                version,
+                &format!("eu-brk-{n}"),
+                &json!("Choosing a course."),
+                &json!("Consider your options."),
+            )
+        })
+        .collect();
+    write_lines(batch, &lines);
+    let mut entries: Vec<Value> = lines
+        .iter()
+        .map(|line| {
+            let mut score: Value = serde_json::from_str(&score_line(line, 5, None)).unwrap();
+            score["rationale"] = json!("");
+            score
+        })
+        .collect();
+    entries[0].as_object_mut().unwrap().remove("safety_review");
+    entries[1]["safety_review"] = json!("non_dependency");
+    write_lines(
+        scores,
+        &entries.iter().map(Value::to_string).collect::<Vec<_>>(),
+    );
+    SubstitutingScorer {
+        original: FileScorer::load(scores).unwrap(),
+        expose_snapshot: false,
+        replacement: serde_json::from_str(&score_line(&lines[1], 5, None)).unwrap(),
+    }
+}
+
+fn replay_snapshot(version: u32) -> Value {
+    let dir = test_dir("snapshot");
+    let batch = dir.join("batch.jsonl");
+    let scores = dir.join("scores.jsonl");
+    let manifest = dir.join("manifest.json");
+    let mut scorer = snapshot_scores(version, &batch, &scores);
+    let digest = |path: &Path| admission_content_sha256(&fs::read_to_string(path).unwrap());
+    let approval = json!({"version":1,"eligible_input_sha256":[digest(&batch)],"historical_scores_sha256":digest(&scores)});
+    fs::write(&manifest, approval.to_string()).unwrap();
+    write_lines(
+        &scores,
+        &[serde_json::to_string(&scorer.replacement).unwrap()],
+    );
+    let inputs = [batch];
+    let config = AdmissionConfig {
+        batch: "snapshot",
+        output_root: &dir,
+        report_path: &dir.join("report.json"),
+        import_manifest: Some(&manifest),
+    };
+    // A source hash alone cannot confer the replay exception.
+    assert!(admit_batch(&inputs, &scorer, &config).is_err());
+    scorer.expose_snapshot = true;
+    let outputs = admit_batch(&inputs, &scorer, &config).unwrap();
+    let report: Value = serde_json::from_str(&fs::read_to_string(outputs.report).unwrap()).unwrap();
+    assert_eq!(
+        report["score_file"]["sha256"],
+        approval["historical_scores_sha256"]
+    );
+    report
+}
+
+#[test]
+fn historical_replay_uses_only_the_approved_snapshot() {
+    for version in [1, 2] {
+        let report = replay_snapshot(version);
+        assert_eq!(report["rows"]["eu-brk-701"]["verdict"], "admitted");
+        assert_eq!(
+            report["rows"]["eu-brk-702"]["detail"],
+            SafetyReview::NonDependency.citation()
+        );
+        assert_eq!(report["rows"]["eu-brk-703"]["rule"], "safety_boundary");
+    }
 }

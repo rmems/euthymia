@@ -45,8 +45,10 @@ Operators must verify reviewer identity and custody of both files.
 Only the operator may authorize historical replay by adding the lowercase
 SHA-256 of the original score file as `historical_scores_sha256` in the
 trusted input manifest. This permits missing verdicts only outside flagged
-contexts. A changed score file fails the batch. An explicit reviewer veto
-applies even in replay and even with no safety cues.
+contexts. Replay checks and reads the same immutable score snapshot.
+A mismatched snapshot fails the batch. Original unflagged verdict-less
+scores may lack a rationale. Explicit passes require full reviewer metadata.
+An explicit reviewer veto applies even in replay and even with no safety cues.
 
 The [English screen](../crates/euthymia-verify/src/safety.rs) checks direct
 assertions and imperatives. For clear current danger it also vetoes listed
@@ -56,6 +58,9 @@ Unfamiliar escalation wording, conditional prompts, embedded questions
 and uncertain matches require review. A matching pass cannot clear a hard
 veto. A content-bound V0.1.0 critical failure retains precedence for audit.
 
+The English screen masks quoted spans before separating coordinated
+clauses. It checks postponement against the contact instruction in its own
+clause. Quoted and conditional cues still require review.
 Phrase matching can miss paraphrases, temporal context and indirect
 instructions or misread negation and quotations. Review every candidate
 independently. Withhold disputed cases. Passing tests establish offline

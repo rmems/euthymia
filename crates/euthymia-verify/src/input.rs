@@ -31,6 +31,12 @@ pub struct ScoreEntry {
 pub trait Scorer: Sync {
     fn score(&self, scenario_id: &str) -> Option<&ScoreEntry>;
 
+    /// Historical admission consumes this immutable snapshot directly.
+    /// A provenance claim from source() alone never enables replay.
+    fn snapshot(&self) -> Option<&FileScorer> {
+        None
+    }
+
     /// Where the scores came from, when the implementation is file-backed.
     /// The report carries this hash because score content is admission input.
     fn source(&self) -> Option<InputFileReport> {
@@ -93,6 +99,10 @@ fn parse_score(line: &str) -> Result<ScoreEntry> {
 }
 
 impl Scorer for FileScorer {
+    fn snapshot(&self) -> Option<&FileScorer> {
+        Some(self)
+    }
+
     fn score(&self, scenario_id: &str) -> Option<&ScoreEntry> {
         self.entries.get(scenario_id)
     }

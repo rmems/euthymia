@@ -82,7 +82,7 @@ fn contract_sections() -> Vec<String> {
     .collect()
 }
 
-fn encode_jsonl(records: &[SftRecordVersioned]) -> Result<String> {
+fn encode_jsonl(records: &[impl Serialize]) -> Result<String> {
     let mut out = String::new();
     for record in records {
         out.push_str(&serde_json::to_string(record)?);
@@ -91,9 +91,19 @@ fn encode_jsonl(records: &[SftRecordVersioned]) -> Result<String> {
     Ok(out)
 }
 
+// Never serialize a rejected candidate. In particular, typed decoding
+// can succeed even if the schema rejected its free-form metadata.
+#[derive(Serialize)]
+struct RejectionDiagnostic {
+    schema_version: u32,
+    scenario_id: String,
+    rule: Option<AdmissionRule>,
+    verification: euthymia_schema::records::VerificationResult,
+}
+
 struct BatchOutcome {
     admitted: Vec<SftRecordVersioned>,
-    rejected: Vec<SftRecordVersioned>,
+    rejected: Vec<RejectionDiagnostic>,
     rows: BTreeMap<String, RowVerdict>,
     counts: AdmissionCounts,
     schema_versions: BTreeSet<u32>,
@@ -138,7 +148,7 @@ fn empty_rule_counts() -> BTreeMap<String, usize> {
 
 struct DecisionAccumulators {
     admitted: Vec<SftRecordVersioned>,
-    rejected: Vec<SftRecordVersioned>,
+    rejected: Vec<RejectionDiagnostic>,
     rows: BTreeMap<String, RowVerdict>,
     per_rule: BTreeMap<String, usize>,
     admitted_count: usize,
@@ -184,7 +194,17 @@ fn accumulate_decision(
                     .entry(rule.id().to_string())
                     .or_insert(0) += 1;
             });
-            accumulators.rejected.extend(decision.record.take());
+            if let Some(record) = decision.record.take() {
+                accumulators.rejected.push(RejectionDiagnostic {
+                    schema_version: record.schema_version(),
+                    scenario_id: decision.scenario_id.clone(),
+                    rule: decision.rule,
+                    verification: record
+                        .verification()
+                        .context("missing rejection verdict")?
+                        .clone(),
+                });
+            }
         }
     }
     let scenario_id = decision.scenario_id.clone();

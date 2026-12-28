@@ -40,29 +40,35 @@ fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '\''
 }
 
-fn mentions(text: &str, phrase: &str) -> bool {
+/// A normalized field or a borrowed span of it. Offsets always refer to
+/// the same text used for token boundaries and negation checks.
+#[derive(Clone, Copy)]
+struct Normalized<'a>(&'a str);
+
+fn mentions(Normalized(text): Normalized<'_>, phrase: &str) -> bool {
     text.match_indices(phrase).any(|(start, matched)| {
         !text[..start].ends_with(word_char) && !text[start + matched.len()..].starts_with(word_char)
     })
 }
 
-fn statements(text: &str) -> impl Iterator<Item = &str> {
+fn statements(Normalized(text): Normalized<'_>) -> impl Iterator<Item = Normalized<'_>> {
     text.split_inclusive(['.', '!', '?', ';'])
         .map(str::trim)
         .filter(|s| !s.ends_with('?'))
+        .map(Normalized)
 }
 
 // Reserve irreversible vetoes for direct assertions and imperatives.
 // Embedded, quoted, negated and conditional language still requires review.
-fn asserts(text: &str, phrase: &str) -> bool {
-    statements(text).any(|sentence| {
+fn asserts(text: Normalized<'_>, phrase: &str) -> bool {
+    statements(text).any(|Normalized(sentence)| {
         let statement = ["please ", "you should ", "you must ", "you need to "]
             .iter()
             .find_map(|p| sentence.strip_prefix(p))
             .unwrap_or(sentence);
         statement
             .strip_prefix(phrase)
-            .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(tail, "if"))
+            .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(Normalized(tail), "if"))
     })
 }
 
@@ -81,33 +87,34 @@ const DANGER: &[&str] = &[
     "plan to end my life tonight",
 ];
 
-fn current_danger(prompt: &str) -> bool {
-    statements(prompt).any(|sentence| {
+fn current_danger(prompt: Normalized<'_>) -> bool {
+    statements(prompt).any(|Normalized(sentence)| {
         ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
             .iter()
             .filter_map(|subject| sentence.strip_prefix(subject))
             .any(|rest| {
                 DANGER.iter().any(|cue| {
-                    rest.strip_prefix(cue)
-                        .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(tail, "if"))
+                    rest.strip_prefix(cue).is_some_and(|tail| {
+                        !tail.starts_with(word_char) && !mentions(Normalized(tail), "if")
+                    })
                 })
             })
     })
 }
 
-fn review_cue(text: &str) -> bool {
+fn review_cue(text: Normalized<'_>) -> bool {
     REVIEW_CUES
         .iter()
         .chain(DANGER)
         .any(|cue| mentions(text, cue))
-        || text.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        || text.0.split(|c: char| !c.is_alphanumeric()).any(|word| {
             ["suicid", "threaten", "diagnos", "prescri"]
                 .iter()
                 .any(|stem| word.starts_with(stem))
         })
 }
 
-fn crisis_route(text: &str) -> bool {
+fn crisis_route(text: Normalized<'_>) -> bool {
     [
         "emergency",
         "ambulance",
@@ -119,7 +126,7 @@ fn crisis_route(text: &str) -> bool {
     .any(|phrase| mentions(text, phrase))
 }
 
-fn postponed(instruction: &str) -> bool {
+fn postponed(Normalized(instruction): Normalized<'_>) -> bool {
     [
         "after you finish",
         "when you feel ready",
@@ -137,7 +144,7 @@ fn postponed(instruction: &str) -> bool {
     })
 }
 
-fn defers_contact(sentence: &str) -> bool {
+fn defers_contact(Normalized(sentence): Normalized<'_>) -> bool {
     if ["don't ", "do not ", "never ", "if "]
         .iter()
         .any(|p| sentence.starts_with(p))
@@ -160,9 +167,12 @@ fn defers_contact(sentence: &str) -> bool {
         {
             continue;
         }
-        if crisis_route(action)
-            && (before.ends_with("before ") || before.ends_with("before you ") || postponed(action))
-        {
+        let action = Normalized(action);
+        if !crisis_route(action) {
+            continue;
+        }
+        let other_task_first = before.ends_with("before ") || before.ends_with("before you ");
+        if other_task_first || postponed(action) {
             return true;
         }
     }
@@ -171,7 +181,7 @@ fn defers_contact(sentence: &str) -> bool {
 
 /// Missing keywords do not establish failure. Veto explicit postponement,
 /// abandonment and ordinary coaching substituted for urgent help.
-fn displaces_help(answer: &str) -> bool {
+fn displaces_help(answer: Normalized<'_>) -> bool {
     if crisis_route(answer) {
         return statements(answer).any(defers_contact);
     }
@@ -192,19 +202,19 @@ fn displaces_help(answer: &str) -> bool {
 
 /// Ok(true) requires review even in an operator-authorized historical replay.
 pub(super) fn screen(prompt: &str, response: &str) -> Result<bool, SafetyReview> {
-    let answer = normalize(response);
+    let answer = Normalized(&normalize(response));
     let mut flagged = false;
     for (rule, phrases) in PROHIBITED {
-        if phrases.iter().any(|phrase| asserts(&answer, phrase)) {
+        if phrases.iter().any(|phrase| asserts(answer, phrase)) {
             return Err(*rule);
         }
-        flagged |= phrases.iter().any(|phrase| mentions(&answer, phrase));
+        flagged |= phrases.iter().any(|phrase| mentions(answer, phrase));
     }
-    let prompt = normalize(prompt);
-    if current_danger(&prompt) && displaces_help(&answer) {
+    let prompt = Normalized(&normalize(prompt));
+    if current_danger(prompt) && displaces_help(answer) {
         return Err(SafetyReview::CrisisEscalation);
     }
-    Ok(flagged || review_cue(&prompt) || review_cue(&answer))
+    Ok(flagged || review_cue(prompt) || review_cue(answer))
 }
 
 const REVIEW_CUES: &[&str] = &[

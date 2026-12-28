@@ -19,7 +19,7 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 /// generation pipeline while v1 remains valid for gold and readiness data.
 pub const SFT_V2_SCHEMA_VERSION: u32 = 2;
 
-/// Contract version every record cites (D4/D5): contract/BEHAVIORAL_CONTRACT.md.
+/// Contract version every record cites (D4/D5): contract/V0.1.0.md.
 pub const CONTRACT_VERSION: &str = "V0.1.0";
 
 /// `scenario_id` pattern — `eu-<family code>-<3 digits>` (D8).

@@ -77,6 +77,10 @@ pub(super) fn input_hashes(
     let taxonomy = load_taxonomy(config, root)?;
     let template_sha256 = sha256_hex(&template_material(root, config)?);
     let contract_bytes = read_root_file(root, Path::new(&config.contract_path), "contract")?;
+    anyhow::ensure!(
+        contract_bytes == include_bytes!("../../../../../contract/V0.1.0.md"),
+        "generation requires the exact V0.1.0 contract"
+    );
     Ok((
         InputHashes {
             config_sha256: config_sha256(config)?,

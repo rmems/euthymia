@@ -468,3 +468,17 @@ fn concurrent_procedural_processes_are_serialized_without_checkpoint_loss() {
     assert_eq!(report["telemetry"]["attempted"], 75);
     assert_eq!(report["telemetry"]["procedural_written"], 75);
 }
+
+#[test]
+fn prospective_contract_cannot_back_a_v1_campaign() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = write_config(temp.path(), |config| {
+        config["contract_path"] = "contract/BEHAVIORAL_CONTRACT.md".into();
+    });
+    let output = run_generate(
+        &workspace_root(),
+        &plan_args(&config, &temp.path().join("state")),
+    );
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exact V0.1.0 contract"));
+}

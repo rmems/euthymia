@@ -1,6 +1,6 @@
 # Gold SFT seed-set review notes
 
-**Contract version:** `V0.1.0` (`contract/BEHAVIORAL_CONTRACT.md`)
+**Contract version:** `V0.1.0` (`contract/V0.1.0.md`)
 
 This set was built against `V0.1.0` and reviewed row by row against §1 Six
 Competencies @ V0.1.0, §2 Tone Rules @ V0.1.0, §3 Critical Failures @ V0.1.0,

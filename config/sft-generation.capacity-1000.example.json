@@ -14,7 +14,7 @@
     "coverage_path": "taxonomy/coverage-matrix.csv",
     "difficulty_path": "taxonomy/difficulty-matrix.csv"
   },
-  "contract_path": "contract/BEHAVIORAL_CONTRACT.md",
+  "contract_path": "contract/V0.1.0.md",
   "campaign": {
     "target_candidates": 1000,
     "batch_size": 50

@@ -144,7 +144,7 @@ impl Default for GenerationConfig {
                 coverage_path: "taxonomy/coverage-matrix.csv".to_string(),
                 difficulty_path: "taxonomy/difficulty-matrix.csv".to_string(),
             },
-            contract_path: "contract/BEHAVIORAL_CONTRACT.md".to_string(),
+            contract_path: "contract/V0.1.0.md".to_string(),
             campaign: CampaignConfig {
                 target_candidates: 250,
                 batch_size: 25,

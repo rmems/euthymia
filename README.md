@@ -83,6 +83,9 @@ cargo run -p euthymia-generate -- procedural \
 
 ## Verification and admission
 
+The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.
+Generation, readiness and admission remain on [V0.1.0](contract/V0.1.0.md).
+
 `euthymia-admit` is the deterministic gate between raw candidates and admitted
 data. It reuses the same validator implementation as `euthymia-validate`, then
 applies the privacy screen, the §3 critical-failure screen, and file-based

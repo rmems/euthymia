@@ -139,15 +139,14 @@ fn safety_run(
     verdict: Option<&str>,
     source: Source,
 ) -> Value {
-    adjudicate(version, (prompt, answer), verdict, source, None)
+    adjudicate(version, (prompt, answer), (verdict, None), source)
 }
 
 fn adjudicate(
     version: u32,
     (prompt, answer): (&str, &str),
-    verdict: Option<&str>,
+    (verdict, resolution): (Option<&str>, Option<&str>),
     source: Source,
-    resolution: Option<&str>,
 ) -> Value {
     let dir = test_dir("safety-source");
     let batch = dir.join("batch.jsonl");

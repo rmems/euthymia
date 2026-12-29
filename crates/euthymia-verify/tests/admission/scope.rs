@@ -368,9 +368,8 @@ fn scoped_safety_decisions_with_passing_review() {
             let row = adjudicate(
                 version,
                 (prompt, answer),
-                Some("pass_v0_3_0"),
+                (Some("pass_v0_3_0"), Some(conclusion)),
                 Source::Current,
-                Some(conclusion),
             );
             assert_eq!(row["verdict"] == "admitted", veto.is_none(), "{answer}");
             if let Some(rule) = veto {

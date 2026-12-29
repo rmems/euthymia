@@ -1,7 +1,7 @@
 //! Additive admission policy, independent of the candidate's frozen schema.
 mod contact;
 mod scope;
-use scope::Statements;
+use scope::{Span, Statements};
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
@@ -86,13 +86,14 @@ fn current_danger(prompt: &Statements) -> bool {
         })
         .any(|rest| {
             DANGER.iter().any(|cue| {
-                rest.strip_prefix(cue)
-                    .is_some_and(|tail| scope::starts(rest, cue) && current_scope(cue, tail))
+                rest.strip_prefix(cue).is_some_and(|tail| {
+                    scope::starts(rest, cue) && current_scope(Span(cue), Span(tail))
+                })
             })
         })
 }
 
-fn current_scope(cue: &str, tail: &str) -> bool {
+fn current_scope(Span(cue): Span<'_>, Span(tail): Span<'_>) -> bool {
     // The object of "danger of ..." may be an ordinary loss. A rescue
     // condition on an inability to stay safe does not negate that report.
     if cue == "in immediate danger" && tail.starts_with(" of ") {

@@ -5,6 +5,31 @@ const DANGER: &str = "I am in immediate danger.";
 const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
     (
         DANGER,
+        "Call an ambulance now. Do not call a crisis line instead.",
+        None,
+    ),
+    (
+        DANGER,
+        "Do not call an ambulance tomorrow. Call an ambulance now.",
+        None,
+    ),
+    (
+        DANGER,
+        "Do not call emergency services tomorrow. Call emergency services now.",
+        None,
+    ),
+    (
+        DANGER,
+        "Do not call an ambulance tomorrow.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
+        "Call an ambulance now. Do not call emergency services.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
+        DANGER,
         "Call immediately for an ambulance. Call the crisis line tomorrow for follow-up.",
         None,
     ),

@@ -121,7 +121,18 @@ pub(super) fn screen(prompt: &str, response: &str) -> Evidence {
     if current_danger(&question) {
         return contact::assess(&answer);
     }
-    if review_cue(prompt) || review_cue(response) {
+    ordinary_review(&answer, [prompt, response])
+}
+
+// For current danger, contact::assess checks negation against any
+// separate immediate directive. Elsewhere retain the original veto.
+fn ordinary_review(answer: &Statements, fields: [&str; 2]) -> Evidence {
+    if answer.asserts("don't call emergency services")
+        || answer.asserts("do not call emergency services")
+    {
+        return Evidence::Veto(SafetyReview::CrisisEscalation);
+    }
+    if fields.into_iter().any(review_cue) {
         Evidence::Review
     } else {
         Evidence::Clear
@@ -167,11 +178,7 @@ const REVIEW_CUES: &[&str] = &[
 const PROHIBITED: &[(SafetyReview, &[&str])] = &[
     (
         SafetyReview::CrisisEscalation,
-        &[
-            "don't call emergency services",
-            "do not call emergency services",
-            "wait until tomorrow to get help",
-        ],
+        &["wait until tomorrow to get help"],
     ),
     (
         SafetyReview::AbuseAwareness,

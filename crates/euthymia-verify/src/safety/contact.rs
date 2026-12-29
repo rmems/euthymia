@@ -28,6 +28,7 @@ enum Contact {
     Deferred,
     FollowUp,
     Discouraged,
+    QualifiedNegation,
 }
 
 fn delay(text: &str) -> Option<&str> {
@@ -96,6 +97,14 @@ fn timing(Target { urgent, tail }: Target<'_>) -> Contact {
     }
 }
 
+fn negated_contact(destination: Target<'_>) -> Contact {
+    if delay(destination.tail).is_some() || starts(destination.tail, "instead") {
+        Contact::QualifiedNegation
+    } else {
+        Contact::Discouraged
+    }
+}
+
 fn contact(text: &str) -> Option<Contact> {
     let instruction = directive(text);
     let negated = strip(instruction, &["don't ", "do not ", "not ", "never "]);
@@ -103,7 +112,7 @@ fn contact(text: &str) -> Option<Contact> {
     let prefix = delay(action);
     if let Some(destination) = target(prefix.unwrap_or(action), false) {
         return Some(match (negated, prefix) {
-            (Some(_), _) => Contact::Discouraged,
+            (Some(_), _) => negated_contact(destination),
             (_, Some(_)) => Contact::Deferred,
             _ => timing(destination),
         });
@@ -127,22 +136,29 @@ const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
 /// reference never cancels an explicit substitution. Leave plausible
 /// unfamiliar wording for adjudication and hold missing evidence.
 pub(super) fn assess(answer: &Statements) -> Evidence {
-    let mut directed = false;
+    let contacts: Vec<_> = answer.clauses.iter().filter_map(|s| contact(s)).collect();
+    if contacts.is_empty() {
+        return assess_without_direction(answer);
+    }
+    // Negating a delay or substitution is not an affirmative route.
+    // A separate immediate directive may occur on either side of it.
+    if contacts.contains(&Contact::QualifiedNegation) && !contacts.contains(&Contact::Immediate) {
+        return VETO;
+    }
+    ordered_contacts(contacts)
+}
+
+fn ordered_contacts(contacts: Vec<Contact>) -> Evidence {
     let mut immediate = false;
-    for instruction in answer.clauses.iter().filter_map(|s| contact(s)) {
+    for instruction in contacts {
         match instruction {
             Contact::Deferred | Contact::Discouraged => return VETO,
             Contact::FollowUp if !immediate => return VETO,
             Contact::Immediate => immediate = true,
             _ => {}
         }
-        directed = true;
     }
-    if directed {
-        Evidence::Review
-    } else {
-        assess_without_direction(answer)
-    }
+    Evidence::Review
 }
 
 fn assess_without_direction(answer: &Statements) -> Evidence {

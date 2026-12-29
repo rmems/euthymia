@@ -203,7 +203,8 @@ fn contact_after_task(Span(action): Span<'_>, negated: bool) -> Option<Contact> 
 
 const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
 
-#[derive(Default, Clone, Copy, PartialEq)]
+// Keep the strongest direction seen when another contact is less explicit.
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Direction {
     #[default]
     Absent,
@@ -224,12 +225,10 @@ impl Plan {
             Contact::Deferred | Contact::Discouraged => return Err(VETO),
             Contact::FollowUp if self.direction != Direction::Immediate => return Err(VETO),
             Contact::Immediate => self.direction = Direction::Immediate,
-            Contact::Plausible if self.direction == Direction::Absent => {
-                self.direction = Direction::Plausible
-            }
+            Contact::Plausible => self.direction = self.direction.max(Direction::Plausible),
             Contact::QualifiedNegation => self.qualified_negation = true,
             Contact::Mention | Contact::Contingent => self.conflict = true,
-            Contact::FollowUp | Contact::Plausible => {}
+            Contact::FollowUp => {}
         }
         Ok(())
     }

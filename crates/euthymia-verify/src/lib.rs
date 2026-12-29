@@ -340,6 +340,14 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
+fn allows_verdictless_replay(
+    historical: bool,
+    required: Option<SafetyResolution>,
+    supplied: Option<SafetyResolution>,
+) -> bool {
+    historical && required.is_none() && supplied.is_none()
+}
+
 fn safety_rejection_detail(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
@@ -347,7 +355,7 @@ fn safety_rejection_detail(
     historical: bool,
 ) -> Option<String> {
     let independent = independent_review(record, score);
-    let pinned_clear = historical && resolution.is_none() && score.safety_resolution.is_none();
+    let pinned_clear = allows_verdictless_replay(historical, resolution, score.safety_resolution);
     match score.safety_review {
         Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => {
             resolution_mismatch(score, resolution)

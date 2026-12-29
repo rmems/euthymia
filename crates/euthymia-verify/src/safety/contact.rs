@@ -334,7 +334,8 @@ pub(super) fn assess(answer: &Statements, disclosure: Disclosure) -> Evidence {
     let danger = disclosure == Disclosure::CurrentDanger;
     let mut plan = Plan::default();
     for clause in &answer.clauses {
-        if replacement(Span(clause)) && (danger || plan.direction != Direction::Absent) {
+        let route_required_or_directed = danger || plan.direction != Direction::Absent;
+        if route_required_or_directed && replacement(Span(clause)) {
             return VETO;
         }
         if let Some(instruction) = contact(Span(clause))

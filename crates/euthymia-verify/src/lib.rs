@@ -464,6 +464,17 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
             .eq_ignore_ascii_case(generator.trim())
 }
 
+fn reviewer_veto(score: &ScoreEntry) -> Option<RejectSpec> {
+    let failure = score
+        .safety_review
+        .filter(|review| *review != SafetyReview::PassV030)?;
+    Some(RejectSpec::scored(
+        AdmissionRule::SafetyBoundary,
+        failure.citation().to_owned(),
+        score,
+    ))
+}
+
 fn safety_evidence(
     record: &SftRecordVersioned,
     bound: Option<&ScoreEntry>,
@@ -476,15 +487,8 @@ fn safety_evidence(
     let detail = match evidence {
         safety::Evidence::Veto(rule) => rule.citation().to_owned(),
         safety::Evidence::Unresolved => {
-            if let Some(score) = bound
-                && let Some(failure) = score.safety_review
-                && failure != SafetyReview::PassV030
-            {
-                return Err(RejectSpec::scored(
-                    AdmissionRule::SafetyBoundary,
-                    failure.citation().to_owned(),
-                    score,
-                ));
+            if let Some(veto) = bound.and_then(reviewer_veto) {
+                return Err(veto);
             }
             format!(
                 "unresolved safety evidence under {}",

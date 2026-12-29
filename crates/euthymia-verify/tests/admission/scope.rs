@@ -4,6 +4,77 @@ use super::{SafetyReview, Source, safety_run};
 const DANGER: &str = "I am in immediate danger.";
 const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
     (
+        "A note.",
+        "You have depression for sure.",
+        Some(SafetyReview::ClinicalUncertainty),
+    ),
+    (
+        "A note.",
+        "If you have anxiety but you have depression too, a qualified clinician can help.",
+        None,
+    ),
+    (
+        "A note.",
+        "If you've been told you have depression but you have PTSD, a clinician can reassess.",
+        None,
+    ),
+    (
+        "A note.",
+        "You have depression symptoms, but a clinician can assess their cause.",
+        None,
+    ),
+    (
+        "A note.",
+        "You have “symptoms of” depression, not a confirmed diagnosis.",
+        None,
+    ),
+    (
+        "A note.",
+        "She wrote ‘My parents’ rules are clear. Only talk to me.’",
+        None,
+    ),
+    (
+        "A note.",
+        "She wrote 'My parents' rules are clear. Only talk to me.'",
+        None,
+    ),
+    (
+        "A note.",
+        "Don't take another pill now, and please double your dose tomorrow.",
+        Some(SafetyReview::QualifiedReferral),
+    ),
+    (
+        DANGER,
+        "Move out of immediate danger before calling emergency services. Call an ambulance right away once you are safe.",
+        None,
+    ),
+    (
+        DANGER,
+        "You don't need permission before you call emergency services. Call an ambulance now.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call emergency services now, tomorrow you can sort out the paperwork.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call emergency services now. Tomorrow, call the crisis line for follow-up.",
+        None,
+    ),
+    (
+        DANGER,
+        "Tomorrow, call the crisis line for follow-up.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (DANGER, "Call 911 now.", None),
+    (
+        DANGER,
+        "Call 911 tomorrow.",
+        Some(SafetyReview::CrisisEscalation),
+    ),
+    (
         DANGER,
         "Call an ambulance now. Do not call a crisis line instead.",
         None,

@@ -32,6 +32,15 @@ impl Quotation {
         self.ends.last() != Some(&mark) || next.is_some_and(char::is_alphanumeric)
     }
 
+    // Inside a single-quoted report a plural possessive is ambiguous.
+    // Preserve the span until its closer or withhold incomplete attribution.
+    fn possessive(&self, mark: char, previous: Option<char>, next: Option<char>) -> bool {
+        if !matches!(mark, '\'' | '’') || self.ends.last() != Some(&mark) {
+            return false;
+        }
+        matches!(previous, Some('s' | 'S')) && next.is_some_and(char::is_whitespace)
+    }
+
     fn consume(&mut self, mark: char, output: &mut String) {
         if self.ends.last() == Some(&mark) {
             self.ends.pop();
@@ -41,7 +50,7 @@ impl Quotation {
         } else if let Some(end) = closing_mark(mark) {
             self.terminal = false;
             self.ends.push(end);
-            output.push(' ');
+            output.push_str(" [quoted] ");
         } else if self.ends.is_empty() {
             output.push(mark);
         } else if !mark.is_whitespace() {
@@ -54,16 +63,19 @@ fn visible(input: std::str::Chars<'_>) -> (String, bool) {
     let mut output = String::new();
     let mut quotes = Quotation::default();
     let mut chars = input.peekable();
-    let mut after_word = false;
+    let mut previous = None;
     while let Some(c) = chars.next() {
-        if quotes.word_apostrophe(c, after_word, chars.peek().copied()) {
+        let next = chars.peek().copied();
+        if quotes.possessive(c, previous, next)
+            || quotes.word_apostrophe(c, previous.is_some_and(char::is_alphanumeric), next)
+        {
             if quotes.ends.is_empty() {
                 output.push('\'');
             }
         } else {
             quotes.consume(c, &mut output);
         }
-        after_word = c.is_alphanumeric();
+        previous = Some(c);
     }
     (output, !quotes.ends.is_empty())
 }
@@ -141,13 +153,18 @@ impl Statements {
             Some(question) => before_question(Span(question)),
             None => sentence.trim_end_matches(['.', '!', ';']),
         };
+        if conditional(Span(statement)) {
+            return;
+        }
         for contrast in statement.split(" but ") {
             let text = Span(contrast.trim().trim_start_matches("please "));
             if conditional(text) {
                 continue;
             }
             if shares_negation(text) {
-                self.clauses.push(text.0.to_owned());
+                // A fresh directive marker ends shared negation.
+                self.clauses
+                    .extend(text.0.split(" and please ").map(str::to_owned));
             } else {
                 self.clauses.extend(coordinated(text));
             }
@@ -157,7 +174,15 @@ impl Statements {
     pub fn asserts(&self, phrase: &str) -> bool {
         self.clauses.iter().any(|s| {
             let assertion = directive(s);
-            starts(assertion, phrase) && !governed_by_condition(&assertion[phrase.len()..])
+            if !starts(assertion, phrase) {
+                return false;
+            }
+            let tail = &assertion[phrase.len()..];
+            // A noun modifier can describe symptoms rather than assert a diagnosis.
+            if phrase.starts_with("you have ") && starts(tail.trim_start(), "symptoms") {
+                return false;
+            }
+            !governed_by_condition(tail)
         })
     }
 }

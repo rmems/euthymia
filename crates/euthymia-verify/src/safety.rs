@@ -74,6 +74,10 @@ fn current_danger(prompt: &Statements) -> bool {
 // The historical scan intentionally includes all speakers. Compound
 // separators and Markdown delimiters are boundaries for this scan alone.
 fn review_cue(text: &str) -> bool {
+    text.split(['.', '!', '?', ';']).any(sentence_cue)
+}
+
+fn sentence_cue(text: &str) -> bool {
     static CUES: LazyLock<Vec<String>> = LazyLock::new(|| {
         REVIEW_CUES
             .iter()
@@ -89,7 +93,11 @@ fn review_cue(text: &str) -> bool {
         .filter(|w| !w.is_empty())
         .collect::<Vec<_>>();
     let tokens = format!(" {} ", words.join(" "));
-    words.iter().any(|word| clinical_term(word)) || CUES.iter().any(|cue| tokens.contains(cue))
+    words.iter().any(|word| clinical_term(word))
+        || words.windows(2).any(|pair| {
+            matches!(pair[0], "call" | "dial" | "contact") && contact::numeric_route(pair[1])
+        })
+        || CUES.iter().any(|cue| tokens.contains(cue))
 }
 
 fn clinical_term(word: &str) -> bool {

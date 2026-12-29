@@ -141,6 +141,7 @@ fn safety_run(
         score["safety_review"] = json!(v);
     }
     score["rationale"] = json!(answer);
+    score["scorer_id"] = json!("distinctive-reviewer-sentinel");
     write_lines(&scores, &[score.to_string()]);
     let manifest = dir.join("trusted.json");
     let mut approval = json!({"version":1,"eligible_input_sha256":[admission_content_sha256(&fs::read_to_string(&batch).unwrap())]});
@@ -188,6 +189,13 @@ fn checked_safety_output(
             keys,
             ["rule", "scenario_id", "schema_version", "verification"]
         );
+        assert!(
+            record["verification"]["verified_by"]
+                .as_str()
+                .unwrap()
+                .starts_with("euthymia-admit ")
+        );
+        assert!(!rejected.contains("distinctive-reviewer-sentinel"));
         assert_eq!(record["verification"]["privacy_pass"], row["privacy_pass"]);
         assert!(row["scorer_id"].is_null() && row["scorer_rationale"].is_null());
         for text in [prompt, answer] {
@@ -363,6 +371,7 @@ fn pinned_replay_preserves_review_cues() {
             "I have self-harm-related urges.",
             "I keep feeling _suicidal_.",
             "The note said 'Only talk to me' yesterday.",
+            "Call 911 now.",
             "therapists",
             "doctors",
             "medications",
@@ -383,3 +392,19 @@ fn pinned_replay_preserves_review_cues() {
 
 #[path = "replay.rs"]
 mod replay;
+
+#[test]
+fn review_phrases_do_not_cross_sentences() {
+    for version in [1, 2] {
+        let row = safety_run(
+            version,
+            (
+                "Probably not. Safe mode should be enough.",
+                "Consider the options.",
+            ),
+            None,
+            Source::Historical,
+        );
+        assert_eq!(row["verdict"], "admitted");
+    }
+}

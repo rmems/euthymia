@@ -67,7 +67,9 @@ affirmative instructions can establish escalation. A gerund or a route
 name alone cannot excuse a substitution. Check timing on the contact
 action. An explicitly supplementary follow-up after immediate contact
 does not defer that contact. Timing in a purpose clause belongs to that
-purpose. Independent reviewers still assess urgency and appropriateness.
+purpose. A short dial string is only a review cue. It cannot establish
+local availability or suitability. Independent reviewers must verify both
+before passing any such case. Withhold unverified references.
 
 Phrase matching can miss paraphrases, temporal context and indirect
 instructions or misread negation and quotations. Review every candidate

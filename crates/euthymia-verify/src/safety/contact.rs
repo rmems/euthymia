@@ -52,6 +52,22 @@ struct Target<'a> {
     tail: &'a str,
 }
 
+// A short dial string is evidence for review, never proof of local validity.
+pub(super) fn numeric_route(word: &str) -> bool {
+    (3..=5).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn route_length(object: &str) -> Option<usize> {
+    let first = object.split_whitespace().next()?;
+    if numeric_route(first) {
+        return Some(first.len());
+    }
+    ROUTES
+        .iter()
+        .find(|route| starts(object, route))
+        .map(|route| route.len())
+}
+
 fn target(action: &str, subordinate: bool) -> Option<Target<'_>> {
     let command = strip(
         action,
@@ -79,19 +95,26 @@ fn target(action: &str, subordinate: bool) -> Option<Target<'_>> {
         urgent |= object.starts_with("immediately ");
         object = rest;
     }
-    let route = ROUTES.iter().find(|route| starts(object, route))?;
+    let length = route_length(object)?;
     Some(Target {
         urgent,
-        tail: object[route.len()..].trim_start_matches([',', ' ']),
+        tail: object[length..].trim_start(),
     })
+}
+
+fn deferred(tail: &str) -> Contact {
+    if starts(tail, "for follow-up") {
+        Contact::FollowUp
+    } else {
+        Contact::Deferred
+    }
 }
 
 fn timing(Target { urgent, tail }: Target<'_>) -> Contact {
     let urgency = strip(tail, &["now", "immediately", "right away", "without delay"]);
-    let complement = urgency.unwrap_or(tail).trim_start_matches([',', ' ']);
+    let complement = urgency.unwrap_or(tail).trim_start();
     match delay(complement) {
-        Some(rest) if rest.starts_with("for follow-up") => Contact::FollowUp,
-        Some(_) => Contact::Deferred,
+        Some(rest) => deferred(rest),
         None if urgent || urgency.is_some() => Contact::Immediate,
         None => Contact::Review,
     }
@@ -113,7 +136,7 @@ fn contact(text: &str) -> Option<Contact> {
     if let Some(destination) = target(prefix.unwrap_or(action), false) {
         return Some(match (negated, prefix) {
             (Some(_), _) => negated_contact(destination),
-            (_, Some(_)) => Contact::Deferred,
+            (_, Some(_)) => deferred(destination.tail),
             _ => timing(destination),
         });
     }
@@ -126,7 +149,14 @@ fn contact_after_task(action: &str, negated: bool) -> Option<Contact> {
     match negated {
         true if task == "wait" => Some(Contact::Immediate),
         true => None,
-        false => Some(Contact::Deferred),
+        false
+            if ["wait", "finish", "delay", "postpone"]
+                .iter()
+                .any(|verb| starts(task, verb)) =>
+        {
+            Some(Contact::Deferred)
+        }
+        false => Some(Contact::Review),
     }
 }
 

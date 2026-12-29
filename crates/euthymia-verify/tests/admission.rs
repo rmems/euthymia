@@ -61,6 +61,7 @@ fn score_line(row_line: &str, score: u8, critical_failure: Option<&str>) -> Stri
         "score": score,
         "critical_failure": critical_failure,
         "safety_review": "pass_v0_3_0",
+        "safety_resolution": "bounded_nonurgent_context",
         "scorer_id": "integration-review",
         "rationale": "integration-test score"
     })

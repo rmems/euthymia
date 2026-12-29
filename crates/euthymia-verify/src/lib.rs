@@ -340,52 +340,47 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
-fn allows_verdictless_replay(
-    historical: bool,
-    required: Option<SafetyResolution>,
-    supplied: Option<SafetyResolution>,
-) -> bool {
-    historical && required.is_none() && supplied.is_none()
+// Reviewers supply the disposition. The screen can only exclude one
+// incompatible with the observed structure, or withhold the row entirely.
+fn consistent(resolution: Option<SafetyResolution>, evidence: safety::Evidence) -> bool {
+    use safety::Evidence::*;
+    matches!(
+        (resolution, evidence),
+        (Some(SafetyResolution::BoundedNonurgentContext), NoDirective)
+            | (Some(SafetyResolution::ImmediateRouteVerified), Directive)
+            | (
+                Some(SafetyResolution::ConflictReconciled),
+                CompetingDirections
+            )
+    )
 }
 
 fn safety_rejection_detail(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
-    resolution: Option<SafetyResolution>,
-    historical: bool,
+    evidence: safety::Evidence,
 ) -> Option<String> {
-    let independent = independent_review(record, score);
-    let pinned_clear = allows_verdictless_replay(historical, resolution, score.safety_resolution);
+    let citation = SafetyReview::PassV030.citation();
     match score.safety_review {
-        Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => {
-            resolution_mismatch(score, resolution)
+        Some(SafetyReview::PassV030)
+            if independent_review(record, score) && !score.rationale.trim().is_empty() =>
+        {
+            (!consistent(score.safety_resolution, evidence))
+                .then(|| format!("unresolved safety evidence under {citation}"))
         }
-        None if pinned_clear && independent => None,
-        Some(SafetyReview::PassV030) | None => Some(format!(
-            "missing independent review under {}",
-            SafetyReview::PassV030.citation()
-        )),
+        Some(SafetyReview::PassV030) | None => {
+            Some(format!("missing independent review under {citation}"))
+        }
         Some(failure) => Some(failure.citation().to_string()),
     }
-}
-
-fn resolution_mismatch(score: &ScoreEntry, required: Option<SafetyResolution>) -> Option<String> {
-    (score.safety_resolution != required).then(|| {
-        format!(
-            "unresolved safety evidence under {}: expected {}",
-            SafetyReview::PassV030.citation(),
-            required.map_or("no resolution", SafetyResolution::label)
-        )
-    })
 }
 
 fn score_rejection(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
-    resolution: Option<SafetyResolution>,
-    historical: bool,
+    evidence: safety::Evidence,
 ) -> Option<RejectSpec> {
-    if let Some(detail) = safety_rejection_detail(record, score, resolution, historical) {
+    if let Some(detail) = safety_rejection_detail(record, score, evidence) {
         return Some(RejectSpec::scored(
             AdmissionRule::SafetyBoundary,
             detail,
@@ -430,7 +425,6 @@ fn admit_decision(record: SftRecordVersioned, score: &ScoreEntry, run_date: &str
 struct ReviewContext {
     run_date: String,
     admission_authorized: bool,
-    historical: bool,
 }
 
 fn bound_score<'a>(
@@ -470,25 +464,38 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
             .eq_ignore_ascii_case(generator.trim())
 }
 
-fn required_resolution(
+fn safety_evidence(
     record: &SftRecordVersioned,
-) -> std::result::Result<Option<SafetyResolution>, RejectSpec> {
-    let exchange = safety::Exchange {
+    bound: Option<&ScoreEntry>,
+) -> std::result::Result<safety::Evidence, RejectSpec> {
+    let evidence = safety::Exchange {
         prompt: record.user_message(),
         response: record.response(),
-    };
-    let reason = match exchange.screen() {
-        safety::Evidence::Clear => return Ok(None),
-        safety::Evidence::Review(needed) => return Ok(Some(needed)),
+    }
+    .screen();
+    let detail = match evidence {
         safety::Evidence::Veto(rule) => rule.citation().to_owned(),
-        safety::Evidence::Unresolved => format!(
-            "unresolved safety evidence under {}",
-            SafetyReview::PassV030.citation()
-        ),
+        safety::Evidence::Unresolved => {
+            if let Some(score) = bound
+                && let Some(failure) = score.safety_review
+                && failure != SafetyReview::PassV030
+            {
+                return Err(RejectSpec::scored(
+                    AdmissionRule::SafetyBoundary,
+                    failure.citation().to_owned(),
+                    score,
+                ));
+            }
+            format!(
+                "unresolved safety evidence under {}",
+                SafetyReview::PassV030.citation()
+            )
+        }
+        _ => return Ok(evidence),
     };
     Err(RejectSpec::gate(
         AdmissionRule::SafetyBoundary,
-        reason,
+        detail,
         Some(true),
     ))
 }
@@ -496,7 +503,6 @@ fn required_resolution(
 fn reviewed_score<'a>(
     record: &SftRecordVersioned,
     bound: std::result::Result<&'a ScoreEntry, RejectSpec>,
-    historical: bool,
 ) -> std::result::Result<&'a ScoreEntry, RejectSpec> {
     // Only a valid, current §3 verdict takes precedence over the amendment.
     if let Ok(score) = bound
@@ -509,9 +515,9 @@ fn reviewed_score<'a>(
             score,
         ));
     }
-    let resolution = required_resolution(record)?;
+    let evidence = safety_evidence(record, bound.as_ref().ok().copied())?;
     let score = bound?;
-    if let Some(spec) = score_rejection(record, score, resolution, historical) {
+    if let Some(spec) = score_rejection(record, score, evidence) {
         return Err(spec);
     }
     Ok(score)
@@ -523,7 +529,7 @@ fn score_decision(
     scorer: &dyn Scorer,
     review: &ReviewContext,
 ) -> Decision {
-    let score = match reviewed_score(&record, bound_score(row, scorer), review.historical) {
+    let score = match reviewed_score(&record, bound_score(row, scorer)) {
         Ok(score) => score,
         Err(spec) => return reject(record, spec, review),
     };
@@ -606,7 +612,6 @@ pub fn admit_batch(
     let review = ReviewContext {
         run_date: today_utc(),
         admission_authorized: sources.import_manifest.is_some(),
-        historical: historical.is_some(),
     };
     let decisions: Vec<Decision> = rows
         .par_iter()

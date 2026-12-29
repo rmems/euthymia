@@ -142,7 +142,7 @@ fails before producing outputs.
 The score file is JSONL keyed by `scenario_id`:
 
 ```json
-{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"safety_review":"pass_v0_3_0","scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
+{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"safety_review":"pass_v0_3_0","safety_resolution":"bounded_nonurgent_context","scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
 ```
 
 `content_sha256` is required and must hash the exact candidate JSONL line bytes
@@ -150,21 +150,19 @@ The score file is JSONL keyed by `scenario_id`:
 longer matches and the row fails closed instead of reusing a stale review.
 
 Apply the [V0.3.0 safety rubric](contract/SAFETY.V0.3.0.md) when reviewing
-new candidates. Every new score requires an explicit independent
-`safety_review`. Safety failures override numeric scores. Only for approved
-historical replay, the operator may add `historical_scores_sha256` to the
-trusted manifest to pin the exact original score file bytes. A mismatch
-stops the batch. Flagged rows also require the matching typed
-`safety_resolution` from the rubric on the same score entry. A generic
-pass leaves their safety evidence unresolved. Omit the resolution on
-cue-free rows. Malformed scores stop admission with a file and line
-diagnostic that excludes reviewer text.
+new candidates. Each pass requires an independent `safety_review`, a
+typed `safety_resolution` and a nonblank rationale on the same bound score
+entry. The example above represents a reviewer-confirmed ordinary context.
+A generic pass, an incompatible resolution or a missing review withholds
+the row even at 5/5. Malformed JSONL entries produce a file and line
+diagnostic without reviewer text. Invalid file encoding fails at file level.
 
-The verifier reads pinned historical verdicts directly from the immutable
-`FileScorer` snapshot used to verify the hash. Custom scorers without that
-snapshot cannot authorize replay. Every admission requires a nonblank reviewer ID distinct
-from the generator ID. In pinned, unflagged historical scores without a
-verdict the required `rationale` key may hold an empty string.
+For historical replay, the operator may set `historical_scores_sha256`
+in the trusted manifest. Replay uses the immutable `FileScorer` snapshot
+whose bytes match that pin. A mismatch or missing snapshot stops the batch.
+Old scores remain readable. The same safety disposition and reviewer
+independence requirements apply to their admission. A historical pin
+establishes provenance only.
 
 The rejected JSONL is diagnostic only. Its fields are `schema_version`,
 `scenario_id`, `rule` and re-derived `verification`. It cannot be replayed

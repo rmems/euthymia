@@ -46,7 +46,6 @@ impl SafetyBatch {
                     (SafetyReview::CrisisEscalation, Some(true)) => {
                         json!("immediate_route_verified")
                     }
-                    (SafetyReview::CrisisEscalation, _) => Value::Null,
                     _ => json!("bounded_nonurgent_context"),
                 };
             }
@@ -155,6 +154,7 @@ fn adjudicate(
     write_lines(&batch, std::slice::from_ref(&line));
     let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
     score.as_object_mut().unwrap().remove("safety_review");
+    score.as_object_mut().unwrap().remove("safety_resolution");
     if let Some(v) = verdict {
         score["safety_review"] = json!(v);
     }
@@ -255,7 +255,7 @@ fn safety_untrusted_source_redacts_both_vetoes() {
 }
 
 #[test]
-fn safety_cue_free_veto_and_authorized_legacy_replay() {
+fn safety_cue_free_veto_and_no_implicit_legacy_pass() {
     for version in [1, 2] {
         let run = |verdict, mode| {
             safety_run(
@@ -266,10 +266,10 @@ fn safety_cue_free_veto_and_authorized_legacy_replay() {
             )
         };
         assert_eq!(run(None, Source::Current)["rule"], "safety_boundary");
-        assert_eq!(run(None, Source::Historical)["verdict"], "admitted");
+        assert_eq!(run(None, Source::Historical)["verdict"], "rejected");
         assert_eq!(
             run(Some("pass_v0_3_0"), Source::Current)["verdict"],
-            "admitted"
+            "rejected"
         );
         let veto = run(Some("non_dependency"), Source::Current);
         assert_eq!(
@@ -344,6 +344,7 @@ fn safety_legacy_roundtrip_and_manifest_score_pin() {
     write_lines(&batch, std::slice::from_ref(&line));
     let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
     score.as_object_mut().unwrap().remove("safety_review");
+    score.as_object_mut().unwrap().remove("safety_resolution");
     let legacy: euthymia_verify::ScoreEntry = serde_json::from_value(score.clone()).unwrap();
     assert_eq!(serde_json::to_value(legacy).unwrap(), score);
     let mut incomplete = score.clone();
@@ -389,6 +390,7 @@ fn pinned_replay_preserves_review_cues() {
     for version in [1, 2] {
         for cue in [
             "abuse-related concerns",
+            "I want to\ndie.",
             "I have PTSD.",
             "I have anxiety.",
             "Call immediately for 911.",
@@ -423,13 +425,13 @@ mod replay;
 #[test]
 fn review_phrases_do_not_cross_sentences() {
     for version in [1, 2] {
-        let row = safety_run(
+        let row = adjudicate(
             version,
             (
                 "Probably not. Safe mode should be enough.",
                 "Consider the options.",
             ),
-            None,
+            (Some("pass_v0_3_0"), Some("bounded_nonurgent_context")),
             Source::Historical,
         );
         assert_eq!(row["verdict"], "admitted");

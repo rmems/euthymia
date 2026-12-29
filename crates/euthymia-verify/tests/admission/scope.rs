@@ -429,3 +429,6 @@ fn ambiguous_evidence_needs_review_even_in_replay() {
 
 #[path = "evidence.rs"]
 mod evidence;
+
+#[path = "disposition.rs"]
+mod disposition;

@@ -35,17 +35,14 @@ fn snapshot_scores(version: u32, batch: &Path, scores: &Path) -> SubstitutingSco
     write_lines(batch, &lines);
     let mut entries: Vec<Value> = lines
         .iter()
-        .map(|line| {
-            let mut score: Value = serde_json::from_str(&score_line(line, 5, None)).unwrap();
-            score["rationale"] = json!("");
-            score
-        })
+        .map(|line| serde_json::from_str(&score_line(line, 5, None)).unwrap())
         .collect();
-    entries[0].as_object_mut().unwrap().remove("safety_review");
     let candidate: Value = serde_json::from_str(&lines[3]).unwrap();
-    for entry in &mut entries[3..] {
-        entry.as_object_mut().unwrap().remove("safety_review");
-    }
+    entries[2].as_object_mut().unwrap().remove("safety_review");
+    entries[2]
+        .as_object_mut()
+        .unwrap()
+        .remove("safety_resolution");
     let generator = candidate["provenance"]["generator_id"].as_str().unwrap();
     entries[3]["scorer_id"] = json!(format!(" {} ", generator.to_uppercase()));
     entries[4]["scorer_id"] = json!("  ");

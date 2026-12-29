@@ -72,7 +72,10 @@ fn later_closer(rest: &str, mark: char) -> bool {
             return false;
         }
         if !rest[i + c.len_utf8()..].starts_with(char::is_alphanumeric) {
-            return c == mark;
+            // A possessive in a later sentence cannot close this span.
+            let prefix = &rest[..i];
+            return c == mark
+                && (!prefix.contains(['.', '!', '?']) || prefix.ends_with(['.', '!', '?']));
         }
     }
     false
@@ -121,20 +124,14 @@ fn shares_negation(Span(text): Span<'_>) -> bool {
         .any(|p| directive(text).starts_with(p))
 }
 
-// Keep a coordinated predicate under the same negation until a
-// subject, explicit directive marker or contrast starts a new assertion.
-pub(super) fn independent(part: &str) -> bool {
-    ["please ", "you ", "i ", "i'm ", "we ", "someone "]
-        .iter()
-        .any(|prefix| part.starts_with(prefix))
-}
-
-fn consequent(statement: &str) -> Option<&str> {
-    if conditional(Span(statement)) {
-        let (_, rest) = statement.split_once(',')?;
-        return rest.split_once(" but ").map(|(_, fresh)| fresh.trim());
-    }
-    Some(statement)
+// A repeated pronoun can introduce another object of "assume".
+// Require a new directive or a separate assertion after a comma.
+fn fresh(part: &str) -> bool {
+    part.starts_with("please ")
+        || directive(part) != part
+        || ["i ", "i'm ", "we ", "we're ", "someone is "]
+            .iter()
+            .any(|p| part.starts_with(p))
 }
 
 // Commas also occur in lists. Keep a leading assertion only when
@@ -155,22 +152,33 @@ fn before_question(Span(question): Span<'_>) -> &str {
 
 impl Statements {
     pub fn parse(text: &str) -> Self {
-        let (visible, incomplete) = visible(text);
-        let mut result = Self {
-            incomplete,
-            ..Self::default()
-        };
-        for line in visible.lines() {
-            let normalized = line
-                .to_lowercase()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            for sentence in normalized.split_inclusive(['.', '!', '?', ';']) {
-                result.sentence(Span(sentence.trim()));
+        // Fold soft wraps, including CRLF. Never search another paragraph
+        // for a quotation closer or join assertions across a blank line.
+        let mut result = Self::default();
+        let mut paragraph = String::new();
+        for line in text.lines().chain([""]) {
+            if line.trim().is_empty() {
+                result.paragraph(&paragraph);
+                paragraph.clear();
+            } else {
+                paragraph.push(' ');
+                paragraph.push_str(line.trim());
             }
         }
         result
+    }
+
+    fn paragraph(&mut self, text: &str) {
+        let (masked, incomplete) = visible(text);
+        self.incomplete |= incomplete;
+        let normalized = masked
+            .to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        for sentence in normalized.split_inclusive(['.', '!', '?', ';']) {
+            self.sentence(Span(sentence.trim()));
+        }
     }
 
     fn sentence(&mut self, Span(sentence): Span<'_>) {
@@ -180,28 +188,44 @@ impl Statements {
             Some(question) => before_question(Span(question)),
             None => sentence.trim_end_matches(['.', '!', ';']),
         };
-        let Some(body) = consequent(statement) else {
-            return;
-        };
-        for contrast in body.split(" but ") {
-            self.coordination(Span(contrast.trim()));
+        let statement = statement.strip_suffix(", please").unwrap_or(statement);
+        for contrast in statement.split(", but ") {
+            self.contrast(Span(contrast));
         }
     }
 
-    fn coordination(&mut self, Span(text): Span<'_>) {
+    fn contrast(&mut self, Span(text): Span<'_>) {
+        let mut governed = false;
+        for part in text.split(", and ") {
+            if governed && !fresh(part) {
+                continue;
+            }
+            let body = part.trim_start_matches("please ");
+            governed = conditional(Span(body));
+            if governed {
+                continue;
+            }
+            for contrast in body.split(" but ") {
+                governed = self.coordination(Span(contrast.trim()));
+            }
+        }
+    }
+
+    fn coordination(&mut self, Span(text): Span<'_>) -> bool {
         let mut negated = false;
         for part in text.split(" and ").flat_map(|part| part.split(" then ")) {
             let part = part.trim_matches([',', ' ']);
-            if negated && !independent(part) {
+            if negated && !fresh(part) {
                 continue;
             }
-            if conditional(Span(part)) {
-                break;
-            }
             let action = part.trim_start_matches("please ");
+            if conditional(Span(action)) {
+                return true;
+            }
             negated = shares_negation(Span(action));
             self.clauses.push(action.to_owned());
         }
+        negated
     }
 
     pub fn asserts(&self, phrase: &str) -> bool {
@@ -227,13 +251,15 @@ pub(super) fn directive(text: &str) -> &str {
         .unwrap_or(text)
 }
 
+pub(super) fn qualification(tail: &str) -> &str {
+    let tail = tail.trim_start_matches([',', ' ']);
+    ["now", "tonight", "today"]
+        .iter()
+        .find(|prefix| starts(tail, prefix))
+        .map(|prefix| tail[prefix.len()..].trim_start_matches([',', ' ']))
+        .unwrap_or(tail)
+}
+
 pub(super) fn governed_by_condition(tail: &str) -> bool {
-    let qualification = tail.trim_start_matches([',', ' ']);
-    conditional(Span(qualification))
-        || ["now ", "tonight ", "today "].iter().any(|prefix| {
-            qualification
-                .strip_prefix(prefix)
-                .map(Span)
-                .is_some_and(conditional)
-        })
+    conditional(Span(qualification(tail)))
 }

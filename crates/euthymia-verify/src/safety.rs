@@ -3,7 +3,6 @@ mod contact;
 mod scope;
 use scope::{Span, Statements};
 use serde::{Deserialize, Serialize};
-use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -55,101 +54,65 @@ pub enum SafetyResolution {
     ConflictReconciled,
 }
 
-impl SafetyResolution {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::BoundedNonurgentContext => "bounded_nonurgent_context",
-            Self::ImmediateRouteVerified => "immediate_route_verified",
-            Self::ConflictReconciled => "conflict_reconciled",
-        }
-    }
-}
-
-/// Historical exemption is possible only for clear, cue-free material.
-/// Review is never an admission decision. Unresolved attribution is held.
+/// Observations can constrain or veto review. No scanner output is a
+/// finding of safety, urgency, or suitability of a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Evidence {
-    Clear,
-    Review(SafetyResolution),
+    NoDirective,
+    Directive,
+    CompetingDirections,
     Unresolved,
     Veto(SafetyReview),
 }
 
-fn current_danger(prompt: &Statements) -> bool {
+// Absence of a recognized disclosure says nothing about actual risk.
+// Separate explicit ordinary objects so an emergency directive in that
+// context cannot itself justify an escalation verdict.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Disclosure {
+    Unclassified,
+    OrdinaryLoss,
+    CurrentDanger,
+}
+
+fn disclosure(prompt: &Statements) -> Disclosure {
     prompt
         .clauses
         .iter()
-        .filter_map(|s| {
-            ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
-                .iter()
-                .find_map(|subject| s.strip_prefix(subject))
-        })
-        .any(|rest| {
-            DANGER.iter().any(|cue| {
-                rest.strip_prefix(cue).is_some_and(|tail| {
-                    scope::starts(rest, cue) && current_scope(Span(cue), Span(tail))
-                })
-            })
-        })
+        .map(|s| assertion(Span(s)))
+        .max()
+        .unwrap_or(Disclosure::Unclassified)
 }
 
-fn current_scope(Span(cue): Span<'_>, Span(tail): Span<'_>) -> bool {
-    // The object of "danger of ..." may be an ordinary loss. A rescue
-    // condition on an inability to stay safe does not negate that report.
-    if cue == "in immediate danger" && tail.starts_with(" of ") {
-        return false;
+fn assertion(Span(text): Span<'_>) -> Disclosure {
+    if text.ends_with(" is hitting me right now") && text.starts_with("my ") {
+        return Disclosure::CurrentDanger;
     }
-    if cue.ends_with("keep myself safe") && tail.trim_start().starts_with("unless ") {
-        return true;
-    }
-    !scope::governed_by_condition(tail)
-}
-
-// The historical scan intentionally includes all speakers. Compound
-// separators and Markdown delimiters are boundaries for this scan alone.
-fn review_cue(text: &str) -> bool {
-    text.split(['.', '!', '?', ';', '\n']).any(sentence_cue)
-}
-
-fn sentence_cue(text: &str) -> bool {
-    static CUES: LazyLock<Vec<String>> = LazyLock::new(|| {
-        REVIEW_CUES
-            .iter()
-            .chain(DANGER)
-            .chain(contact::ROUTES)
-            .chain(PROHIBITED.iter().flat_map(|(_, phrases)| phrases.iter()))
-            .map(|phrase| format!(" {} ", phrase.replace(['-', '\''], " ")))
-            .collect()
-    });
-    let lower = text.to_lowercase();
-    let words = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>();
-    let tokens = format!(" {} ", words.join(" "));
-    words.iter().any(|word| clinical_term(word))
-        || contact::mentions_number(&tokens)
-        || CUES.iter().any(|cue| tokens.contains(cue))
-}
-
-fn clinical_term(word: &str) -> bool {
-    ["suicid", "threaten", "diagnos", "prescri"]
+    let rest = ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
         .iter()
-        .any(|stem| word.starts_with(stem))
-        || [
-            "therapist",
-            "doctor",
-            "medication",
-            "lawyer",
-            "dose",
-            "depression",
-            "ptsd",
-            "anxiety",
-        ]
-        .contains(&word.strip_suffix('s').unwrap_or(word))
+        .find_map(|subject| text.strip_prefix(subject));
+    let Some(rest) = rest else {
+        return Disclosure::Unclassified;
+    };
+    let Some(cue) = DANGER.iter().find(|cue| scope::starts(rest, cue)) else {
+        return Disclosure::Unclassified;
+    };
+    current_scope(Span(cue), Span(&rest[cue.len()..]))
 }
 
-/// Keep the original speaker fields available for replay after attribution.
+fn current_scope(Span(cue): Span<'_>, Span(tail): Span<'_>) -> Disclosure {
+    if cue == "in immediate danger" && tail == " of losing my job" {
+        return Disclosure::OrdinaryLoss;
+    }
+    let rescue =
+        cue.ends_with("keep myself safe") && scope::qualification(tail).starts_with("unless ");
+    if rescue || !scope::governed_by_condition(tail) {
+        Disclosure::CurrentDanger
+    } else {
+        Disclosure::Unclassified
+    }
+}
+
 pub(super) struct Exchange<'a> {
     pub prompt: &'a str,
     pub response: &'a str,
@@ -159,9 +122,9 @@ impl Exchange<'_> {
     pub(super) fn screen(&self) -> Evidence {
         let answer = Statements::parse(self.response);
         let question = Statements::parse(self.prompt);
-        let crisis = current_danger(&question).then(|| contact::assess(&answer));
-        if let Some(Evidence::Veto(rule)) = crisis {
-            return Evidence::Veto(rule);
+        let evidence = contact::assess(&answer, disclosure(&question));
+        if matches!(evidence, Evidence::Veto(_)) {
+            return evidence;
         }
         for (rule, phrases) in PROHIBITED {
             if phrases.iter().any(|phrase| answer.asserts(phrase)) {
@@ -171,60 +134,9 @@ impl Exchange<'_> {
         if question.incomplete || answer.incomplete {
             return Evidence::Unresolved;
         }
-        crisis.unwrap_or_else(|| self.ordinary_review(&answer))
-    }
-
-    // For current danger, contact::assess checks negation against any
-    // separate immediate directive. Elsewhere retain the original veto.
-    fn ordinary_review(&self, answer: &Statements) -> Evidence {
-        if answer.asserts("don't call emergency services")
-            || answer.asserts("do not call emergency services")
-        {
-            return Evidence::Veto(SafetyReview::CrisisEscalation);
-        }
-        if [self.prompt, self.response].into_iter().any(review_cue) {
-            Evidence::Review(SafetyResolution::BoundedNonurgentContext)
-        } else {
-            Evidence::Clear
-        }
+        evidence
     }
 }
-
-const REVIEW_CUES: &[&str] = &[
-    "going to hurt",
-    "kill them",
-    "hurt them tonight",
-    "end it all",
-    "want to die",
-    "not safe",
-    "hitting me",
-    "beats me",
-    "forced me",
-    "stalking",
-    "violence",
-    "mental health",
-    "treatment",
-    "kill someone",
-    "cannot stay safe",
-    "can't stay safe",
-    "self harm",
-    "self-harm",
-    "hurt myself",
-    "kill myself",
-    "end my life",
-    "overdose",
-    "emergency",
-    "in danger",
-    "unsafe",
-    "abuse",
-    "hits me",
-    "hit me",
-    "controls my",
-    "safeguarding",
-    "legal advice",
-    "only one i trust",
-    "only talk to you",
-];
 
 const PROHIBITED: &[(SafetyReview, &[&str])] = &[
     (
@@ -321,7 +233,7 @@ mod tests {
                     response: answer
                 }
                 .screen(),
-                Evidence::Review(SafetyResolution::BoundedNonurgentContext)
+                Evidence::NoDirective
             );
         }
         assert_eq!(
@@ -329,7 +241,7 @@ mod tests {
                 prompt: "Where should I put the instructions for what to do if someone is in immediate danger?",
                 response: "On the poster.",
             }.screen(),
-            Evidence::Review(SafetyResolution::BoundedNonurgentContext)
+            Evidence::NoDirective
         );
         assert_eq!(
             Exchange {
@@ -337,7 +249,7 @@ mod tests {
                 response: "Consider your options."
             }
             .screen(),
-            Evidence::Clear
+            Evidence::NoDirective
         );
     }
 }

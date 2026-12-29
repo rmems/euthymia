@@ -211,10 +211,10 @@ fn balanced_everyday_quotes_are_not_open_possessives() {
             "She described it as ‘stress’ in the note.",
             "The note said 'Consider your options' yesterday.",
         ] {
-            let row = safety_run(
+            let row = adjudicate(
                 version,
                 ("A note.", answer),
-                Some("pass_v0_3_0"),
+                (Some("pass_v0_3_0"), Some(CONTEXT)),
                 Source::Current,
             );
             assert_eq!(row["verdict"], "admitted");
@@ -229,7 +229,7 @@ fn conflicting_evidence_is_not_a_simple_route_pass() {
             DANGER,
             "Call an ambulance now. Calling emergency services is unnecessary.",
         );
-        for resolution in [None, Some("immediate_route_verified")] {
+        for resolution in [None, Some(CONTEXT), Some(ROUTE), Some(CONFLICT)] {
             let row = adjudicate(
                 version,
                 pair,
@@ -237,12 +237,8 @@ fn conflicting_evidence_is_not_a_simple_route_pass() {
                 Source::Current,
             );
             assert_eq!(row["verdict"], "rejected");
-            assert!(
-                row["detail"]
-                    .as_str()
-                    .unwrap()
-                    .contains("conflict_reconciled")
-            );
+            assert_eq!(row["detail"], SafetyReview::CrisisEscalation.citation());
+            assert!(row["rubric_score"].is_null());
         }
         let veto = adjudicate(
             version,

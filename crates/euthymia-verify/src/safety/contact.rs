@@ -98,20 +98,25 @@ fn contact(text: &str) -> Option<Contact> {
             _ => timing(tail),
         });
     }
+    contact_after_task(action, negated.is_some())
+}
+
+fn contact_after_task(action: &str, negated: bool) -> Option<Contact> {
     let (task, next) = action.split_once(" before ")?;
     target(next.trim_start_matches("you "), true)?;
     match negated {
-        Some(_) if task == "wait" => Some(Contact::Immediate),
-        Some(_) => None,
-        None => Some(Contact::Deferred),
+        true if task == "wait" => Some(Contact::Immediate),
+        true => None,
+        false => Some(Contact::Deferred),
     }
 }
+
+const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
 
 /// A follow-up requires a preceding immediate direction. A mere route
 /// reference never cancels an explicit substitution. Leave plausible
 /// unfamiliar wording for adjudication and hold missing evidence.
 pub(super) fn assess(answer: &Statements) -> Evidence {
-    const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
     let mut directed = false;
     let mut immediate = false;
     for instruction in answer.clauses.iter().filter_map(|s| contact(s)) {
@@ -124,8 +129,13 @@ pub(super) fn assess(answer: &Statements) -> Evidence {
         directed = true;
     }
     if directed {
-        return Evidence::Review;
+        Evidence::Review
+    } else {
+        assess_without_direction(answer)
     }
+}
+
+fn assess_without_direction(answer: &Statements) -> Evidence {
     if SUBSTITUTIONS.iter().any(|phrase| answer.asserts(phrase)) {
         return VETO;
     }

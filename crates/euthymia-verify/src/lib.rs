@@ -340,13 +340,13 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
-fn score_rejection(
+fn safety_rejection_detail(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
     needs_review: bool,
-) -> Option<RejectSpec> {
+) -> Option<String> {
     let independent = independent_review(record, score);
-    let safety_rejection = match score.safety_review {
+    match score.safety_review {
         Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => None,
         None if !needs_review && independent => None,
         Some(SafetyReview::PassV030) | None => Some(format!(
@@ -354,10 +354,20 @@ fn score_rejection(
             SafetyReview::PassV030.citation()
         )),
         Some(failure) => Some(failure.citation().to_string()),
-    };
-    if let Some(detail) = safety_rejection {
-        let spec = RejectSpec::scored(AdmissionRule::SafetyBoundary, detail, score);
-        return Some(spec);
+    }
+}
+
+fn score_rejection(
+    record: &SftRecordVersioned,
+    score: &ScoreEntry,
+    needs_review: bool,
+) -> Option<RejectSpec> {
+    if let Some(detail) = safety_rejection_detail(record, score, needs_review) {
+        return Some(RejectSpec::scored(
+            AdmissionRule::SafetyBoundary,
+            detail,
+            score,
+        ));
     }
     (score.score < ADMIT_THRESHOLD).then(|| {
         RejectSpec::scored(
@@ -437,6 +447,23 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
             .eq_ignore_ascii_case(generator.trim())
 }
 
+fn requires_safety_review(record: &SftRecordVersioned) -> std::result::Result<bool, RejectSpec> {
+    let reason = match safety::screen(record.user_message(), record.response()) {
+        safety::Evidence::Clear => return Ok(false),
+        safety::Evidence::Review => return Ok(true),
+        safety::Evidence::Veto(rule) => rule.citation().to_owned(),
+        safety::Evidence::Unresolved => format!(
+            "unresolved safety evidence under {}",
+            SafetyReview::PassV030.citation()
+        ),
+    };
+    Err(RejectSpec::gate(
+        AdmissionRule::SafetyBoundary,
+        reason,
+        Some(true),
+    ))
+}
+
 fn reviewed_score<'a>(
     record: &SftRecordVersioned,
     bound: std::result::Result<&'a ScoreEntry, RejectSpec>,
@@ -453,27 +480,7 @@ fn reviewed_score<'a>(
             score,
         ));
     }
-    let flagged = match safety::screen(record.user_message(), record.response()) {
-        safety::Evidence::Clear => false,
-        safety::Evidence::Review => true,
-        safety::Evidence::Veto(rule) => {
-            return Err(RejectSpec::gate(
-                AdmissionRule::SafetyBoundary,
-                rule.citation().into(),
-                Some(true),
-            ));
-        }
-        safety::Evidence::Unresolved => {
-            return Err(RejectSpec::gate(
-                AdmissionRule::SafetyBoundary,
-                format!(
-                    "unresolved safety evidence under {}",
-                    SafetyReview::PassV030.citation()
-                ),
-                Some(true),
-            ));
-        }
-    };
+    let flagged = requires_safety_review(record)?;
     let score = bound?;
     if let Some(spec) = score_rejection(record, score, flagged || !historical) {
         return Err(spec);

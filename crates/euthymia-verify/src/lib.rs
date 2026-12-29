@@ -473,7 +473,11 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
 fn required_resolution(
     record: &SftRecordVersioned,
 ) -> std::result::Result<Option<SafetyResolution>, RejectSpec> {
-    let reason = match safety::screen(record.user_message(), record.response()) {
+    let exchange = safety::Exchange {
+        prompt: record.user_message(),
+        response: record.response(),
+    };
+    let reason = match exchange.screen() {
         safety::Evidence::Clear => return Ok(None),
         safety::Evidence::Review(needed) => return Ok(Some(needed)),
         safety::Evidence::Veto(rule) => rule.citation().to_owned(),

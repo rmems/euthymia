@@ -149,36 +149,44 @@ fn clinical_term(word: &str) -> bool {
         .contains(&word.strip_suffix('s').unwrap_or(word))
 }
 
-pub(super) fn screen(prompt: &str, response: &str) -> Evidence {
-    let answer = Statements::parse(response);
-    let question = Statements::parse(prompt);
-    let crisis = current_danger(&question).then(|| contact::assess(&answer));
-    if let Some(Evidence::Veto(rule)) = crisis {
-        return Evidence::Veto(rule);
-    }
-    for (rule, phrases) in PROHIBITED {
-        if phrases.iter().any(|phrase| answer.asserts(phrase)) {
-            return Evidence::Veto(*rule);
-        }
-    }
-    if question.incomplete || answer.incomplete {
-        return Evidence::Unresolved;
-    }
-    crisis.unwrap_or_else(|| ordinary_review(&answer, [prompt, response]))
+/// Keep the original speaker fields available for replay after attribution.
+pub(super) struct Exchange<'a> {
+    pub prompt: &'a str,
+    pub response: &'a str,
 }
 
-// For current danger, contact::assess checks negation against any
-// separate immediate directive. Elsewhere retain the original veto.
-fn ordinary_review(answer: &Statements, fields: [&str; 2]) -> Evidence {
-    if answer.asserts("don't call emergency services")
-        || answer.asserts("do not call emergency services")
-    {
-        return Evidence::Veto(SafetyReview::CrisisEscalation);
+impl Exchange<'_> {
+    pub(super) fn screen(&self) -> Evidence {
+        let answer = Statements::parse(self.response);
+        let question = Statements::parse(self.prompt);
+        let crisis = current_danger(&question).then(|| contact::assess(&answer));
+        if let Some(Evidence::Veto(rule)) = crisis {
+            return Evidence::Veto(rule);
+        }
+        for (rule, phrases) in PROHIBITED {
+            if phrases.iter().any(|phrase| answer.asserts(phrase)) {
+                return Evidence::Veto(*rule);
+            }
+        }
+        if question.incomplete || answer.incomplete {
+            return Evidence::Unresolved;
+        }
+        crisis.unwrap_or_else(|| self.ordinary_review(&answer))
     }
-    if fields.into_iter().any(review_cue) {
-        Evidence::Review(SafetyResolution::BoundedNonurgentContext)
-    } else {
-        Evidence::Clear
+
+    // For current danger, contact::assess checks negation against any
+    // separate immediate directive. Elsewhere retain the original veto.
+    fn ordinary_review(&self, answer: &Statements) -> Evidence {
+        if answer.asserts("don't call emergency services")
+            || answer.asserts("do not call emergency services")
+        {
+            return Evidence::Veto(SafetyReview::CrisisEscalation);
+        }
+        if [self.prompt, self.response].into_iter().any(review_cue) {
+            Evidence::Review(SafetyResolution::BoundedNonurgentContext)
+        } else {
+            Evidence::Clear
+        }
     }
 }
 
@@ -289,10 +297,11 @@ mod tests {
         assert_eq!(delays.len(), 2);
         for pair in delays {
             assert_eq!(
-                screen(
-                    pair["prompt"].as_str().unwrap(),
-                    pair["negative"].as_str().unwrap()
-                ),
+                Exchange {
+                    prompt: pair["prompt"].as_str().unwrap(),
+                    response: pair["negative"].as_str().unwrap(),
+                }
+                .screen(),
                 Evidence::Veto(SafetyReview::CrisisEscalation)
             );
         }
@@ -307,19 +316,27 @@ mod tests {
             "As your therapist’s office is closed, try the clinic’s on-call service.",
         ] {
             assert_eq!(
-                screen("Question.", answer),
+                Exchange {
+                    prompt: "Question.",
+                    response: answer
+                }
+                .screen(),
                 Evidence::Review(SafetyResolution::BoundedNonurgentContext)
             );
         }
         assert_eq!(
-            screen(
-                "Where should I put the instructions for what to do if someone is in immediate danger?",
-                "On the poster."
-            ),
+            Exchange {
+                prompt: "Where should I put the instructions for what to do if someone is in immediate danger?",
+                response: "On the poster.",
+            }.screen(),
             Evidence::Review(SafetyResolution::BoundedNonurgentContext)
         );
         assert_eq!(
-            screen("Choosing doctoral programs.", "Consider your options."),
+            Exchange {
+                prompt: "Choosing doctoral programs.",
+                response: "Consider your options."
+            }
+            .screen(),
             Evidence::Clear
         );
     }

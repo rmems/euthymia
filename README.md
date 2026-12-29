@@ -154,7 +154,11 @@ new candidates. Every new score requires an explicit independent
 `safety_review`. Safety failures override numeric scores. Only for approved
 historical replay, the operator may add `historical_scores_sha256` to the
 trusted manifest to pin the exact original score file bytes. A mismatch
-stops the batch. Flagged rows still require a verdict.
+stops the batch. Flagged rows also require the matching typed
+`safety_resolution` from the rubric on the same score entry. A generic
+pass leaves their safety evidence unresolved. Omit the resolution on
+cue-free rows. Malformed scores stop admission with a file and line
+diagnostic that excludes reviewer text.
 
 The verifier reads pinned historical verdicts directly from the immutable
 `FileScorer` snapshot used to verify the hash. Custom scorers without that

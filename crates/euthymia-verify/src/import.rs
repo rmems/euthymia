@@ -45,7 +45,8 @@ pub(super) fn verify_import_manifest<'a>(
 ) -> Result<(InputFileReport, Option<&'a FileScorer>)> {
     let bytes = fs::read(path)
         .with_context(|| format!("failed to read import manifest {}", path.display()))?;
-    let manifest: Manifest = serde_json::from_slice(&bytes).context("invalid import manifest")?;
+    let manifest: Manifest =
+        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid import manifest"))?;
     manifest.verify(inputs)?;
     let historical = match manifest.historical_scores_sha256 {
         Some(hash) => Some(

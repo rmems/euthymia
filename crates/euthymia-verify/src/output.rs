@@ -211,9 +211,9 @@ fn accumulate_decision(
     ensure!(
         accumulators
             .rows
-            .insert(scenario_id.clone(), row_verdict(decision, output_written))
+            .insert(scenario_id, row_verdict(decision, output_written))
             .is_none(),
-        "duplicate admission report row for {scenario_id}"
+        "duplicate admission report row"
     );
     Ok(())
 }

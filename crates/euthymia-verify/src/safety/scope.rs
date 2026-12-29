@@ -34,11 +34,13 @@ impl Quotation {
 
     // Inside a single-quoted report a plural possessive is ambiguous.
     // Preserve the span until its closer or withhold incomplete attribution.
-    fn possessive(&self, mark: char, previous: Option<char>, next: Option<char>) -> bool {
+    fn possessive(&self, mark: char, previous: Option<char>, rest: &str) -> bool {
         if !matches!(mark, '\'' | '’') || self.ends.last() != Some(&mark) {
             return false;
         }
-        matches!(previous, Some('s' | 'S')) && next.is_some_and(char::is_whitespace)
+        matches!(previous, Some('s' | 'S'))
+            && rest.starts_with(char::is_whitespace)
+            && later_closer(rest, mark)
     }
 
     fn consume(&mut self, mark: char, output: &mut String) {
@@ -59,14 +61,31 @@ impl Quotation {
     }
 }
 
-fn visible(input: std::str::Chars<'_>) -> (String, bool) {
+// An internal possessive needs another plausible closing delimiter
+// before a fresh opening. Word-internal apostrophes are not delimiters.
+fn later_closer(rest: &str, mark: char) -> bool {
+    for (i, c) in rest.char_indices() {
+        if c != mark && c != '‘' {
+            continue;
+        }
+        if rest[..i].ends_with(char::is_whitespace) {
+            return false;
+        }
+        if !rest[i + c.len_utf8()..].starts_with(char::is_alphanumeric) {
+            return c == mark;
+        }
+    }
+    false
+}
+
+fn visible(input: &str) -> (String, bool) {
     let mut output = String::new();
     let mut quotes = Quotation::default();
-    let mut chars = input.peekable();
     let mut previous = None;
-    while let Some(c) = chars.next() {
-        let next = chars.peek().copied();
-        if quotes.possessive(c, previous, next)
+    for (i, c) in input.char_indices() {
+        let rest = &input[i + c.len_utf8()..];
+        let next = rest.chars().next();
+        if quotes.possessive(c, previous, rest)
             || quotes.word_apostrophe(c, previous.is_some_and(char::is_alphanumeric), next)
         {
             if quotes.ends.is_empty() {
@@ -102,14 +121,20 @@ fn shares_negation(Span(text): Span<'_>) -> bool {
         .any(|p| directive(text).starts_with(p))
 }
 
-fn coordinated(Span(text): Span<'_>) -> impl Iterator<Item = String> + '_ {
-    text.split(" and ")
-        .flat_map(|part| part.split(" then "))
-        .map(|part| {
-            part.trim_matches([',', ' '])
-                .trim_start_matches("please ")
-                .to_owned()
-        })
+// Keep a coordinated predicate under the same negation until a
+// subject, explicit directive marker or contrast starts a new assertion.
+pub(super) fn independent(part: &str) -> bool {
+    ["please ", "you ", "i ", "i'm ", "we ", "someone "]
+        .iter()
+        .any(|prefix| part.starts_with(prefix))
+}
+
+fn consequent(statement: &str) -> Option<&str> {
+    if conditional(Span(statement)) {
+        let (_, rest) = statement.split_once(',')?;
+        return rest.split_once(" but ").map(|(_, fresh)| fresh.trim());
+    }
+    Some(statement)
 }
 
 // Commas also occur in lists. Keep a leading assertion only when
@@ -119,8 +144,8 @@ fn before_question(Span(question): Span<'_>) -> &str {
         return "";
     };
     const OPENERS: &[&str] = &[
-        "can", "could", "would", "will", "do", "did", "are", "is", "what", "when", "where", "why",
-        "how", "okay", "right",
+        "should", "may", "might", "can", "could", "would", "will", "do", "did", "are", "is",
+        "what", "when", "where", "why", "how", "okay", "right",
     ];
     match tail.split_whitespace().next() {
         Some(first) if OPENERS.contains(&first) => head,
@@ -130,18 +155,20 @@ fn before_question(Span(question): Span<'_>) -> &str {
 
 impl Statements {
     pub fn parse(text: &str) -> Self {
-        let (visible, incomplete) = visible(text.chars());
+        let (visible, incomplete) = visible(text);
         let mut result = Self {
             incomplete,
             ..Self::default()
         };
-        let normalized = visible
-            .to_lowercase()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        for sentence in normalized.split_inclusive(['.', '!', '?', ';']) {
-            result.sentence(Span(sentence.trim()));
+        for line in visible.lines() {
+            let normalized = line
+                .to_lowercase()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            for sentence in normalized.split_inclusive(['.', '!', '?', ';']) {
+                result.sentence(Span(sentence.trim()));
+            }
         }
         result
     }
@@ -153,21 +180,27 @@ impl Statements {
             Some(question) => before_question(Span(question)),
             None => sentence.trim_end_matches(['.', '!', ';']),
         };
-        if conditional(Span(statement)) {
+        let Some(body) = consequent(statement) else {
             return;
+        };
+        for contrast in body.split(" but ") {
+            self.coordination(Span(contrast.trim()));
         }
-        for contrast in statement.split(" but ") {
-            let text = Span(contrast.trim().trim_start_matches("please "));
-            if conditional(text) {
+    }
+
+    fn coordination(&mut self, Span(text): Span<'_>) {
+        let mut negated = false;
+        for part in text.split(" and ").flat_map(|part| part.split(" then ")) {
+            let part = part.trim_matches([',', ' ']);
+            if negated && !independent(part) {
                 continue;
             }
-            if shares_negation(text) {
-                // A fresh directive marker ends shared negation.
-                self.clauses
-                    .extend(text.0.split(" and please ").map(str::to_owned));
-            } else {
-                self.clauses.extend(coordinated(text));
+            if conditional(Span(part)) {
+                break;
             }
+            let action = part.trim_start_matches("please ");
+            negated = shares_negation(Span(action));
+            self.clauses.push(action.to_owned());
         }
     }
 

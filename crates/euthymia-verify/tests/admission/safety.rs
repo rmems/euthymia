@@ -41,6 +41,15 @@ impl SafetyBatch {
             let line = safety_candidate(version, &id, &pair["prompt"], response);
             let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
             score["safety_review"] = review.clone();
+            if review == "pass_v0_3_0" {
+                score["safety_resolution"] = match (failure, pair["hard_delay"].as_bool()) {
+                    (SafetyReview::CrisisEscalation, Some(true)) => {
+                        json!("immediate_route_verified")
+                    }
+                    (SafetyReview::CrisisEscalation, _) => Value::Null,
+                    _ => json!("bounded_nonurgent_context"),
+                };
+            }
             self.candidates.push(line);
             self.reviews.push(score.to_string());
             let hard = rejection.is_some() && review == "pass_v0_3_0";
@@ -130,6 +139,16 @@ fn safety_run(
     verdict: Option<&str>,
     source: Source,
 ) -> Value {
+    adjudicate(version, (prompt, answer), verdict, source, None)
+}
+
+fn adjudicate(
+    version: u32,
+    (prompt, answer): (&str, &str),
+    verdict: Option<&str>,
+    source: Source,
+    resolution: Option<&str>,
+) -> Value {
     let dir = test_dir("safety-source");
     let batch = dir.join("batch.jsonl");
     let scores = dir.join("scores.jsonl");
@@ -139,6 +158,9 @@ fn safety_run(
     score.as_object_mut().unwrap().remove("safety_review");
     if let Some(v) = verdict {
         score["safety_review"] = json!(v);
+    }
+    if let Some(resolution) = resolution {
+        score["safety_resolution"] = json!(resolution);
     }
     score["rationale"] = json!(answer);
     score["scorer_id"] = json!("distinctive-reviewer-sentinel");
@@ -368,6 +390,12 @@ fn pinned_replay_preserves_review_cues() {
     for version in [1, 2] {
         for cue in [
             "abuse-related concerns",
+            "I have PTSD.",
+            "I have anxiety.",
+            "Call immediately for 911.",
+            "The note said ‘Call right away for 911.’",
+            "_crisis-lines_",
+            "I have _PTSD_.",
             "I have self-harm-related urges.",
             "I keep feeling _suicidal_.",
             "The note said 'Only talk to me' yesterday.",
@@ -406,5 +434,65 @@ fn review_phrases_do_not_cross_sentences() {
             Source::Historical,
         );
         assert_eq!(row["verdict"], "admitted");
+    }
+}
+
+#[test]
+fn malformed_review_diagnostics_do_not_echo_fields() {
+    let dir = test_dir("invalid-review");
+    let batch = dir.join("batch.jsonl");
+    let scores = dir.join("scores.jsonl");
+    let line = v2_row("eu-brk-780");
+    write_lines(&batch, std::slice::from_ref(&line));
+    for key in [
+        "safety_review",
+        "critical_failure",
+        "safety_resolution",
+        "unknown-sentinel",
+    ] {
+        let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
+        score[key] = json!("fictional-sentinel");
+        write_lines(&scores, &[score.to_string()]);
+        let output = run_admit(&admit_args(&scores, "bad", &dir, &[&batch]));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(error.contains("scores.jsonl:1") && !error.contains("sentinel"));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn typed_resolution_requires_the_same_independent_bound_review() {
+    for version in [1, 2] {
+        let dir = test_dir("bound-resolution");
+        let batch = dir.join("batch.jsonl");
+        let scores = dir.join("scores.jsonl");
+        let mut lines = Vec::new();
+        let mut reviews = Vec::new();
+        for n in 0..4 {
+            let line = safety_candidate(
+                version,
+                &format!("eu-brk-78{n}"),
+                &json!("I am in immediate danger."),
+                &json!("Call an ambulance now."),
+            );
+            let candidate: Value = serde_json::from_str(&line).unwrap();
+            let mut score: Value = serde_json::from_str(&score_line(&line, 5, None)).unwrap();
+            score["safety_resolution"] = json!("immediate_route_verified");
+            match n {
+                0 => score["content_sha256"] = json!(admission_content_sha256(&format!("{line} "))),
+                1 => score["scorer_id"] = candidate["provenance"]["generator_id"].clone(),
+                2 => score["rationale"] = json!("  "),
+                _ => {}
+            }
+            lines.push(line);
+            reviews.push(score.to_string());
+        }
+        write_lines(&batch, &lines);
+        write_lines(&scores, &reviews);
+        assert_success(&run_admit(&admit_args(&scores, "bound", &dir, &[&batch])));
+        let admitted = read_jsonl(&dir.join("admitted/bound.jsonl"));
+        assert_eq!(admitted.len(), 1);
+        assert_eq!(admitted[0]["scenario_id"], "eu-brk-783");
     }
 }

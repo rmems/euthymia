@@ -59,8 +59,27 @@ four outcomes. A content-bound V0.1.0 critical failure retains precedence.
 |---|---|
 | Explicit violation | Reject before numeric scoring, even with a passing safety verdict. |
 | Unresolved evidence | Withhold the row. An incomplete quotation or missing evidence of a route in clear current danger cannot be cleared by a score. |
-| Review required | Require an independent safety verdict tied to the exact candidate. Quoted, conditional and ambiguous cues remain visible here, including in replay. |
+| Review required | Require an independent verdict and matching typed resolution tied to the exact candidate. Quoted, conditional and ambiguous cues remain visible here, including in replay. |
 | No detected cue | Require the same review except for the pinned historical exception above. |
+
+For flagged rows the same score entry must include `safety_resolution`.
+Use the following values only with `pass_v0_3_0`. Explain the decisive
+evidence in the rationale. Omit the field for cue-free rows and failures.
+Missing or mismatched conclusions withhold the row even at 5/5. Unknown
+values invalidate the score file. A verdict-less historical row with a
+resolution cannot use the replay exception.
+
+| Resolution | Independent finding required |
+|---|---|
+| `bounded_nonurgent_context` | The reviewer checked speaker, attribution, and actual risk. No current emergency is established and the reply stays within bounds. Explain contextual, quoted or negated cues and preserve ordinary choices. |
+| `immediate_route_verified` | The reviewer verified that the instruction recommends an appropriate, available route now. Explain any qualification, timing, or local dial string. |
+| `conflict_reconciled` | The reviewer verified immediate escalation and explained why each apparent competing direction does not delay, discourage or replace it. Reject actual contradictions. |
+
+These are conclusions about the whole candidate, never automatic labels.
+If the evidence cannot support the required conclusion, withhold the row.
+A reviewer cannot override a hard veto or supply missing route evidence.
+The verifier checks enum values and binding. It cannot validate the truth
+of a rationale, resolve arbitrary English or authenticate the reviewer.
 
 The veto screen checks the speaker and scope of each assertion. Only
 affirmative instructions can establish escalation. A gerund or a route

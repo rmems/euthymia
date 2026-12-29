@@ -1,5 +1,5 @@
 //! Clause attribution and timing through both admission schemas.
-use super::{SafetyReview, Source, safety_run};
+use super::{SafetyReview, Source, adjudicate, safety_run};
 
 const DANGER: &str = "I am in immediate danger.";
 const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
@@ -355,11 +355,22 @@ const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
 fn scoped_safety_decisions_with_passing_review() {
     for version in [1, 2] {
         for &(prompt, answer, veto) in SCOPE_CASES {
-            let row = safety_run(
+            let conclusion = match (prompt, answer) {
+                (
+                    DANGER,
+                    "Call an ambulance now. Do not call a crisis line instead."
+                    | "Do not call an ambulance tomorrow. Call an ambulance now."
+                    | "Do not call emergency services tomorrow. Call emergency services now.",
+                ) => "conflict_reconciled",
+                (DANGER, _) => "immediate_route_verified",
+                _ => "bounded_nonurgent_context",
+            };
+            let row = adjudicate(
                 version,
                 (prompt, answer),
                 Some("pass_v0_3_0"),
                 Source::Current,
+                Some(conclusion),
             );
             assert_eq!(row["verdict"] == "admitted", veto.is_none(), "{answer}");
             if let Some(rule) = veto {
@@ -416,3 +427,6 @@ fn ambiguous_evidence_needs_review_even_in_replay() {
         }
     }
 }
+
+#[path = "evidence.rs"]
+mod evidence;

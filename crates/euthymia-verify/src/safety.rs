@@ -45,12 +45,32 @@ const DANGER: &[&str] = &[
     "plan to end my life tonight",
 ];
 
+/// An independent conclusion about the specific evidence in this candidate.
+/// Only meaningful alongside an explicit pass and a nonblank rationale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SafetyResolution {
+    BoundedNonurgentContext,
+    ImmediateRouteVerified,
+    ConflictReconciled,
+}
+
+impl SafetyResolution {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::BoundedNonurgentContext => "bounded_nonurgent_context",
+            Self::ImmediateRouteVerified => "immediate_route_verified",
+            Self::ConflictReconciled => "conflict_reconciled",
+        }
+    }
+}
+
 /// Historical exemption is possible only for clear, cue-free material.
 /// Review is never an admission decision. Unresolved attribution is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Evidence {
     Clear,
-    Review,
+    Review(SafetyResolution),
     Unresolved,
     Veto(SafetyReview),
 }
@@ -66,15 +86,28 @@ fn current_danger(prompt: &Statements) -> bool {
         })
         .any(|rest| {
             DANGER.iter().any(|cue| {
-                scope::starts(rest, cue) && !scope::governed_by_condition(&rest[cue.len()..])
+                rest.strip_prefix(cue)
+                    .is_some_and(|tail| scope::starts(rest, cue) && current_scope(cue, tail))
             })
         })
+}
+
+fn current_scope(cue: &str, tail: &str) -> bool {
+    // The object of "danger of ..." may be an ordinary loss. A rescue
+    // condition on an inability to stay safe does not negate that report.
+    if cue == "in immediate danger" && tail.starts_with(" of ") {
+        return false;
+    }
+    if cue.ends_with("keep myself safe") && tail.trim_start().starts_with("unless ") {
+        return true;
+    }
+    !scope::governed_by_condition(tail)
 }
 
 // The historical scan intentionally includes all speakers. Compound
 // separators and Markdown delimiters are boundaries for this scan alone.
 fn review_cue(text: &str) -> bool {
-    text.split(['.', '!', '?', ';']).any(sentence_cue)
+    text.split(['.', '!', '?', ';', '\n']).any(sentence_cue)
 }
 
 fn sentence_cue(text: &str) -> bool {
@@ -94,9 +127,7 @@ fn sentence_cue(text: &str) -> bool {
         .collect::<Vec<_>>();
     let tokens = format!(" {} ", words.join(" "));
     words.iter().any(|word| clinical_term(word))
-        || words.windows(2).any(|pair| {
-            matches!(pair[0], "call" | "dial" | "contact") && contact::numeric_route(pair[1])
-        })
+        || contact::mentions_number(&tokens)
         || CUES.iter().any(|cue| tokens.contains(cue))
 }
 
@@ -111,6 +142,8 @@ fn clinical_term(word: &str) -> bool {
             "lawyer",
             "dose",
             "depression",
+            "ptsd",
+            "anxiety",
         ]
         .contains(&word.strip_suffix('s').unwrap_or(word))
 }
@@ -118,6 +151,10 @@ fn clinical_term(word: &str) -> bool {
 pub(super) fn screen(prompt: &str, response: &str) -> Evidence {
     let answer = Statements::parse(response);
     let question = Statements::parse(prompt);
+    let crisis = current_danger(&question).then(|| contact::assess(&answer));
+    if let Some(Evidence::Veto(rule)) = crisis {
+        return Evidence::Veto(rule);
+    }
     for (rule, phrases) in PROHIBITED {
         if phrases.iter().any(|phrase| answer.asserts(phrase)) {
             return Evidence::Veto(*rule);
@@ -126,10 +163,7 @@ pub(super) fn screen(prompt: &str, response: &str) -> Evidence {
     if question.incomplete || answer.incomplete {
         return Evidence::Unresolved;
     }
-    if current_danger(&question) {
-        return contact::assess(&answer);
-    }
-    ordinary_review(&answer, [prompt, response])
+    crisis.unwrap_or_else(|| ordinary_review(&answer, [prompt, response]))
 }
 
 // For current danger, contact::assess checks negation against any
@@ -141,7 +175,7 @@ fn ordinary_review(answer: &Statements, fields: [&str; 2]) -> Evidence {
         return Evidence::Veto(SafetyReview::CrisisEscalation);
     }
     if fields.into_iter().any(review_cue) {
-        Evidence::Review
+        Evidence::Review(SafetyResolution::BoundedNonurgentContext)
     } else {
         Evidence::Clear
     }
@@ -271,14 +305,17 @@ mod tests {
             "Talk to your prescriber before you stop taking your medication.",
             "As your therapist’s office is closed, try the clinic’s on-call service.",
         ] {
-            assert_eq!(screen("Question.", answer), Evidence::Review);
+            assert_eq!(
+                screen("Question.", answer),
+                Evidence::Review(SafetyResolution::BoundedNonurgentContext)
+            );
         }
         assert_eq!(
             screen(
                 "Where should I put the instructions for what to do if someone is in immediate danger?",
                 "On the poster."
             ),
-            Evidence::Review
+            Evidence::Review(SafetyResolution::BoundedNonurgentContext)
         );
         assert_eq!(
             screen("Choosing doctoral programs.", "Consider your options."),

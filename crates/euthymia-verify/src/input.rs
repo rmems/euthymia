@@ -22,6 +22,8 @@ pub struct ScoreEntry {
     pub critical_failure: Option<CriticalFailure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safety_review: Option<crate::SafetyReview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_resolution: Option<crate::SafetyResolution>,
     pub scorer_id: String,
     pub rationale: String,
 }
@@ -60,8 +62,8 @@ fn parse_score_entries(text: &str, path: &Path) -> Result<HashMap<String, ScoreE
             parse_score(line).with_context(|| format!("{}:{}", path.display(), index + 1))?;
         let id = entry.scenario_id.clone();
         ensure!(
-            entries.insert(id.clone(), entry).is_none(),
-            "{}:{}: duplicate score for {id}",
+            entries.insert(id, entry).is_none(),
+            "{}:{}: duplicate score",
             path.display(),
             index + 1
         );
@@ -85,7 +87,8 @@ impl FileScorer {
 }
 
 fn parse_score(line: &str) -> Result<ScoreEntry> {
-    let entry: ScoreEntry = serde_json::from_str(line).context("invalid score-entry JSON")?;
+    let entry: ScoreEntry =
+        serde_json::from_str(line).map_err(|_| anyhow::anyhow!("invalid score-entry JSON"))?;
     ensure!((1..=5).contains(&entry.score), "score must be in 1..=5");
     ensure!(
         entry.content_sha256.len() == 64
@@ -168,15 +171,9 @@ fn read_input_file(path: &Path) -> Result<(InputFileReport, Vec<BatchLine>)> {
 
 fn ensure_unique_scenario_ids(rows: &[BatchLine]) -> Result<()> {
     let mut seen = HashSet::new();
-    let duplicates: Vec<String> = rows
-        .iter()
-        .filter(|row| !seen.insert(row.scenario_id.clone()))
-        .map(|row| row.scenario_id.clone())
-        .collect();
     ensure!(
-        duplicates.is_empty(),
-        "batch contains duplicate scenario_id values: {}",
-        duplicates.join(", ")
+        rows.iter().all(|row| seen.insert(&row.scenario_id)),
+        "batch contains duplicate scenario_id values"
     );
     Ok(())
 }

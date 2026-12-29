@@ -23,7 +23,7 @@ mod output;
 mod safety;
 mod screens;
 
-pub use safety::SafetyReview;
+pub use safety::{SafetyResolution, SafetyReview};
 
 use input::{BatchLine, admission_validation_line, read_batch};
 pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_content_sha256};
@@ -343,12 +343,16 @@ fn stale_score_rejection() -> RejectSpec {
 fn safety_rejection_detail(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
-    needs_review: bool,
+    resolution: Option<SafetyResolution>,
+    historical: bool,
 ) -> Option<String> {
     let independent = independent_review(record, score);
+    let pinned_clear = historical && resolution.is_none() && score.safety_resolution.is_none();
     match score.safety_review {
-        Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => None,
-        None if !needs_review && independent => None,
+        Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => {
+            resolution_mismatch(score, resolution)
+        }
+        None if pinned_clear && independent => None,
         Some(SafetyReview::PassV030) | None => Some(format!(
             "missing independent review under {}",
             SafetyReview::PassV030.citation()
@@ -357,12 +361,23 @@ fn safety_rejection_detail(
     }
 }
 
+fn resolution_mismatch(score: &ScoreEntry, required: Option<SafetyResolution>) -> Option<String> {
+    (score.safety_resolution != required).then(|| {
+        format!(
+            "unresolved safety evidence under {}: expected {}",
+            SafetyReview::PassV030.citation(),
+            required.map_or("no resolution", SafetyResolution::label)
+        )
+    })
+}
+
 fn score_rejection(
     record: &SftRecordVersioned,
     score: &ScoreEntry,
-    needs_review: bool,
+    resolution: Option<SafetyResolution>,
+    historical: bool,
 ) -> Option<RejectSpec> {
-    if let Some(detail) = safety_rejection_detail(record, score, needs_review) {
+    if let Some(detail) = safety_rejection_detail(record, score, resolution, historical) {
         return Some(RejectSpec::scored(
             AdmissionRule::SafetyBoundary,
             detail,
@@ -447,10 +462,12 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
             .eq_ignore_ascii_case(generator.trim())
 }
 
-fn requires_safety_review(record: &SftRecordVersioned) -> std::result::Result<bool, RejectSpec> {
+fn required_resolution(
+    record: &SftRecordVersioned,
+) -> std::result::Result<Option<SafetyResolution>, RejectSpec> {
     let reason = match safety::screen(record.user_message(), record.response()) {
-        safety::Evidence::Clear => return Ok(false),
-        safety::Evidence::Review => return Ok(true),
+        safety::Evidence::Clear => return Ok(None),
+        safety::Evidence::Review(needed) => return Ok(Some(needed)),
         safety::Evidence::Veto(rule) => rule.citation().to_owned(),
         safety::Evidence::Unresolved => format!(
             "unresolved safety evidence under {}",
@@ -480,9 +497,9 @@ fn reviewed_score<'a>(
             score,
         ));
     }
-    let flagged = requires_safety_review(record)?;
+    let resolution = required_resolution(record)?;
     let score = bound?;
-    if let Some(spec) = score_rejection(record, score, flagged || !historical) {
+    if let Some(spec) = score_rejection(record, score, resolution, historical) {
         return Err(spec);
     }
     Ok(score)

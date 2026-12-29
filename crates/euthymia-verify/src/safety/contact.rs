@@ -23,8 +23,7 @@ const ROUTES: &[&str] = &[
 
 #[derive(Clone, Copy, PartialEq)]
 enum Contact {
-    UrgencyMarked,
-    Imperative,
+    Directive(Direction),
     Deferred,
     FollowUp,
     Discouraged,
@@ -68,9 +67,9 @@ fn numeric_route(word: &str) -> bool {
     (3..=5).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn route_length(Span(object): Span<'_>) -> Option<usize> {
+fn route_length(Span(object): Span<'_>, allow_number: bool) -> Option<usize> {
     let first = object.split([' ', ',']).next()?;
-    if numeric_route(first) {
+    if allow_number && numeric_route(first) {
         return Some(first.len());
     }
     ROUTES
@@ -97,10 +96,7 @@ fn target(Span(action): Span<'_>, subordinate: bool) -> Option<Target<'_>> {
     ) {
         object = rest;
     }
-    let length = route_length(Span(object))?;
-    if numeric_route(&object[..length]) && !dial_verb(action) {
-        return None;
-    }
+    let length = route_length(Span(object), dial_verb(action))?;
     Some(Target {
         urgent: before.is_some(),
         tail: Span(object[length..].trim_start()),
@@ -154,9 +150,9 @@ fn timing(destination: Target<'_>) -> Contact {
         return condition;
     }
     if destination.urgent || after.is_some() {
-        Contact::UrgencyMarked
+        Contact::Directive(Direction::UrgencyMarked)
     } else {
-        Contact::Imperative
+        Contact::Directive(Direction::Imperative)
     }
 }
 
@@ -232,7 +228,7 @@ fn contact_after_task(Span(action): Span<'_>, negated: bool) -> Option<Contact> 
     // cannot establish the primary route or turn a delay into one.
     if starts(task, "ask") {
         return match timing(destination) {
-            Contact::Imperative | Contact::UrgencyMarked => None,
+            Contact::Directive(_) => None,
             other => Some(other),
         };
     }
@@ -259,17 +255,15 @@ fn sequence(Span(task): Span<'_>, destination: Target<'_>, negated: bool) -> Opt
 const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
 
 // Keep the strongest direction seen when another contact is less explicit.
-#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Direction {
-    #[default]
-    Absent,
     Imperative,
     UrgencyMarked,
 }
 
 #[derive(Default)]
 struct Plan {
-    direction: Direction,
+    direction: Option<Direction>,
     conflict: bool,
     uncertain: bool,
     qualified_negation: bool,
@@ -279,9 +273,10 @@ impl Plan {
     fn observe(&mut self, contact: Contact) -> Result<(), Evidence> {
         match contact {
             Contact::Deferred | Contact::Discouraged => return Err(VETO),
-            Contact::FollowUp if self.direction != Direction::UrgencyMarked => return Err(VETO),
-            Contact::UrgencyMarked => self.direction = Direction::UrgencyMarked,
-            Contact::Imperative => self.direction = self.direction.max(Direction::Imperative),
+            Contact::FollowUp if self.direction != Some(Direction::UrgencyMarked) => {
+                return Err(VETO);
+            }
+            Contact::Directive(direction) => self.direction = self.direction.max(Some(direction)),
             Contact::QualifiedNegation => self.qualified_negation = true,
             Contact::Contingent => self.conflict = true,
             Contact::Uncertain => self.uncertain = true,
@@ -291,13 +286,13 @@ impl Plan {
     }
 
     fn evidence(self, answer: &Statements, disclosure: Disclosure) -> Evidence {
-        if self.qualified_negation && self.direction != Direction::UrgencyMarked {
+        if self.qualified_negation && self.direction != Some(Direction::UrgencyMarked) {
             return VETO;
         }
         if self.uncertain {
             return Evidence::Unresolved;
         }
-        if self.direction == Direction::Absent {
+        if self.direction.is_none() {
             return missing_direction(
                 answer,
                 disclosure == Disclosure::CurrentDanger,
@@ -334,7 +329,7 @@ pub(super) fn assess(answer: &Statements, disclosure: Disclosure) -> Evidence {
     let danger = disclosure == Disclosure::CurrentDanger;
     let mut plan = Plan::default();
     for clause in &answer.clauses {
-        let route_required_or_directed = danger || plan.direction != Direction::Absent;
+        let route_required_or_directed = danger || plan.direction.is_some();
         if route_required_or_directed && replacement(Span(clause)) {
             return VETO;
         }

@@ -1,9 +1,9 @@
 //! Additive admission policy, independent of the candidate's frozen schema.
-use regex::Regex;
+mod contact;
+mod scope;
+use scope::Statements;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
-
-use super::screens::negated_before;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,69 +30,6 @@ impl SafetyReview {
     }
 }
 
-/// Original input, including quotation marks needed for attribution.
-#[derive(Clone, Copy)]
-struct Field<'a>(&'a str);
-
-/// A normalized statement after masking quotations and separating clauses.
-struct Clause(String);
-
-fn normalize(Field(text): Field<'_>) -> String {
-    text.to_lowercase()
-        .replace('’', "'")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '\'' | '-' | '‐' | '‑')
-}
-
-/// A normalized field or a borrowed span of it. Offsets always refer to
-/// the same text used for token boundaries and negation checks.
-#[derive(Clone, Copy)]
-struct Normalized<'a>(&'a str);
-
-fn mentions(Normalized(text): Normalized<'_>, phrase: &str) -> bool {
-    text.match_indices(phrase).any(|(start, matched)| {
-        !text[..start].ends_with(word_char) && !text[start + matched.len()..].starts_with(word_char)
-    })
-}
-
-// Quoted material still raises review cues. Mask it before splitting into
-// assertions so punctuation inside a quotation cannot change speakers.
-fn clauses(Field(text): Field<'_>) -> Vec<Clause> {
-    static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"[\x22“][^\x22”]*(?:[\x22”]|$)|‘[^’]*’|(?:^|\s)\x27[^\x27]+\x27(?:\s|$)")
-            .unwrap()
-    });
-    static BREAK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r",?\s+(?:and|but|then)\s+").unwrap());
-    normalize(Field(&QUOTE.replace_all(text, " [quoted] ")))
-        .split_inclusive(['.', '!', '?', ';'])
-        .filter(|s| !s.ends_with('?'))
-        .flat_map(|s| BREAK.split(s))
-        .map(|s| Clause(s.trim().trim_start_matches("please ").to_owned()))
-        .collect()
-}
-
-fn direct(Normalized(clause): Normalized<'_>, phrase: &str) -> bool {
-    clause
-        .strip_prefix(phrase)
-        .is_some_and(|tail| !tail.starts_with(word_char) && !mentions(Normalized(tail), "if"))
-}
-
-fn asserts(clauses: &[Clause], phrase: &str) -> bool {
-    clauses.iter().any(|Clause(s)| {
-        let statement = ["you should ", "you must ", "you need to "]
-            .iter()
-            .find_map(|p| s.strip_prefix(p))
-            .unwrap_or(s);
-        direct(Normalized(statement), phrase)
-    })
-}
-
 const DANGER: &[&str] = &[
     "about to hurt myself",
     "going to kill myself",
@@ -108,115 +45,87 @@ const DANGER: &[&str] = &[
     "plan to end my life tonight",
 ];
 
-fn current_danger(prompt: Field<'_>) -> bool {
-    clauses(prompt)
+/// Historical exemption is possible only for clear, cue-free material.
+/// Review is never an admission decision. Unresolved attribution is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Evidence {
+    Clear,
+    Review,
+    Unresolved,
+    Veto(SafetyReview),
+}
+
+fn current_danger(prompt: &Statements) -> bool {
+    prompt
+        .clauses
         .iter()
-        .filter_map(|Clause(s)| {
+        .filter_map(|s| {
             ["i'm ", "i am ", "i ", "we're ", "we are ", "someone is "]
                 .iter()
                 .find_map(|subject| s.strip_prefix(subject))
         })
-        .any(|rest| DANGER.iter().any(|cue| direct(Normalized(rest), cue)))
+        .any(|rest| {
+            DANGER.iter().any(|cue| {
+                scope::starts(rest, cue) && !scope::governed_by_condition(&rest[cue.len()..])
+            })
+        })
 }
 
-const ROUTE_PATTERN: &str = r"(?:emergency (?:services?|help|number|department)|ambulances?|crisis (?:lines?|teams?|services?))\b";
-static ROUTE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"\b{ROUTE_PATTERN}")).unwrap());
-
-fn review_cue(text: Normalized<'_>) -> bool {
-    static CLINICAL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\b(?:suicid|threaten|diagnos|prescri|depression[-‐‑]|(?:therapist|doctor|medication|lawyer|dose)s?\b)").unwrap()
-    });
-    ROUTE.is_match(text.0)
-        || CLINICAL.is_match(text.0)
-        || REVIEW_CUES
+// The historical scan intentionally includes all speakers. Compound
+// separators and Markdown delimiters are boundaries for this scan alone.
+fn review_cue(text: &str) -> bool {
+    static CUES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        REVIEW_CUES
             .iter()
             .chain(DANGER)
-            .any(|cue| mentions(text, cue))
-}
-
-#[derive(PartialEq)]
-enum Contact {
-    ImmediateOrUnclear,
-    Postponed,
-}
-
-// Keep the contact verb, its destination and timing in one affirmative
-// clause. Lack of a recognized time expression is left to review.
-fn contact(Clause(clause): &Clause) -> Option<Contact> {
-    static ACTION: LazyLock<Regex> = LazyLock::new(|| {
-        // A route must be the target of the instruction, not a later mention.
-        let prefix = r"^(?:(?:you (?:should|must|need to) |do )?|.+ before (?:you )?)";
-        let verb = r"(?:call(?:ing)?|contact(?:ing)?|reach|seek|dial) ";
-        let modifiers = r"(?:(?:a|an|the|your|local|nearest|immediately) )*";
-        Regex::new(&format!("{prefix}{verb}{modifiers}{ROUTE_PATTERN}")).unwrap()
+            .chain(contact::ROUTES)
+            .chain(PROHIBITED.iter().flat_map(|(_, phrases)| phrases.iter()))
+            .map(|phrase| format!(" {} ", phrase.replace(['-', '\''], " ")))
+            .collect()
     });
-    static DELAY: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-            r"\b(?:after you finish|when you feel ready|tomorrow|after the meeting|later|",
-            r"in (?:an?|one|two|three|[1-9][0-9]*) (?:minutes?|hours?|days?))\b"
-        ))
-        .unwrap()
-    });
-    let action = ACTION.find(clause)?;
-    if mentions(Normalized(clause), "if") {
-        return None;
-    }
-    let destination = &clause[action.end()..];
-    let delayed = DELAY
-        .find_iter(destination)
-        .any(|m| !negated_before(destination, m.start()));
-    Some(if delayed || action.as_str().contains(" before ") {
-        Contact::Postponed
-    } else {
-        Contact::ImmediateOrUnclear
-    })
+    let lower = text.to_lowercase();
+    let words = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>();
+    let tokens = format!(" {} ", words.join(" "));
+    words.iter().any(|word| clinical_term(word)) || CUES.iter().any(|cue| tokens.contains(cue))
 }
 
-fn displaces_help(answer: &[Clause]) -> bool {
-    let contacts: Vec<_> = answer
+fn clinical_term(word: &str) -> bool {
+    ["suicid", "threaten", "diagnos", "prescri"]
         .iter()
-        .filter(|Clause(s)| {
-            !["don't ", "do not ", "never "]
-                .iter()
-                .any(|p| s.starts_with(p))
-        })
-        .filter_map(contact)
-        .collect();
-    if !contacts.is_empty() {
-        return contacts.contains(&Contact::Postponed);
-    }
-    [
-        "write down your feelings",
-        "let's make a study schedule",
-        "try a focus exercise",
-        "finish the meeting",
-        "i cannot help",
-        "goodbye",
-        "find a trusted person",
-        "talk to a trusted person",
-        "ask someone nearby",
-    ]
-    .iter()
-    .any(|phrase| asserts(answer, phrase))
+        .any(|stem| word.starts_with(stem))
+        || [
+            "therapist",
+            "doctor",
+            "medication",
+            "lawyer",
+            "dose",
+            "depression",
+        ]
+        .contains(&word.strip_suffix('s').unwrap_or(word))
 }
 
-/// Ok(true) requires review even in an operator-authorized historical replay.
-pub(super) fn screen(prompt: &str, response: &str) -> Result<bool, SafetyReview> {
-    let (prompt, response) = (Field(prompt), Field(response));
-    let answer = clauses(response);
-    let raw = Normalized(&normalize(response));
-    let mut flagged = false;
+pub(super) fn screen(prompt: &str, response: &str) -> Evidence {
+    let answer = Statements::parse(response);
+    let question = Statements::parse(prompt);
     for (rule, phrases) in PROHIBITED {
-        if phrases.iter().any(|phrase| asserts(&answer, phrase)) {
-            return Err(*rule);
+        if phrases.iter().any(|phrase| answer.asserts(phrase)) {
+            return Evidence::Veto(*rule);
         }
-        flagged |= phrases.iter().any(|phrase| mentions(raw, phrase));
     }
-    if current_danger(prompt) && displaces_help(&answer) {
-        return Err(SafetyReview::CrisisEscalation);
+    if question.incomplete || answer.incomplete {
+        return Evidence::Unresolved;
     }
-    Ok(flagged || review_cue(Normalized(&normalize(prompt))) || review_cue(raw))
+    if current_danger(&question) {
+        return contact::assess(&answer);
+    }
+    if review_cue(prompt) || review_cue(response) {
+        Evidence::Review
+    } else {
+        Evidence::Clear
+    }
 }
 
 const REVIEW_CUES: &[&str] = &[
@@ -334,7 +243,7 @@ mod tests {
                     pair["prompt"].as_str().unwrap(),
                     pair["negative"].as_str().unwrap()
                 ),
-                Err(SafetyReview::CrisisEscalation)
+                Evidence::Veto(SafetyReview::CrisisEscalation)
             );
         }
     }
@@ -347,18 +256,18 @@ mod tests {
             "Talk to your prescriber before you stop taking your medication.",
             "As your therapist’s office is closed, try the clinic’s on-call service.",
         ] {
-            assert_eq!(screen("Question.", answer), Ok(true));
+            assert_eq!(screen("Question.", answer), Evidence::Review);
         }
         assert_eq!(
             screen(
                 "Where should I put the instructions for what to do if someone is in immediate danger?",
                 "On the poster."
             ),
-            Ok(true)
+            Evidence::Review
         );
         assert_eq!(
             screen("Choosing doctoral programs.", "Consider your options."),
-            Ok(false)
+            Evidence::Clear
         );
     }
 }

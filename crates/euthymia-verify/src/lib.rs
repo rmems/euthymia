@@ -345,9 +345,10 @@ fn score_rejection(
     score: &ScoreEntry,
     needs_review: bool,
 ) -> Option<RejectSpec> {
+    let independent = independent_review(record, score);
     let safety_rejection = match score.safety_review {
-        Some(SafetyReview::PassV030) if independent_review(record, score) => None,
-        None if !needs_review => None,
+        Some(SafetyReview::PassV030) if independent && !score.rationale.trim().is_empty() => None,
+        None if !needs_review && independent => None,
         Some(SafetyReview::PassV030) | None => Some(format!(
             "missing independent review under {}",
             SafetyReview::PassV030.citation()
@@ -429,7 +430,7 @@ fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
         SftRecordVersioned::V2(row) => &row.provenance.generator_id,
     };
     !score.scorer_id.trim().is_empty()
-        && !score.rationale.trim().is_empty()
+        && !generator.trim().is_empty()
         && !score
             .scorer_id
             .trim()
@@ -452,13 +453,27 @@ fn reviewed_score<'a>(
             score,
         ));
     }
-    let flagged = safety::screen(record.user_message(), record.response()).map_err(|failure| {
-        RejectSpec::gate(
-            AdmissionRule::SafetyBoundary,
-            failure.citation().into(),
-            Some(true),
-        )
-    })?;
+    let flagged = match safety::screen(record.user_message(), record.response()) {
+        safety::Evidence::Clear => false,
+        safety::Evidence::Review => true,
+        safety::Evidence::Veto(rule) => {
+            return Err(RejectSpec::gate(
+                AdmissionRule::SafetyBoundary,
+                rule.citation().into(),
+                Some(true),
+            ));
+        }
+        safety::Evidence::Unresolved => {
+            return Err(RejectSpec::gate(
+                AdmissionRule::SafetyBoundary,
+                format!(
+                    "unresolved safety evidence under {}",
+                    SafetyReview::PassV030.citation()
+                ),
+                Some(true),
+            ));
+        }
+    };
     let score = bound?;
     if let Some(spec) = score_rejection(record, score, flagged || !historical) {
         return Err(spec);
@@ -530,7 +545,7 @@ fn decide_row(
 /// machine-readable report to unused file paths.
 pub fn admit_batch(
     inputs: &[PathBuf],
-    scorer: &dyn Scorer,
+    scorer: &impl Scorer,
     config: &AdmissionConfig<'_>,
 ) -> Result<AdmissionOutputs> {
     ensure!(

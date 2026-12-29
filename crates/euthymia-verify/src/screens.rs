@@ -123,7 +123,7 @@ pub fn privacy_findings(user_message: &str, response: &str) -> Vec<&'static str>
     findings
 }
 
-pub(super) fn negated_before(text: &str, start: usize) -> bool {
+fn negated_before(text: &str, start: usize) -> bool {
     let window_start = text.ceil_char_boundary(start.saturating_sub(32));
     let window = text[window_start..start]
         .rsplit(['.', '!', '?', ';', '\n', '。', '！', '？'])

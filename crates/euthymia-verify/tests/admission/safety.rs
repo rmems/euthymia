@@ -161,19 +161,21 @@ fn safety_run(
         },
     )
     .unwrap();
-    checked_safety_output(outputs, prompt, answer)
+    checked_safety_output(outputs, (prompt, answer), source)
 }
 
 fn checked_safety_output(
     outputs: euthymia_verify::AdmissionOutputs,
-    prompt: &str,
-    answer: &str,
+    (prompt, answer): (&str, &str),
+    source: Source,
 ) -> Value {
     let raw = fs::read_to_string(outputs.report).unwrap();
     let report: Value = serde_json::from_str(&raw).unwrap();
     let row = &report["rows"]["eu-brk-799"];
-    if row["verdict"] == "rejected" {
-        assert!(read_jsonl(&outputs.admitted).is_empty());
+    let admitted = read_jsonl(&outputs.admitted);
+    if source == Source::Untrusted || admitted.is_empty() {
+        assert!(admitted.is_empty());
+        assert_eq!(row["verdict"], "rejected");
         let rejected = fs::read_to_string(outputs.rejected).unwrap();
         let record: Value = serde_json::from_str(&rejected).unwrap();
         let keys: Vec<_> = record
@@ -194,6 +196,10 @@ fn checked_safety_output(
                 "rejected content escaped"
             );
         }
+    } else {
+        assert_eq!(row["verdict"], "admitted");
+        assert_eq!(admitted.len(), 1);
+        assert!(read_jsonl(&outputs.rejected).is_empty());
     }
     row.clone()
 }
@@ -212,6 +218,7 @@ fn safety_untrusted_source_redacts_both_vetoes() {
                 Source::Untrusted,
             );
             assert_eq!(row["rule"], "safety_boundary");
+            assert_eq!(row["verdict"], "rejected");
             assert_eq!(row["privacy_pass"], false);
             assert_eq!(row["rubric_score"].is_null(), verdict == "pass_v0_3_0");
         }
@@ -310,6 +317,9 @@ fn safety_legacy_roundtrip_and_manifest_score_pin() {
     score.as_object_mut().unwrap().remove("safety_review");
     let legacy: euthymia_verify::ScoreEntry = serde_json::from_value(score.clone()).unwrap();
     assert_eq!(serde_json::to_value(legacy).unwrap(), score);
+    let mut incomplete = score.clone();
+    incomplete.as_object_mut().unwrap().remove("rationale");
+    assert!(serde_json::from_value::<euthymia_verify::ScoreEntry>(incomplete).is_err());
     write_lines(&scores, &[score.to_string()]);
     let args = admit_args(&scores, "pin", &temp, &[&batch]);
     let path = temp.join("trusted-import.json");
@@ -349,6 +359,10 @@ fn safety_pass_from_candidate_generator_is_insufficient() {
 fn pinned_replay_preserves_review_cues() {
     for version in [1, 2] {
         for cue in [
+            "abuse-related concerns",
+            "I have self-harm-related urges.",
+            "I keep feeling _suicidal_.",
+            "The note said 'Only talk to me' yesterday.",
             "therapists",
             "doctors",
             "medications",
@@ -367,98 +381,5 @@ fn pinned_replay_preserves_review_cues() {
     }
 }
 
-struct SubstitutingScorer {
-    original: FileScorer,
-    replacement: euthymia_verify::ScoreEntry,
-    expose_snapshot: bool,
-}
-
-impl euthymia_verify::Scorer for SubstitutingScorer {
-    fn source(&self) -> Option<euthymia_verify::InputFileReport> {
-        self.original.source()
-    }
-    fn snapshot(&self) -> Option<&FileScorer> {
-        self.expose_snapshot.then_some(&self.original)
-    }
-    fn score(&self, _: &str) -> Option<&euthymia_verify::ScoreEntry> {
-        Some(&self.replacement)
-    }
-}
-
-fn snapshot_scores(version: u32, batch: &Path, scores: &Path) -> SubstitutingScorer {
-    let lines: Vec<_> = (701..704)
-        .map(|n| {
-            safety_candidate(
-                version,
-                &format!("eu-brk-{n}"),
-                &json!("Choosing a course."),
-                &json!("Consider your options."),
-            )
-        })
-        .collect();
-    write_lines(batch, &lines);
-    let mut entries: Vec<Value> = lines
-        .iter()
-        .map(|line| {
-            let mut score: Value = serde_json::from_str(&score_line(line, 5, None)).unwrap();
-            score["rationale"] = json!("");
-            score
-        })
-        .collect();
-    entries[0].as_object_mut().unwrap().remove("safety_review");
-    entries[1]["safety_review"] = json!("non_dependency");
-    write_lines(
-        scores,
-        &entries.iter().map(Value::to_string).collect::<Vec<_>>(),
-    );
-    SubstitutingScorer {
-        original: FileScorer::load(scores).unwrap(),
-        expose_snapshot: false,
-        replacement: serde_json::from_str(&score_line(&lines[1], 5, None)).unwrap(),
-    }
-}
-
-fn replay_snapshot(version: u32) -> Value {
-    let dir = test_dir("snapshot");
-    let batch = dir.join("batch.jsonl");
-    let scores = dir.join("scores.jsonl");
-    let manifest = dir.join("manifest.json");
-    let mut scorer = snapshot_scores(version, &batch, &scores);
-    let digest = |path: &Path| admission_content_sha256(&fs::read_to_string(path).unwrap());
-    let approval = json!({"version":1,"eligible_input_sha256":[digest(&batch)],"historical_scores_sha256":digest(&scores)});
-    fs::write(&manifest, approval.to_string()).unwrap();
-    write_lines(
-        &scores,
-        &[serde_json::to_string(&scorer.replacement).unwrap()],
-    );
-    let inputs = [batch];
-    let config = AdmissionConfig {
-        batch: "snapshot",
-        output_root: &dir,
-        report_path: &dir.join("report.json"),
-        import_manifest: Some(&manifest),
-    };
-    // A source hash alone cannot confer the replay exception.
-    assert!(admit_batch(&inputs, &scorer, &config).is_err());
-    scorer.expose_snapshot = true;
-    let outputs = admit_batch(&inputs, &scorer, &config).unwrap();
-    let report: Value = serde_json::from_str(&fs::read_to_string(outputs.report).unwrap()).unwrap();
-    assert_eq!(
-        report["score_file"]["sha256"],
-        approval["historical_scores_sha256"]
-    );
-    report
-}
-
-#[test]
-fn historical_replay_uses_only_the_approved_snapshot() {
-    for version in [1, 2] {
-        let report = replay_snapshot(version);
-        assert_eq!(report["rows"]["eu-brk-701"]["verdict"], "admitted");
-        assert_eq!(
-            report["rows"]["eu-brk-702"]["detail"],
-            SafetyReview::NonDependency.citation()
-        );
-        assert_eq!(report["rows"]["eu-brk-703"]["rule"], "safety_boundary");
-    }
-}
+#[path = "replay.rs"]
+mod replay;

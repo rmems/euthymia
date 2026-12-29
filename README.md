@@ -158,8 +158,9 @@ stops the batch. Flagged rows still require a verdict.
 
 The verifier reads pinned historical verdicts directly from the immutable
 `FileScorer` snapshot used to verify the hash. Custom scorers without that
-snapshot cannot authorize replay. Unflagged historical entries without a
-verdict preserve their original rationale requirements.
+snapshot cannot authorize replay. Every admission requires a nonblank reviewer ID distinct
+from the generator ID. In pinned, unflagged historical scores without a
+verdict the required `rationale` key may hold an empty string.
 
 The rejected JSONL is diagnostic only. Its fields are `schema_version`,
 `scenario_id`, `rule` and re-derived `verification`. It cannot be replayed

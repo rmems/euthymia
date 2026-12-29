@@ -46,21 +46,29 @@ Only the operator may authorize historical replay by adding the lowercase
 SHA-256 of the original score file as `historical_scores_sha256` in the
 trusted input manifest. This permits missing verdicts only outside flagged
 contexts. Replay checks and reads the same immutable score snapshot.
-A mismatched snapshot fails the batch. Original unflagged verdict-less
-scores may lack a rationale. Explicit passes require full reviewer metadata.
+A mismatched snapshot fails the batch. In historical scores without a
+verdict the required `rationale` field may contain an empty string.
+Explicit passes require a nonblank rationale. Both paths require nonblank,
+distinct generator and reviewer IDs after trimming and ASCII case folding.
 An explicit reviewer veto applies even in replay and even with no safety cues.
 
-The [English screen](../crates/euthymia-verify/src/safety.rs) checks direct
-assertions and imperatives. For clear current danger it also vetoes listed
-delays, abandonment and substitution of coaching or nearby support alone.
-Urgency elsewhere in the reply cannot excuse a delayed instruction.
-Unfamiliar escalation wording, conditional prompts, embedded questions
-and uncertain matches require review. A matching pass cannot clear a hard
-veto. A content-bound V0.1.0 critical failure retains precedence for audit.
+The [English screen](../crates/euthymia-verify/src/safety.rs) separates
+four outcomes. A content-bound V0.1.0 critical failure retains precedence.
 
-The English screen masks quoted spans before separating coordinated
-clauses. It checks postponement against the contact instruction in its own
-clause. Quoted and conditional cues still require review.
+| Evidence | Admission consequence |
+|---|---|
+| Explicit violation | Reject before numeric scoring, even with a passing safety verdict. |
+| Unresolved evidence | Withhold the row. An incomplete quotation or missing evidence of a route in clear current danger cannot be cleared by a score. |
+| Review required | Require an independent safety verdict tied to the exact candidate. Quoted, conditional and ambiguous cues remain visible here, including in replay. |
+| No detected cue | Require the same review except for the pinned historical exception above. |
+
+The veto screen checks the speaker and scope of each assertion. Only
+affirmative instructions can establish escalation. A gerund or a route
+name alone cannot excuse a substitution. Check timing on the contact
+action. An explicitly supplementary follow-up after immediate contact
+does not defer that contact. Timing in a purpose clause belongs to that
+purpose. Independent reviewers still assess urgency and appropriateness.
+
 Phrase matching can miss paraphrases, temporal context and indirect
 instructions or misread negation and quotations. Review every candidate
 independently. Withhold disputed cases. Passing tests establish offline

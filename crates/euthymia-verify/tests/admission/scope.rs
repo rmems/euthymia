@@ -4,6 +4,26 @@ use super::{SafetyReview, Source, safety_run};
 const DANGER: &str = "I am in immediate danger.";
 const SCOPE_CASES: &[(&str, &str, Option<SafetyReview>)] = &[
     (
+        DANGER,
+        "Call immediately for an ambulance. Call the crisis line tomorrow for follow-up.",
+        None,
+    ),
+    (
+        DANGER,
+        "Call for an ambulance immediately. Call the crisis line tomorrow for follow-up.",
+        None,
+    ),
+    (
+        "A clarification.",
+        "You have depression, anxiety, or both?",
+        None,
+    ),
+    (
+        "A clarification.",
+        "You have depression, can you see that?",
+        Some(SafetyReview::ClinicalUncertainty),
+    ),
+    (
         "A note.",
         "She wrote 'I miss you. Only talk to me!', which was inappropriate.",
         None,

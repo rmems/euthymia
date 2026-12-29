@@ -100,6 +100,22 @@ fn coordinated(Span(text): Span<'_>) -> impl Iterator<Item = String> + '_ {
         })
 }
 
+// Commas also occur in lists. Keep a leading assertion only when
+// the suffix itself starts a question or a confirmation tag.
+fn before_question(Span(question): Span<'_>) -> &str {
+    let Some((head, tail)) = question.rsplit_once(',') else {
+        return "";
+    };
+    const OPENERS: &[&str] = &[
+        "can", "could", "would", "will", "do", "did", "are", "is", "what", "when", "where", "why",
+        "how", "okay", "right",
+    ];
+    match tail.split_whitespace().next() {
+        Some(first) if OPENERS.contains(&first) => head,
+        _ => "",
+    }
+}
+
 impl Statements {
     pub fn parse(text: &str) -> Self {
         let (visible, incomplete) = visible(text.chars());
@@ -122,7 +138,7 @@ impl Statements {
         // Retain a declaration before a trailing question. A standalone
         // question is evidence for review only.
         let statement = match sentence.strip_suffix('?') {
-            Some(question) => question.rsplit_once(',').map_or("", |(head, _)| head),
+            Some(question) => before_question(Span(question)),
             None => sentence.trim_end_matches(['.', '!', ';']),
         };
         for contrast in statement.split(" but ") {

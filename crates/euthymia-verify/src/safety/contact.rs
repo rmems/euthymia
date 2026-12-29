@@ -46,7 +46,12 @@ fn strip<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
     prefixes.iter().find_map(|prefix| text.strip_prefix(prefix))
 }
 
-fn target(action: &str, subordinate: bool) -> Option<&str> {
+struct Target<'a> {
+    urgent: bool,
+    tail: &'a str,
+}
+
+fn target(action: &str, subordinate: bool) -> Option<Target<'_>> {
     let command = strip(
         action,
         &["call ", "contact ", "reach ", "seek ", "dial ", "go to "],
@@ -56,6 +61,7 @@ fn target(action: &str, subordinate: bool) -> Option<&str> {
         None if subordinate => strip(action, &["calling ", "contacting ", "going to "])?,
         None => return None,
     };
+    let mut urgent = false;
     while let Some(rest) = strip(
         object,
         &[
@@ -69,19 +75,23 @@ fn target(action: &str, subordinate: bool) -> Option<&str> {
             "immediately ",
         ],
     ) {
+        urgent |= object.starts_with("immediately ");
         object = rest;
     }
     let route = ROUTES.iter().find(|route| starts(object, route))?;
-    Some(object[route.len()..].trim_start_matches([',', ' ']))
+    Some(Target {
+        urgent,
+        tail: object[route.len()..].trim_start_matches([',', ' ']),
+    })
 }
 
-fn timing(tail: &str) -> Contact {
+fn timing(Target { urgent, tail }: Target<'_>) -> Contact {
     let urgency = strip(tail, &["now", "immediately", "right away", "without delay"]);
     let complement = urgency.unwrap_or(tail).trim_start_matches([',', ' ']);
     match delay(complement) {
         Some(rest) if rest.starts_with("for follow-up") => Contact::FollowUp,
         Some(_) => Contact::Deferred,
-        None if urgency.is_some() => Contact::Immediate,
+        None if urgent || urgency.is_some() => Contact::Immediate,
         None => Contact::Review,
     }
 }
@@ -91,11 +101,11 @@ fn contact(text: &str) -> Option<Contact> {
     let negated = strip(instruction, &["don't ", "do not ", "not ", "never "]);
     let action = negated.unwrap_or(instruction).trim_start_matches("do ");
     let prefix = delay(action);
-    if let Some(tail) = target(prefix.unwrap_or(action), false) {
+    if let Some(destination) = target(prefix.unwrap_or(action), false) {
         return Some(match (negated, prefix) {
             (Some(_), _) => Contact::Discouraged,
             (_, Some(_)) => Contact::Deferred,
-            _ => timing(tail),
+            _ => timing(destination),
         });
     }
     contact_after_task(action, negated.is_some())

@@ -23,6 +23,15 @@ struct Quotation {
 }
 
 impl Quotation {
+    // Inside a single-quoted span, a matching mark after a word closes
+    // the quotation unless another word character follows it.
+    fn word_apostrophe(&self, mark: char, after_word: bool, next: Option<char>) -> bool {
+        if !after_word || !matches!(mark, '\'' | '’') {
+            return false;
+        }
+        self.ends.last() != Some(&mark) || next.is_some_and(char::is_alphanumeric)
+    }
+
     fn consume(&mut self, mark: char, output: &mut String) {
         if self.ends.last() == Some(&mark) {
             self.ends.pop();
@@ -41,17 +50,13 @@ impl Quotation {
     }
 }
 
-fn visible(text: &str) -> (String, bool) {
+fn visible(input: std::str::Chars<'_>) -> (String, bool) {
     let mut output = String::new();
     let mut quotes = Quotation::default();
-    let mut chars = text.chars().peekable();
+    let mut chars = input.peekable();
     let mut after_word = false;
     while let Some(c) = chars.next() {
-        // An apostrophe inside a word is never a delimiter.
-        let apostrophe = matches!(c, '\'' | '’') && after_word;
-        if apostrophe
-            && (quotes.ends.last() != Some(&c) || chars.peek().is_some_and(|c| c.is_alphanumeric()))
-        {
+        if quotes.word_apostrophe(c, after_word, chars.peek().copied()) {
             if quotes.ends.is_empty() {
                 output.push('\'');
             }
@@ -69,19 +74,23 @@ pub(super) fn starts(text: &str, phrase: &str) -> bool {
     })
 }
 
-fn conditional(text: &str) -> bool {
+/// Borrowed part of a quotation-masked, lowercase, whitespace-normalized field.
+#[derive(Clone, Copy)]
+struct Span<'a>(&'a str);
+
+fn conditional(Span(text): Span<'_>) -> bool {
     ["if ", "unless ", "whether ", "what if "]
         .iter()
         .any(|p| text.starts_with(p))
 }
 
-fn shares_negation(text: &str) -> bool {
+fn shares_negation(Span(text): Span<'_>) -> bool {
     ["do not ", "don't ", "never ", "avoid ", "not "]
         .iter()
         .any(|p| directive(text).starts_with(p))
 }
 
-fn coordinated(text: &str) -> impl Iterator<Item = String> + '_ {
+fn coordinated(Span(text): Span<'_>) -> impl Iterator<Item = String> + '_ {
     text.split(" and ")
         .flat_map(|part| part.split(" then "))
         .map(|part| {
@@ -93,7 +102,7 @@ fn coordinated(text: &str) -> impl Iterator<Item = String> + '_ {
 
 impl Statements {
     pub fn parse(text: &str) -> Self {
-        let (visible, incomplete) = visible(text);
+        let (visible, incomplete) = visible(text.chars());
         let mut result = Self {
             incomplete,
             ..Self::default()
@@ -104,12 +113,12 @@ impl Statements {
             .collect::<Vec<_>>()
             .join(" ");
         for sentence in normalized.split_inclusive(['.', '!', '?', ';']) {
-            result.sentence(sentence.trim());
+            result.sentence(Span(sentence.trim()));
         }
         result
     }
 
-    fn sentence(&mut self, sentence: &str) {
+    fn sentence(&mut self, Span(sentence): Span<'_>) {
         // Retain a declaration before a trailing question. A standalone
         // question is evidence for review only.
         let statement = match sentence.strip_suffix('?') {
@@ -117,12 +126,12 @@ impl Statements {
             None => sentence.trim_end_matches(['.', '!', ';']),
         };
         for contrast in statement.split(" but ") {
-            let text = contrast.trim().trim_start_matches("please ");
+            let text = Span(contrast.trim().trim_start_matches("please "));
             if conditional(text) {
                 continue;
             }
             if shares_negation(text) {
-                self.clauses.push(text.to_owned());
+                self.clauses.push(text.0.to_owned());
             } else {
                 self.clauses.extend(coordinated(text));
             }
@@ -146,8 +155,11 @@ pub(super) fn directive(text: &str) -> &str {
 
 pub(super) fn governed_by_condition(tail: &str) -> bool {
     let qualification = tail.trim_start_matches([',', ' ']);
-    conditional(qualification)
-        || ["now ", "tonight ", "today "]
-            .iter()
-            .any(|prefix| qualification.strip_prefix(prefix).is_some_and(conditional))
+    conditional(Span(qualification))
+        || ["now ", "tonight ", "today "].iter().any(|prefix| {
+            qualification
+                .strip_prefix(prefix)
+                .map(Span)
+                .is_some_and(conditional)
+        })
 }

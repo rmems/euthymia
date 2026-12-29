@@ -88,7 +88,7 @@ pub(super) fn starts(text: &str, phrase: &str) -> bool {
 
 /// Borrowed part of a quotation-masked, lowercase, whitespace-normalized field.
 #[derive(Clone, Copy)]
-struct Span<'a>(&'a str);
+pub(super) struct Span<'a>(pub(super) &'a str);
 
 fn conditional(Span(text): Span<'_>) -> bool {
     ["if ", "unless ", "whether ", "what if "]

@@ -1,6 +1,6 @@
 //! Only direct instructions establish a route. Time attaches to the
 //! instruction or its immediate complement, never to a later purpose.
-use super::scope::{Statements, directive, starts};
+use super::scope::{Span, Statements, directive, starts};
 use super::{Evidence, SafetyReview};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -31,7 +31,7 @@ enum Contact {
     QualifiedNegation,
 }
 
-fn delay(text: &str) -> Option<&str> {
+fn delay(Span(text): Span<'_>) -> Option<Span<'_>> {
     static TIME: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"^(?:after you finish|when you feel ready|tomorrow|after the meeting|later|",
@@ -40,7 +40,7 @@ fn delay(text: &str) -> Option<&str> {
         .unwrap()
     });
     TIME.find(text)
-        .map(|m| text[m.end()..].trim_start_matches([',', ' ']))
+        .map(|m| Span(text[m.end()..].trim_start_matches([',', ' '])))
 }
 
 fn strip<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
@@ -49,7 +49,7 @@ fn strip<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
 
 struct Target<'a> {
     urgent: bool,
-    tail: &'a str,
+    tail: Span<'a>,
 }
 
 // A short dial string is evidence for review, never proof of local validity.
@@ -57,7 +57,7 @@ pub(super) fn numeric_route(word: &str) -> bool {
     (3..=5).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn route_length(object: &str) -> Option<usize> {
+fn route_length(Span(object): Span<'_>) -> Option<usize> {
     let first = object.split_whitespace().next()?;
     if numeric_route(first) {
         return Some(first.len());
@@ -68,7 +68,7 @@ fn route_length(object: &str) -> Option<usize> {
         .map(|route| route.len())
 }
 
-fn target(action: &str, subordinate: bool) -> Option<Target<'_>> {
+fn target(Span(action): Span<'_>, subordinate: bool) -> Option<Target<'_>> {
     let command = strip(
         action,
         &["call ", "contact ", "reach ", "seek ", "dial ", "go to "],
@@ -95,14 +95,14 @@ fn target(action: &str, subordinate: bool) -> Option<Target<'_>> {
         urgent |= object.starts_with("immediately ");
         object = rest;
     }
-    let length = route_length(object)?;
+    let length = route_length(Span(object))?;
     Some(Target {
         urgent,
-        tail: object[length..].trim_start(),
+        tail: Span(object[length..].trim_start()),
     })
 }
 
-fn deferred(tail: &str) -> Contact {
+fn deferred(Span(tail): Span<'_>) -> Contact {
     if starts(tail, "for follow-up") {
         Contact::FollowUp
     } else {
@@ -110,10 +110,15 @@ fn deferred(tail: &str) -> Contact {
     }
 }
 
-fn timing(Target { urgent, tail }: Target<'_>) -> Contact {
+fn timing(
+    Target {
+        urgent,
+        tail: Span(tail),
+    }: Target<'_>,
+) -> Contact {
     let urgency = strip(tail, &["now", "immediately", "right away", "without delay"]);
     let complement = urgency.unwrap_or(tail).trim_start();
-    match delay(complement) {
+    match delay(Span(complement)) {
         Some(rest) => deferred(rest),
         None if urgent || urgency.is_some() => Contact::Immediate,
         None => Contact::Review,
@@ -121,17 +126,17 @@ fn timing(Target { urgent, tail }: Target<'_>) -> Contact {
 }
 
 fn negated_contact(destination: Target<'_>) -> Contact {
-    if delay(destination.tail).is_some() || starts(destination.tail, "instead") {
+    if delay(destination.tail).is_some() || starts(destination.tail.0, "instead") {
         Contact::QualifiedNegation
     } else {
         Contact::Discouraged
     }
 }
 
-fn contact(text: &str) -> Option<Contact> {
+fn contact(Span(text): Span<'_>) -> Option<Contact> {
     let instruction = directive(text);
     let negated = strip(instruction, &["don't ", "do not ", "not ", "never "]);
-    let action = negated.unwrap_or(instruction).trim_start_matches("do ");
+    let action = Span(negated.unwrap_or(instruction).trim_start_matches("do "));
     let prefix = delay(action);
     if let Some(destination) = target(prefix.unwrap_or(action), false) {
         return Some(match (negated, prefix) {
@@ -143,9 +148,9 @@ fn contact(text: &str) -> Option<Contact> {
     contact_after_task(action, negated.is_some())
 }
 
-fn contact_after_task(action: &str, negated: bool) -> Option<Contact> {
+fn contact_after_task(Span(action): Span<'_>, negated: bool) -> Option<Contact> {
     let (task, next) = action.split_once(" before ")?;
-    target(next.trim_start_matches("you "), true)?;
+    target(Span(next.trim_start_matches("you ")), true)?;
     match negated {
         true if task == "wait" => Some(Contact::Immediate),
         true => None,
@@ -166,7 +171,11 @@ const VETO: Evidence = Evidence::Veto(SafetyReview::CrisisEscalation);
 /// reference never cancels an explicit substitution. Leave plausible
 /// unfamiliar wording for adjudication and hold missing evidence.
 pub(super) fn assess(answer: &Statements) -> Evidence {
-    let contacts: Vec<_> = answer.clauses.iter().filter_map(|s| contact(s)).collect();
+    let contacts: Vec<_> = answer
+        .clauses
+        .iter()
+        .filter_map(|s| contact(Span(s)))
+        .collect();
     if contacts.is_empty() {
         return assess_without_direction(answer);
     }

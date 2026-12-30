@@ -2,7 +2,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use euthymia_schema::{
-    agoge_admission::{SftHandoff, verified_sft_partition_pins},
+    agoge_admission::{SftHandoff, verified_training_partition_pins},
     benchmark::PinnedFile,
 };
 
@@ -28,22 +28,35 @@ struct Args {
     /// On success, print the verified train and validation JSONL digests as JSON.
     #[arg(long)]
     print_partition_pins: bool,
+    /// Independently reviewed, canonical Agoge frozen split manifest for native training.
+    #[arg(long, requires = "split_manifest_sha256")]
+    split_manifest: Option<PathBuf>,
+    #[arg(long, requires = "split_manifest")]
+    split_manifest_sha256: Option<String>,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    match verified_sft_partition_pins(SftHandoff {
-        manifest: PinnedFile {
-            path: &args.manifest,
-            sha256: &args.manifest_sha256,
+    let split = args
+        .split_manifest
+        .as_deref()
+        .zip(args.split_manifest_sha256.as_deref())
+        .map(|(path, sha256)| PinnedFile { path, sha256 });
+    match verified_training_partition_pins(
+        SftHandoff {
+            manifest: PinnedFile {
+                path: &args.manifest,
+                sha256: &args.manifest_sha256,
+            },
+            admitted: &args.admitted,
+            admission_report: &args.admission_report,
+            rights_evidence: &args.rights_evidence,
+            benchmark_membership: &args.benchmark_membership,
+            train: &args.train,
+            validation: &args.validation,
         },
-        admitted: &args.admitted,
-        admission_report: &args.admission_report,
-        rights_evidence: &args.rights_evidence,
-        benchmark_membership: &args.benchmark_membership,
-        train: &args.train,
-        validation: &args.validation,
-    }) {
+        split,
+    ) {
         Ok(pins) => {
             if args.print_partition_pins {
                 println!("{}", serde_json::json!(pins));

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class SftHandoff:
+class Handoff:
     manifest: Path
     manifest_sha256: str
     admitted: Path
@@ -32,9 +32,12 @@ class SftHandoff:
     train: Path
     validation: Path
 
-    def partition_pins(self, verifier: str | Path) -> dict[str, str]:
-        executable = _verifier_executable(verifier)
-        command = [str(executable), "--print-partition-pins"]
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> Handoff:
+        return cls(**{field.name: getattr(args, field.name) for field in fields(cls)})
+
+    def verify(self, verifier: str | Path, extra: tuple[str, ...] = ()) -> bytes:
+        command = [str(_verifier_executable(verifier)), *extra]
         for field in fields(self):
             option = field.name.replace("_", "-")
             command.append(f"--{option}={getattr(self, field.name)}")
@@ -43,8 +46,17 @@ class SftHandoff:
         result = subprocess.run(command, shell=False, capture_output=True, check=False)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
         if result.returncode:
             diagnostic = result.stderr.decode("utf-8", errors="replace").rstrip()
-            raise ValueError(diagnostic or "SFT admission failed")
-        return _partition_pins(result.stdout)
+            raise ValueError(diagnostic or "Euthymia admission failed")
+        return result.stdout
+
+    def partition_pins(
+        self, verifier: str | Path, extra: tuple[str, ...] = ()
+    ) -> dict[str, str]:
+        return _partition_pins(self.verify(verifier, ("--print-partition-pins", *extra)), native=bool(extra))
+
+
+# Keep the SFT-only API introduced with the config gate.
+SftHandoff = Handoff
 
 
 def _command_path(command: str) -> Path:
@@ -62,16 +74,18 @@ def _verifier_executable(verifier: str | Path) -> Path:
     return executable
 
 
-def _partition_pins(output: bytes) -> dict[str, str]:
+def _partition_pins(output: bytes, *, native: bool = False) -> dict[str, str]:
     try:
         pins = json.loads(output)
     except (UnicodeError, ValueError):
         raise ValueError("Verifier returned invalid partition pins JSON") from None
-    match pins:
-        case {"train": str(train), "validation": str(validation)}:
-            if all(re.fullmatch(r"[0-9a-f]{64}", pin) for pin in (train, validation)):
-                return {"train": train, "validation": validation}
-    raise ValueError("Verifier must return train and validation SHA-256 pins")
+    roles = ("train", "validation", "held_out") if native else ("train", "validation")
+    if not isinstance(pins, dict) or not all(
+        isinstance(pins.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", pins[key])
+        for key in roles
+    ):
+        raise ValueError(f"Verifier must return SHA-256 pins for {', '.join(roles)}")
+    return {role: pins[role] for role in roles}
 
 
 @dataclass(frozen=True)
@@ -82,7 +96,7 @@ class AdmittedSftInputs:
     validation_path: Path
 
 
-def _copy_partition(source: Path, target: Path, expected_digest: str) -> None:
+def copy_pinned_file(source: Path, target: Path, expected_digest: str) -> None:
     digest = hashlib.sha256()
     with source.open("rb") as reader, target.open("xb") as writer:
         while chunk := reader.read(1024 * 1024):
@@ -105,14 +119,14 @@ def admitted_sft_inputs(
     with TemporaryDirectory(prefix="euthymia-sft-") as directory:
         train = Path(directory) / "train.jsonl"
         validation = Path(directory) / "validation.jsonl"
-        _copy_partition(handoff.train, train, pins["train"])
-        _copy_partition(handoff.validation, validation, pins["validation"])
+        copy_pinned_file(handoff.train, train, pins["train"])
+        copy_pinned_file(handoff.validation, validation, pins["validation"])
 
-        config = _load_admitted_config(config_path, handoff.train, train)
+        config = load_admitted_config(config_path, handoff.train, train)
         yield AdmittedSftInputs(config, validation)
 
 
-def _load_admitted_config(
+def load_admitted_config(
     config_path: Path, source: Path, snapshot: Path
 ) -> ExperimentConfig:
     from agoge_forger.config import load_config
@@ -130,23 +144,25 @@ def _load_admitted_config(
     return config
 
 
-def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--verifier", default="euthymia-check-agoge-admission")
-    for field in fields(SftHandoff):
+def add_handoff_arguments(parser: argparse.ArgumentParser) -> None:
+    for field in fields(Handoff):
         kind = str if field.name == "manifest_sha256" else Path
         parser.add_argument(
             "--" + field.name.replace("_", "-"), type=kind, required=True
         )
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--verifier", default="euthymia-check-agoge-admission")
+    add_handoff_arguments(parser)
     return parser.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
-    handoff = SftHandoff(
-        **{field.name: getattr(args, field.name) for field in fields(SftHandoff)}
-    )
+    handoff = SftHandoff.from_args(args)
     try:
         with admitted_sft_inputs(args.config, handoff, verifier=args.verifier):
             print(

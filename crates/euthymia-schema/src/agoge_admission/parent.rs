@@ -11,8 +11,7 @@ use crate::{
 };
 
 use super::{
-    HandoffInputs, Manifest, Partition, SftRights, dpo, json_object, load_manifest, pinned,
-    verify_sft,
+    HandoffInputs, Manifest, SftRights, dpo, frozen, json_object, load_manifest, pinned, verify_sft,
 };
 
 const CONFIG: &str = "adapter_config.json";
@@ -76,38 +75,6 @@ struct AdapterConfig {
     r: usize,
     #[serde(default)]
     rank_pattern: std::collections::HashMap<String, usize>,
-}
-
-// Read only the version and partition commitments. Agoge owns the complete
-// split schema, membership audit and any held-out payloads.
-#[derive(Deserialize)]
-struct FrozenSplit {
-    schema_version: String,
-    source: SplitSource,
-    splits: SplitArtifacts,
-}
-
-#[derive(Deserialize)]
-struct SplitSource {
-    dataset_version: String,
-}
-
-#[derive(Deserialize)]
-struct SplitArtifacts {
-    train: SplitArtifact,
-    validation: SplitArtifact,
-}
-
-#[derive(Deserialize)]
-struct SplitArtifact {
-    sha256: String,
-    record_count: usize,
-}
-
-impl SplitArtifact {
-    fn matches(&self, partition: &Partition) -> bool {
-        self.sha256 == partition.sha256 && self.record_count == partition.rows
-    }
 }
 
 /// Verify the independently pinned releases and both selected adapter artifacts.
@@ -187,19 +154,7 @@ fn verify_releases(
 
 impl Binding {
     fn verify_split(&self, path: &Path, sft: &Manifest<SftRights>) -> Result<()> {
-        let bytes = read_pinned_artifact(
-            "Agoge frozen split manifest",
-            pinned(path, &self.sft_split_manifest_sha256),
-        )?;
-        let split: FrozenSplit =
-            json_object(&bytes).context("invalid Agoge frozen split manifest")?;
-        ensure!(
-            split.schema_version == "agoge.split-manifest.v1"
-                && split.source.dataset_version == sft.release_version
-                && split.splits.train.matches(&sft.train)
-                && split.splits.validation.matches(&sft.validation),
-            "Agoge frozen split manifest does not match the parent SFT release version and partitions"
-        );
+        frozen::verified_manifest(pinned(path, &self.sft_split_manifest_sha256), sft)?;
         Ok(())
     }
 

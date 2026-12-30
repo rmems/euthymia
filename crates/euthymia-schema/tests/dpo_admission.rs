@@ -11,6 +11,8 @@ mod parent;
 #[path = "dpo_admission/parquet.rs"]
 mod parquet_parity;
 mod sft_admission_fixture;
+#[path = "dpo_admission/training_command.rs"]
+mod training_command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_euthymia-check-agoge-dpo-admission");
 

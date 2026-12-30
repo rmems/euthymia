@@ -8,6 +8,8 @@ use serde_json::json;
 
 use super::{Fixture, sha};
 
+mod frozen;
+
 const VERIFIER: &str = env!("CARGO_BIN_EXE_euthymia-check-agoge-admission");
 const CRATE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -28,6 +30,12 @@ fn python(f: &Fixture) -> Command {
     command
 }
 
+fn with_verifier_path(cmd: &mut Command, verifier: &str) {
+    let mut paths = vec![Path::new(verifier).parent().unwrap().to_path_buf()];
+    paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    cmd.env("PATH", env::join_paths(paths).unwrap());
+}
+
 fn gate(f: &Fixture) -> Command {
     let script = PathBuf::from(CRATE).join("../../scripts/agoge_sft_gate.py");
     let mut cmd = python(f);
@@ -39,7 +47,30 @@ fn gate(f: &Fixture) -> Command {
 
 fn reject_before_config(f: &Fixture, expected: &str) {
     // No Agoge installation or configuration is needed to reject this release.
-    let output = gate(f).output().unwrap();
+    let script = Path::new(CRATE).join("../../scripts/agoge_train.py");
+    for name in ["train-lora", "train-qlora"] {
+        let mut command = python(f);
+        with_verifier_path(&mut command, VERIFIER);
+        let output = command
+            .arg(&script)
+            .args([
+                name,
+                "--config",
+                "missing.yaml",
+                "--split-manifest",
+                "missing.json",
+                "--split-manifest-sha256",
+                &"a".repeat(64),
+            ])
+            .args(Fixture::handoff_args(&f.write_manifest()))
+            .output()
+            .unwrap();
+        assert_rejected(output, expected);
+    }
+    assert_rejected(gate(f).output().unwrap(), expected);
+}
+
+fn assert_rejected(output: Output, expected: &str) {
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());

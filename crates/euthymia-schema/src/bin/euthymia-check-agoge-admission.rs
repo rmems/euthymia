@@ -2,7 +2,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use euthymia_schema::{
-    agoge_admission::{SftHandoff, verify_sft_handoff},
+    agoge_admission::{SftHandoff, verified_sft_partition_pins},
     benchmark::PinnedFile,
 };
 
@@ -25,11 +25,14 @@ struct Args {
     train: PathBuf,
     #[arg(long)]
     validation: PathBuf,
+    /// On success, print the verified train and validation JSONL digests as JSON.
+    #[arg(long)]
+    print_partition_pins: bool,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    match verify_sft_handoff(SftHandoff {
+    match verified_sft_partition_pins(SftHandoff {
         manifest: PinnedFile {
             path: &args.manifest,
             sha256: &args.manifest_sha256,
@@ -41,8 +44,12 @@ fn main() -> ExitCode {
         train: &args.train,
         validation: &args.validation,
     }) {
-        Ok(()) => {
-            println!("Pinned Euthymia SFT handoff passed offline preflight.");
+        Ok(pins) => {
+            if args.print_partition_pins {
+                println!("{}", serde_json::json!(pins));
+            } else {
+                println!("Pinned Euthymia SFT handoff passed offline preflight.");
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {

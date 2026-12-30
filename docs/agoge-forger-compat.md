@@ -139,11 +139,61 @@ identity. Keep the inputs read-only and pass the same immutable train and
 validation bytes to the loader. The verifier reads the hash-only membership
 file and has no path argument for the held-out payload.
 
-At Agoge `c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0`, the LoRA and QLoRA entry
-points call `_cli_train._load` before invoking their trainers. The Agoge
-integration must call this preflight before config loading and bind the
-runtime to the checked partitions. The standalone verifier runs separately
-from the Agoge training entry points. The SFT verifier accepts the SFT objective.
+### Gate an Agoge SFT configuration
+
+Use the Python environment that provides Agoge and a trusted build of the
+SFT verifier. From the Euthymia repository root, this command checks a local
+handoff and loads an Agoge config. It requires no model, tokenizer or GPU.
+
+```sh
+cargo build --locked --offline -p euthymia-schema --bin euthymia-check-agoge-admission
+python scripts/agoge_sft_gate.py --config "$AGOGE_YAML" \
+  --verifier target/debug/euthymia-check-agoge-admission \
+  --manifest "$HANDOFF_JSON" --manifest-sha256 "$TRUSTED_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_JSONL" --admission-report "$ADMISSION_REPORT" \
+  --rights-evidence "$RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$TRAIN_JSONL" --validation "$VALIDATION_JSONL"
+```
+
+On Windows the verifier has an `.exe` suffix. A successful check ends after
+config load. The CLI's temporary copies expire on exit. Starting a separate
+Agoge command on the original paths requires a new check.
+
+For an in-process consumer, import `SftHandoff` and `admitted_sft_inputs`
+from [agoge_sft_gate.py](../scripts/agoge_sft_gate.py). Construct the handoff
+with the release arguments above, using `pathlib.Path` for paths.
+
+```python
+from agoge_forger.data.datasets import load_jsonl_dataset
+
+with admitted_sft_inputs(config_path, handoff, verifier=verifier_path) as inputs:
+    train = load_jsonl_dataset(inputs.config.dataset_path)
+    validation = load_jsonl_dataset(str(inputs.validation_path))
+```
+
+The gate runs Rust admission first. Only a successful verifier returns
+the reviewed partition hashes via `--print-partition-pins`. The gate
+rehashes both JSONL files as it copies them into a private temporary
+directory and makes the copies read-only. Only then does it invoke Agoge's
+`load_config`. The YAML's
+`dataset_path` must resolve to the supplied training partition and its
+`dataset_text_field` must be `text`. Inside the context the config points
+at the verified training copy. The separate validation path points at the
+verified validation copy. The loader reads JSONL for both v1 and v2
+handoffs. V2 still requires Parquet parity during admission.
+
+Agoge's [native LoRA and QLoRA commands](https://github.com/rmems/agoge-forger/blob/3f8ad18be6cc65eab2362493ec03b3460639f760/src/agoge_forger/_cli_train.py)
+still call their own config loader directly. Adopting this boundary there
+also requires preserving Agoge's frozen split and artifact provenance when
+passing the verified inputs to its trainer. DPO requires a pair-aware consumer.
+
+Set `EUTHYMIA_AGOGE_PYTHON` to a local Agoge interpreter with its
+`datasets` dependency to run the consumer fixture against real config and
+JSONL loaders.
+
+```sh
+cargo test --locked --offline -p euthymia-schema --test agoge_admission sft_gate -- --include-ignored
+```
 
 ## Offline DPO admission preflight (RM-875)
 

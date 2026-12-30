@@ -181,25 +181,29 @@ impl Fixture {
         let pin = self.write_manifest();
         Command::new(env!("CARGO_BIN_EXE_euthymia-check-agoge-admission"))
             .current_dir(self.dir.path())
-            .args([
-                "--manifest",
-                "handoff.json",
-                "--manifest-sha256",
-                &pin,
-                "--admitted",
-                "admitted.jsonl",
-                "--admission-report",
-                "admission.json",
-                "--rights-evidence",
-                "rights.txt",
-                "--train",
-                "train.jsonl",
-                "--validation",
-                "validation.jsonl",
-                "--benchmark-membership",
-                "membership.json",
-            ])
+            .args(Self::handoff_args(&pin))
             .output()
             .unwrap()
+    }
+
+    pub fn handoff_args(pin: &str) -> [&str; 16] {
+        [
+            "--manifest",
+            "handoff.json",
+            "--manifest-sha256",
+            pin,
+            "--admitted",
+            "admitted.jsonl",
+            "--admission-report",
+            "admission.json",
+            "--rights-evidence",
+            "rights.txt",
+            "--train",
+            "train.jsonl",
+            "--validation",
+            "validation.jsonl",
+            "--benchmark-membership",
+            "membership.json",
+        ]
     }
 }

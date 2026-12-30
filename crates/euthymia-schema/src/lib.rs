@@ -7,6 +7,7 @@
 //! `euthymia-validate` (JSON Schema + the cross-field rules in [`validate`]),
 //! the same binary CI runs.
 
+pub mod agoge_admission;
 pub mod benchmark;
 pub mod enums;
 pub mod records;

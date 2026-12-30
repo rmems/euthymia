@@ -129,7 +129,12 @@ fn check_partition(
     index: &Index<'_>,
     overlaps: &mut Vec<String>,
 ) -> Result<()> {
-    let row_count = scan_pinned_rows(partition, pinned, |line| check_row(line, index, overlaps))?;
+    let row_count = scan_pinned_rows(
+        partition,
+        pinned,
+        |line| line.trim().is_empty(),
+        |line| check_row(line, index, overlaps),
+    )?;
     ensure!(row_count > 0, "{partition} membership contains no rows");
     Ok(())
 }
@@ -144,6 +149,7 @@ pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>
 pub(crate) fn scan_pinned_rows(
     label: &str,
     pinned: PinnedFile<'_>,
+    is_blank: impl Fn(&str) -> bool,
     mut check_row: impl FnMut(&str) -> Result<()>,
 ) -> Result<usize> {
     require_digest(label, pinned.sha256)?;
@@ -160,7 +166,7 @@ pub(crate) fn scan_pinned_rows(
     {
         line_number += 1;
         digest.update(line.as_bytes());
-        if !line.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
+        if !is_blank(&line) {
             check_row(&line).with_context(|| format!("{label} line {line_number}"))?;
             row_count += 1;
         }

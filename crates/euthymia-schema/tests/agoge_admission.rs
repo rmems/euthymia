@@ -339,3 +339,13 @@ fn rejects_a_declared_group_in_both_partitions() {
     fixture.write_pinned_inputs();
     fixture.rejects("group_id crosses train and validation");
 }
+
+#[test]
+fn rejects_a_pinned_unicode_space_only_row_agoge_would_parse() {
+    let mut fixture = Fixture::new();
+    fixture.write_pinned_inputs();
+    let bytes = format!("{}\u{a0}\n", jsonl(&fixture.partitions[..1]));
+    fs::write(fixture.dir.path().join("train.jsonl"), &bytes).unwrap();
+    fixture.manifest["train"]["sha256"] = json!(sha(bytes.as_bytes()));
+    fixture.rejects("train line 2: invalid SFT text projection");
+}

@@ -88,6 +88,15 @@ struct Verdict {
     output_written: bool,
 }
 
+impl Verdict {
+    fn admitted(&self) -> bool {
+        self.verdict == VerificationStatus::Admitted
+            && self.output_written
+            && self.rule.is_none()
+            && self.critical_failure.is_none()
+    }
+}
+
 struct AdmittedRow {
     lineage_id: String,
     text_sha256: String,
@@ -109,14 +118,13 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
     ))?;
     let admitted = load_admitted(pinned(inputs.admitted, &manifest.admitted_sha256), &report)?;
 
-    let mut membership = SplitMembership::default();
-    membership.check("train", inputs.train, &manifest.train, &admitted)?;
-    membership.check(
-        "validation",
-        inputs.validation,
-        &manifest.validation,
-        &admitted,
-    )?;
+    let mut membership = SplitMembership {
+        admitted,
+        canonical_ids: HashSet::new(),
+        partitions: HashMap::new(),
+    };
+    membership.check("train", inputs.train, &manifest.train)?;
+    membership.check("validation", inputs.validation, &manifest.validation)?;
     verify_disjoint(
         pinned(
             inputs.benchmark_membership,
@@ -193,7 +201,14 @@ fn json_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
             == Some(&b'{'),
         "expected a JSON object"
     );
+    // The pinned-file scanner supplies the row position. Parser errors can quote row contents.
     serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid JSON object"))
+}
+
+fn agoge_blank_line(line: &str) -> bool {
+    // Agoge uses bytes.strip() before parsing JSON, so Unicode spaces are data.
+    line.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
+        .is_empty()
 }
 
 fn load_admitted(
@@ -202,7 +217,7 @@ fn load_admitted(
 ) -> Result<HashMap<String, AdmittedRow>> {
     let validator = RecordValidator::new(RecordKind::Sft)?;
     let mut admitted = HashMap::new();
-    scan_pinned_rows("admitted SFT", pin, |line| {
+    scan_pinned_rows("admitted SFT", pin, agoge_blank_line, |line| {
         let row: SftRecordV2 = json_object(line.as_bytes()).context("expected an SFT v2 record")?;
         ensure!(
             validator.validate_line(line).is_empty(),
@@ -236,10 +251,7 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
         !row.is_negative_fixture
             && verification.status == VerificationStatus::Admitted
             && verification.critical_failure.is_none()
-            && verdict.verdict == VerificationStatus::Admitted
-            && verdict.output_written
-            && verdict.rule.is_none()
-            && verdict.critical_failure.is_none(),
+            && verdict.admitted(),
         "SFT record has no successful admission verdict"
     );
     ensure!(
@@ -261,46 +273,46 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
 struct SplitMembership {
+    admitted: HashMap<String, AdmittedRow>,
     canonical_ids: HashSet<String>,
     partitions: HashMap<(&'static str, String), &'static str>,
 }
 
 impl SplitMembership {
-    fn check(
-        &mut self,
-        label: &'static str,
-        path: &Path,
-        expected: &Partition,
-        admitted: &HashMap<String, AdmittedRow>,
-    ) -> Result<()> {
-        let count = scan_pinned_rows(label, pinned(path, &expected.sha256), |line| {
-            let row: TrainingRow =
-                json_object(line.as_bytes()).context("invalid SFT text projection")?;
-            ensure!(
-                row.metadata.is_empty(),
-                "unexpected field in SFT text projection"
-            );
-            let source = admitted
-                .get(&row.canonical_id)
-                .context("projection has no admitted source")?;
-            let text_sha256 = training_text_sha256(&row.text)?;
-            ensure!(
-                row.lineage_id == source.lineage_id && text_sha256 == source.text_sha256,
-                "projection does not match admitted source lineage or text"
-            );
-            ensure!(
-                self.canonical_ids.insert(row.canonical_id),
-                "duplicate canonical_id in SFT partitions"
-            );
-            self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
-            self.keep_in_partition(label, "content_sha256", text_sha256)?;
-            if let Some(group_id) = row.group_id {
-                self.keep_in_partition(label, "group_id", group_id)?;
-            }
-            Ok(())
-        })?;
+    fn check(&mut self, label: &'static str, path: &Path, expected: &Partition) -> Result<()> {
+        let count = scan_pinned_rows(
+            label,
+            pinned(path, &expected.sha256),
+            agoge_blank_line,
+            |line| {
+                let row: TrainingRow =
+                    json_object(line.as_bytes()).context("invalid SFT text projection")?;
+                ensure!(
+                    row.metadata.is_empty(),
+                    "unexpected field in SFT text projection"
+                );
+                let source = self
+                    .admitted
+                    .get(&row.canonical_id)
+                    .context("projection has no admitted source")?;
+                let text_sha256 = training_text_sha256(&row.text)?;
+                ensure!(
+                    row.lineage_id == source.lineage_id && text_sha256 == source.text_sha256,
+                    "projection does not match admitted source lineage or text"
+                );
+                ensure!(
+                    self.canonical_ids.insert(row.canonical_id),
+                    "duplicate canonical_id in SFT partitions"
+                );
+                self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
+                self.keep_in_partition(label, "content_sha256", text_sha256)?;
+                if let Some(group_id) = row.group_id {
+                    self.keep_in_partition(label, "group_id", group_id)?;
+                }
+                Ok(())
+            },
+        )?;
         ensure!(
             count == expected.rows,
             "{label} row count does not match manifest"

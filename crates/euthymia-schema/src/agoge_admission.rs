@@ -151,8 +151,23 @@ impl AdmittedRow {
 /// A successful check is scoped to these exact pins. Consumers must bind their
 /// data loader to the same bytes.
 pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
+    verified_sft_partition_pins(inputs).map(|_| ())
+}
+
+/// Digests of the exact JSONL bytes a consumer may load after admission.
+#[derive(serde::Serialize)]
+pub struct SftPartitionPins {
+    pub train: String,
+    pub validation: String,
+}
+
+pub fn verified_sft_partition_pins(inputs: SftHandoff<'_>) -> Result<SftPartitionPins> {
     let manifest = load_manifest(inputs.manifest)?;
-    verify_sft(inputs, &manifest).map(|_| ())
+    verify_sft(inputs, &manifest)?;
+    Ok(SftPartitionPins {
+        train: manifest.train.sha256,
+        validation: manifest.validation.sha256,
+    })
 }
 
 fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<SplitMembership> {

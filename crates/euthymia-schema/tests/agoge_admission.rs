@@ -3,6 +3,8 @@ use std::fs;
 use serde_json::{Value, json};
 
 mod sft_admission_fixture;
+#[path = "sft_gate/mod.rs"]
+mod sft_gate;
 use sft_admission_fixture::{Fixture, jsonl, projection, sha};
 
 impl Fixture {

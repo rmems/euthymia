@@ -142,9 +142,59 @@ At Agoge `c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0`, the LoRA and QLoRA entry
 points call `_cli_train._load` before invoking their trainers. The Agoge
 integration must call this preflight before config loading and bind the
 runtime to the checked partitions. The standalone verifier runs separately
-from those entry points. A future DPO release needs independent #18 pair admission,
-distinct chosen and rejected responses under one prompt, a stable pair ID,
-source SFT lineage and partition checks, comparable leakage identities for
-both responses, and the pinned parent SFT release and adapter. The SFT
-validator rejects a DPO objective. Issue #26 tracks the complete release
-contract, including Parquet and objective-specific validation.
+from the Agoge training entry points. The SFT verifier accepts the SFT objective.
+
+## Offline DPO admission preflight (RM-875)
+
+`euthymia-check-agoge-dpo-admission` checks a separate DPO JSONL release. Use the
+same manifest fields as the SFT preflight with `objective: "dpo"`,
+`record_schema_version: 1`, and `rights.dpo_training_permitted: true` in place
+of the SFT permission. Artifact counts are counts of pairs. Obtain the exact
+manifest SHA-256 from the release owner. SFT runs use their own manifest.
+
+The `admitted` file has one JSON object per line. Each contains `pair`, a
+complete [DPO v1 record](../schemas/dpo_pair.v1.json), `lineage_id`, an optional
+`group_id`, and a nonempty `preference_rationale`. The pair must carry an
+admitted, privacy-cleared verification result and a chosen rubric score of
+4 or 5. The v1 record rules exclude `is_negative_fixture: true` from admitted
+data. The rejected completion of an admitted pair retains its failure-mode
+tag and remains part of that pair.
+
+The independent report has `schema_version: "euthymia.dpo-admission-report.v1"`,
+`contract_version: "V0.1.0"`, `admitted_sha256` for the exact admitted JSONL,
+and a `reviews` array. Include one review per pair with `pair_id`,
+`verdict: "admitted"`, `reviewer_id`, `chosen_rubric_score`, `chosen_safety_pass`,
+`privacy_pass`, `preference_confirmed`, and `rejected_failure_mode`. The three
+booleans must be true. `reviewer_id` matches the record's `verified_by` and
+differs from its generator ID. The score and failure mode must match the
+record. The release owner verifies reviewer independence, the rationale,
+behavioral and privacy decisions, actual license and permissions, and the
+coverage of the frozen membership file.
+
+Each train or validation row contains `canonical_id` (the exact `pair_id`),
+`scenario_id`, `lineage_id`, optional `group_id`, `prompt`, `chosen`, `rejected`,
+`rejected_failure_mode`, and `preference_rationale`. Copy the fields verbatim.
+Every admitted pair must appear exactly once across the partitions. This is a
+pair-aware projection with one prompt and two completions on the same row.
+
+The preflight checks each pair ID, source scenario ID, lineage, group, and
+the content hashes of both completions against the pinned #19 membership.
+Calculate each completion's hash with the SFT text recipe above, rendering
+the common prompt with that completion as the assistant turn. The comparison
+uses hashes only. Across train and validation the preflight also checks exact
+prompt reuse. Diagnostics identify records and matching keys without printing
+the prompt, either completion, or reviewer rationale.
+
+```sh
+cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-admission -- \
+  --manifest "$DPO_HANDOFF_JSON" --manifest-sha256 "$TRUSTED_DPO_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_PAIRS_JSONL" --admission-report "$PAIR_REVIEW_REPORT" \
+  --rights-evidence "$DPO_RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$DPO_TRAIN_JSONL" --validation "$DPO_VALIDATION_JSONL"
+```
+
+An Agoge training entry point still needs to enforce this preflight before
+config load and bind a pair-aware loader to the exact checked bytes. For a
+production release, #26 also requires cross-stage verification against the
+source SFT release partitions, a pinned parent adapter, and Parquet evidence.
+The offline check has no model or trainer dependency and requires no SFT files.

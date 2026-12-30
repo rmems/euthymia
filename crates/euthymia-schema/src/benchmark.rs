@@ -23,7 +23,7 @@ pub struct PinnedFile<'a> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BenchmarkManifest {
+pub(crate) struct BenchmarkManifest {
     schema_version: String,
     benchmark_sha256: String,
     members: Vec<BenchmarkMember>,
@@ -49,7 +49,7 @@ pub(crate) struct TrainingRow {
 }
 
 type Key<'a> = (&'static str, &'a str);
-type Index<'a> = HashMap<Key<'a>, Vec<&'a str>>;
+pub(crate) type Index<'a> = HashMap<Key<'a>, Vec<&'a str>>;
 
 /// Check both pinned training partitions against a pinned #19 membership manifest.
 /// The manifest must name the independently frozen benchmark SHA-256.
@@ -63,7 +63,7 @@ pub fn verify_disjoint(
     require_digest("train", train.sha256)?;
     require_digest("validation", validation.sha256)?;
     let manifest = load_benchmark_manifest(benchmark_membership, benchmark_sha256)?;
-    let index = benchmark_index(&manifest.members)?;
+    let index = manifest.index()?;
 
     let mut overlaps = Vec::new();
     check_partition("train", train, &index, &mut overlaps)?;
@@ -76,7 +76,7 @@ pub fn verify_disjoint(
     Ok(())
 }
 
-fn load_benchmark_manifest(
+pub(crate) fn load_benchmark_manifest(
     pinned: PinnedFile<'_>,
     benchmark_sha256: &str,
 ) -> Result<BenchmarkManifest> {
@@ -93,6 +93,12 @@ fn load_benchmark_manifest(
         "benchmark membership references a different benchmark SHA-256"
     );
     Ok(manifest)
+}
+
+impl BenchmarkManifest {
+    pub(crate) fn index(&self) -> Result<Index<'_>> {
+        benchmark_index(&self.members)
+    }
 }
 
 fn benchmark_index(members: &[BenchmarkMember]) -> Result<Index<'_>> {
@@ -196,17 +202,25 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Vec<String>) -> Resul
         &content_sha256,
     );
     check_keys(keys)?;
+    append_overlaps(index, &row.canonical_id, keys, overlaps);
+    Ok(())
+}
+
+pub(crate) fn append_overlaps<const N: usize>(
+    index: &Index<'_>,
+    canonical_id: &str,
+    keys: [Option<Key<'_>>; N],
+    overlaps: &mut Vec<String>,
+) {
     // Any identity path between the two sets must have at least one edge
     // crossing the boundary. Checking every shared key finds that edge.
     for (field, value) in keys.into_iter().flatten() {
         if let Some(held_out_ids) = index.get(&(field, value)) {
             overlaps.push(format!(
-                "canonical_id {:?} shares {field} {value:?} with held-out {held_out_ids:?}",
-                row.canonical_id
+                "canonical_id {canonical_id:?} shares {field} {value:?} with held-out {held_out_ids:?}"
             ));
         }
     }
-    Ok(())
 }
 
 pub(crate) fn training_text_sha256(text: &str) -> Result<String> {
@@ -228,7 +242,7 @@ fn member_keys<'a>(
     ]
 }
 
-fn check_keys(keys: [Option<Key<'_>>; 4]) -> Result<()> {
+pub(crate) fn check_keys<const N: usize>(keys: [Option<Key<'_>>; N]) -> Result<()> {
     for (field, value) in keys.into_iter().flatten() {
         ensure!(
             !value.is_empty() && value == value.trim() && !value.chars().any(char::is_control),

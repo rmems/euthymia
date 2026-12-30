@@ -441,6 +441,7 @@ dependencies = [
  "anyhow",
  "clap",
  "jsonschema",
+ "libc",
  "schemars",
  "serde",
  "serde_json",

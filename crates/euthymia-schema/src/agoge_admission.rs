@@ -1,4 +1,4 @@
-//! Read-only preflight for an independently reviewed SFT handoff to Agoge.
+//! Read-only preflight for independently reviewed SFT and DPO handoffs to Agoge.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,8 +19,10 @@ use crate::{
 };
 
 mod dpo;
+mod parent;
 
 pub use dpo::verify_dpo_handoff;
+pub use parent::{DpoParentInputs, verify_dpo_parent};
 
 const VERSION: &str = "euthymia.agoge-admission.v1";
 
@@ -126,6 +128,8 @@ impl Verdict {
 struct AdmittedRow {
     lineage_id: String,
     text_sha256: String,
+    prompt_sha256: String,
+    partition: Option<&'static str>,
 }
 
 impl AdmittedRow {
@@ -144,6 +148,10 @@ impl AdmittedRow {
 /// data loader to the same bytes.
 pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
+    verify_sft(inputs, &manifest).map(|_| ())
+}
+
+fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<SplitMembership> {
     verify_rights_evidence(pinned(
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
@@ -156,11 +164,18 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
 
     let mut membership = SplitMembership {
         admitted,
-        canonical_ids: HashSet::new(),
+        prompts: HashMap::new(),
         partitions: HashMap::new(),
     };
     membership.check("train", inputs.train, &manifest.train)?;
     membership.check("validation", inputs.validation, &manifest.validation)?;
+    ensure!(
+        membership
+            .admitted
+            .values()
+            .all(|row| row.partition.is_some()),
+        "an admitted scenario is missing from the SFT partitions"
+    );
     verify_disjoint(
         pinned(
             inputs.benchmark_membership,
@@ -169,7 +184,8 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
         &manifest.benchmark_sha256,
         pinned(inputs.train, &manifest.train.sha256),
         pinned(inputs.validation, &manifest.validation.sha256),
-    )
+    )?;
+    Ok(membership)
 }
 
 fn verify_rights_evidence(pin: PinnedFile<'_>) -> Result<()> {
@@ -271,6 +287,8 @@ fn load_admitted(
         let identity = AdmittedRow {
             lineage_id: row.lineage_id,
             text_sha256: training_text_sha256(&text)?,
+            prompt_sha256: training_text_sha256(&row.user_message)?,
+            partition: None,
         };
         ensure!(
             admitted.insert(row.scenario_id, identity).is_none(),
@@ -306,8 +324,10 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
 
 struct SplitMembership {
     admitted: HashMap<String, AdmittedRow>,
-    canonical_ids: HashSet<String>,
-    partitions: HashMap<(&'static str, String), &'static str>,
+    // Distinct SFT examples can share a prompt. Keep both assignments so
+    // a DPO pair cannot reuse a prompt from the opposite partition.
+    prompts: HashMap<&'static str, HashSet<String>>,
+    partitions: HashMap<&'static str, HashMap<String, &'static str>>,
 }
 
 impl SplitMembership {
@@ -334,13 +354,17 @@ impl SplitMembership {
         );
         let source = self
             .admitted
-            .get(&row.canonical_id)
+            .get_mut(&row.canonical_id)
             .context("projection has no admitted source")?;
         let text_sha256 = source.verify_projection(&row)?;
         ensure!(
-            self.canonical_ids.insert(row.canonical_id),
+            source.partition.replace(label).is_none(),
             "duplicate canonical_id in SFT partitions"
         );
+        self.prompts
+            .entry(label)
+            .or_default()
+            .insert(std::mem::take(&mut source.prompt_sha256));
         self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
         self.keep_in_partition(label, "content_sha256", text_sha256)?;
         if let Some(group_id) = row.group_id {
@@ -355,11 +379,31 @@ impl SplitMembership {
         field: &'static str,
         value: String,
     ) -> Result<()> {
-        let existing = self.partitions.entry((field, value)).or_insert(partition);
+        let existing = self
+            .partitions
+            .entry(field)
+            .or_default()
+            .entry(value)
+            .or_insert(partition);
         ensure!(
             *existing == partition,
             "{field} crosses train and validation"
         );
         Ok(())
+    }
+
+    fn conflicting_partition(&self, label: &str, field: &str, value: &str) -> Option<&'static str> {
+        match field {
+            "prompt_sha256" => self.prompts.iter().find_map(|(&partition, prompts)| {
+                (partition != label && prompts.contains(value)).then_some(partition)
+            }),
+            "canonical_id" => self.admitted.get(value)?.partition.filter(|&p| p != label),
+            _ => self
+                .partitions
+                .get(field)?
+                .get(value)
+                .copied()
+                .filter(|&p| p != label),
+        }
     }
 }

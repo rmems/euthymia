@@ -115,8 +115,9 @@ partitions directly. The generic messages projection above serves consumers
 that render their own chat format. The two formats have different content
 identities.
 
-The preflight confirms that each projected row matches its admitted source
-and that its source and report agree on admission, privacy and scoring. It
+The preflight requires every admitted SFT scenario in exactly one partition.
+It confirms that each projected row matches its admitted source and that the
+source and report agree on admission, privacy and scoring. It
 rejects duplicate canonical IDs and shared lineage, declared groups or text
 across train and validation. The benchmark check uses the projection's stable
 IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same
@@ -174,6 +175,9 @@ coverage of the frozen membership file.
 Each train or validation row contains `canonical_id` (the exact `pair_id`),
 `scenario_id`, `lineage_id`, optional `group_id`, `prompt`, `chosen`, `rejected`,
 `rejected_failure_mode`, and `preference_rationale`. Copy the fields verbatim.
+If the admitted envelope includes `sft_scenario_id` for an extended SFT v2
+identifier, copy that field too. Both IDs participate in benchmark and
+partition checks.
 Every admitted pair must appear exactly once across the partitions. This is a
 pair-aware projection with one prompt and two completions on the same row.
 
@@ -194,7 +198,86 @@ cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-a
 ```
 
 An Agoge training entry point still needs to enforce this preflight before
-config load and bind a pair-aware loader to the exact checked bytes. For a
-production release, #26 also requires cross-stage verification against the
-source SFT release partitions, a pinned parent adapter, and Parquet evidence.
-The offline check has no model or trainer dependency and requires no SFT files.
+config load and bind a pair-aware loader to the exact checked bytes. The
+standalone admission command requires only the DPO release evidence.
+
+## Offline parent SFT and adapter binding
+
+For a DPO run with a parent SFT adapter, append the `parent` subcommand to
+the DPO preflight above. This verifies the two independent release manifests
+and their inputs. Both releases must name the exact same #19 benchmark and
+hash-only membership manifest. The parent SFT release retains its own version,
+permissions and immutable partitions across DPO revisions.
+
+Obtain the binding SHA-256 from the reviewed DPO run metadata and the release
+manifest pins from their owners. The binding is a JSON object with these
+required fields.
+
+| Field | Value |
+| --- | --- |
+| `schema_version` | `euthymia.agoge-dpo-parent.v1` |
+| `dpo_manifest_sha256`, `sft_manifest_sha256` | Exact pins for the separately versioned DPO and parent SFT handoffs |
+| `parent_run_id` | Nonempty SFT run identity recorded by the reviewer |
+| `sft_split_manifest_sha256` | Exact pin for Agoge's frozen parent `split_manifest.json` |
+| `artifact_index_sha256` | Exact pin for Agoge's reviewed parent `artifact_index.json` |
+| `base_model_name_or_path`, `revision` | DPO's intended base model and its immutable revision as 40–64 lowercase hex characters |
+
+Supply the original [Agoge frozen split manifest](https://github.com/rmems/agoge-forger/blob/c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0/docs/frozen_split_and_eval_contracts.md).
+The verifier compares `agoge.split-manifest.v1` fields with the SFT handoff.
+`source.dataset_version` must equal `release_version`. The `sha256` and
+`record_count` of `splits.train` and `splits.validation` must match the
+respective JSONL pins and row counts. Use the same canonical bytes for both
+contracts. Agoge still validates the full split schema and member audit.
+This check never follows paths from the split manifest or opens held-out data.
+
+The [Agoge artifact index](https://github.com/rmems/agoge-forger/blob/c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0/docs/contracts/artifact_index.md)
+must name the same base model and revision in `producer_provenance`.
+`training_split_name` must be `train`, `training_split_manifest_sha256` must
+match the reviewed split manifest pin, and `training_split_sha256` must
+match the exact SFT train JSONL. Reviewers establish that this index and
+the SFT run ID belong to the same training run.
+
+Keep `artifact_index.json`, `adapter_config.json` and `adapter_model.safetensors`
+at the root of the supplied adapter directory. The verifier checks the two
+selected files' indexed sizes and digests, streaming the weights as opaque
+bytes. Supply regular files. The layout check rejects duplicate paths, mixed
+model layouts and unsafe weight names in the index. It does not enumerate
+the directory. Agoge must also reject unindexed conflicting files, verify
+the full bundle and validate the safetensors structure and tensor shapes.
+The config must explicitly name the same base and revision and declare
+`LORA` for `CAUSAL_LM`.
+
+For a pair derived from a released SFT scenario, retain the source lineage.
+Use the original `scenario_id` directly for three-digit IDs. The frozen DPO
+v1 pair schema only accepts three digits. For longer SFT v2 IDs, put the
+full ID (for example, `eu-brk-500001`) in `sft_scenario_id` on the admitted
+envelope and projection. Keep a distinct three-digit ID in the pair's family
+for the v1 record. The extended ID must exist in the parent release, and
+the shorter ID cannot also name a released SFT scenario. Never truncate a
+source ID to infer a relationship.
+
+Shared IDs, lineages, declared groups, exact prompts and either completion's
+canonical text hash must land in the same partition across SFT and DPO.
+Distinct SFT examples may share a prompt across splits only if the DPO
+release never uses that prompt. Release review establishes derivation when
+none of these keys match. Errors identify file roles, split conflicts and
+pair IDs without printing conversation text or review rationales.
+
+```sh
+cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-admission -- \
+  --manifest "$DPO_HANDOFF_JSON" --manifest-sha256 "$TRUSTED_DPO_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_PAIRS_JSONL" --admission-report "$PAIR_REVIEW_REPORT" \
+  --rights-evidence "$DPO_RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$DPO_TRAIN_JSONL" --validation "$DPO_VALIDATION_JSONL" \
+  parent --binding "$PARENT_BINDING_JSON" --binding-sha256 "$TRUSTED_PARENT_BINDING_SHA256" \
+  --sft-manifest "$SFT_HANDOFF_JSON" --sft-manifest-sha256 "$TRUSTED_SFT_HANDOFF_SHA256" \
+  --sft-admitted "$ADMITTED_SFT_JSONL" --sft-admission-report "$SFT_ADMISSION_REPORT" \
+  --sft-rights-evidence "$SFT_RIGHTS_EVIDENCE" --sft-train "$SFT_TRAIN_JSONL" \
+  --sft-validation "$SFT_VALIDATION_JSONL" --sft-split-manifest "$SFT_SPLIT_MANIFEST" \
+  --adapter-dir "$ADAPTER_DIR"
+```
+
+Agoge must require this check for parented DPO before config load and bind
+the run to the verified base revision, adapter files, and DPO partition
+bytes. Runtime adapter loading, the authorized production benchmark and
+Parquet evidence remain separate release requirements.

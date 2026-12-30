@@ -130,12 +130,12 @@ fn benchmark_index(members: &[BenchmarkMember]) -> Result<Index<'_>> {
     Ok(index)
 }
 
-fn check_partition(
+pub(crate) fn check_partition(
     partition: &str,
     pinned: PinnedFile<'_>,
     index: &Index<'_>,
     overlaps: &mut Vec<String>,
-) -> Result<()> {
+) -> Result<usize> {
     let row_count = scan_pinned_rows(
         partition,
         pinned,
@@ -143,7 +143,7 @@ fn check_partition(
         |line| check_row(line, index, overlaps),
     )?;
     ensure!(row_count > 0, "{partition} membership contains no rows");
-    Ok(())
+    Ok(row_count)
 }
 
 pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>> {

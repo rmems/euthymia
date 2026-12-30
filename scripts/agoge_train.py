@@ -1,0 +1,92 @@
+"""Launch Agoge training from an independently pinned Euthymia handoff."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from agoge_sft_gate import (
+    Handoff,
+    add_handoff_arguments,
+    copy_pinned_file,
+    load_admitted_config,
+)
+
+
+@dataclass(frozen=True)
+class FrozenSplit:
+    manifest: Path
+    sha256: str
+
+    def stage(self, handoff: Handoff, root: Path) -> Path:
+        # The native trainers discover this exact manifest beside splits/train.jsonl.
+        # Only the canonical split layout is supported. Never follow manifest paths.
+        pins = handoff.partition_pins(
+            "euthymia-check-agoge-admission",
+            extra=(
+                f"--split-manifest={self.manifest}",
+                f"--split-manifest-sha256={self.sha256}",
+            ),
+        )
+        copy_pinned_file(self.manifest, root / "split_manifest.json", self.sha256)
+        splits = root / "splits"
+        splits.mkdir()
+        for role, source in (
+            ("train", handoff.train),
+            ("validation", handoff.validation),
+            ("held_out", self.manifest.parent / "splits" / "held_out.jsonl"),
+        ):
+            copy_pinned_file(source, splits / f"{role}.jsonl", pins[role])
+        return splits / "train.jsonl"
+
+
+def train_sft(command: str, config: Path, handoff: Handoff, split: FrozenSplit):
+    with TemporaryDirectory(prefix="euthymia-agoge-") as directory:
+        train = split.stage(handoff, Path(directory))
+        cfg = load_admitted_config(config, handoff.train, train)
+        if command == "train-lora":
+            from agoge_forger.train.lora import train_lora
+
+            train_lora(cfg)
+        elif command == "train-qlora":
+            from agoge_forger.train.qlora import train_qlora
+
+            train_qlora(cfg)
+        else:
+            raise ValueError("expected an Agoge SFT training command")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("train-lora", "train-qlora", "train-dpo"):
+        sub = commands.add_parser(name)
+        sub.add_argument("--config", type=Path, required=True)
+        add_handoff_arguments(sub)
+        if name != "train-dpo":
+            sub.add_argument("--split-manifest", type=Path, required=True)
+            sub.add_argument("--split-manifest-sha256", required=True)
+    args = parser.parse_args(argv)
+    handoff = Handoff.from_args(args)
+    if args.command == "train-dpo":
+        handoff.verify("euthymia-check-agoge-dpo-admission")
+        raise ValueError(
+            "DPO handoff passed admission. Agoge has no pair-aware DPO training "
+            "command in the supported version. Training is disabled."
+        )
+    train_sft(
+        args.command,
+        args.config,
+        handoff,
+        FrozenSplit(args.split_manifest, args.split_manifest_sha256),
+    )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ImportError, OSError, ValueError) as error:
+        sys.exit(str(error))

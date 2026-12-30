@@ -182,10 +182,47 @@ at the verified training copy. The separate validation path points at the
 verified validation copy. The loader reads JSONL for both v1 and v2
 handoffs. V2 still requires Parquet parity during admission.
 
-Agoge's [native LoRA and QLoRA commands](https://github.com/rmems/agoge-forger/blob/3f8ad18be6cc65eab2362493ec03b3460639f760/src/agoge_forger/_cli_train.py)
-still call their own config loader directly. Adopting this boundary there
-also requires preserving Agoge's frozen split and artifact provenance when
-passing the verified inputs to its trainer. DPO requires a pair-aware consumer.
+### Start LoRA or QLoRA from a reviewed Euthymia release
+
+Use `scripts/agoge_train.py` for Euthymia training. Install the two trusted
+verifier binaries from this revision on the launcher’s PATH. Supply a reviewed
+Agoge freeze with the canonical `splits/{train,validation,held_out}.jsonl`
+layout. Obtain its manifest pin independently, along with the SFT handoff pin.
+The frozen train and validation hashes, counts and release version must match
+the handoff. Agoge also requires the model’s immutable revision in the YAML.
+
+```sh
+cargo build --locked --offline -p euthymia-schema --bins
+export PATH="$PWD/target/debug:$PATH"
+python scripts/agoge_train.py train-lora --config "$AGOGE_YAML" \
+  --manifest "$HANDOFF_JSON" --manifest-sha256 "$TRUSTED_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_JSONL" --admission-report "$ADMISSION_REPORT" \
+  --rights-evidence "$RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$TRAIN_JSONL" --validation "$VALIDATION_JSONL" \
+  --split-manifest "$AGOGE_SPLIT_MANIFEST" --split-manifest-sha256 "$TRUSTED_SPLIT_SHA256"
+```
+
+Select `train-qlora` for Agoge’s QLoRA runner. Both commands launch real
+training after verification. Use the config-only gate above for a dry run.
+The training launcher verifies the SFT release before opening the YAML and
+checks Agoge’s internal holdout against #19’s hash-only membership before
+staging the freeze. Keep that internal shard separate from the external #19
+benchmark. The command needs no #19 payload. It copies the reviewed manifest
+and all three Agoge partitions into a private temporary directory, rechecks
+each digest during the copy, and keeps the snapshot alive until the native
+runner returns. Agoge validates its full membership audit there, computes
+producer provenance from the frozen manifest, and trains on the train partition.
+
+`train-dpo` accepts the same handoff and config arguments with a pair release,
+omitting both split-manifest arguments. It runs the DPO verifier and exits
+with a nonzero status even for clean pairs. The supported Agoge revision
+provides no pair-aware training command. DPO pairs never enter either SFT
+runner.
+
+The enforcement boundary is the Euthymia launcher. Direct calls to the generic
+[Agoge CLI](https://github.com/rmems/agoge-forger/blob/3f8ad18be6cc65eab2362493ec03b3460639f760/src/agoge_forger/_cli_train.py)
+still use Agoge’s own admission rules. Its frozen split loader requires POSIX
+descriptor-relative file access. Use Linux or WSL for the native training path.
 
 Set `EUTHYMIA_AGOGE_PYTHON` to a local Agoge interpreter with its
 `datasets` dependency to run the consumer fixture against real config and

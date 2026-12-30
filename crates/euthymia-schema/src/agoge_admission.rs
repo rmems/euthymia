@@ -19,6 +19,7 @@ use crate::{
 };
 
 mod dpo;
+mod frozen;
 mod parent;
 mod parquet;
 mod runtime;
@@ -161,12 +162,36 @@ pub struct SftPartitionPins {
     pub validation: String,
 }
 
+#[derive(serde::Serialize)]
+pub struct TrainingPartitionPins {
+    #[serde(flatten)]
+    sft: SftPartitionPins,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_out: Option<String>,
+}
+
 pub fn verified_sft_partition_pins(inputs: SftHandoff<'_>) -> Result<SftPartitionPins> {
+    Ok(verified_training_partition_pins(inputs, None)?.sft)
+}
+
+/// In command mode, additionally require the pinned native Agoge split and
+/// verify its internal holdout is disjoint from Euthymia's external benchmark.
+pub fn verified_training_partition_pins(
+    inputs: SftHandoff<'_>,
+    split: Option<PinnedFile<'_>>,
+) -> Result<TrainingPartitionPins> {
     let manifest = load_manifest(inputs.manifest)?;
+    let membership = inputs.benchmark_membership;
     verify_sft(inputs, &manifest)?;
-    Ok(SftPartitionPins {
-        train: manifest.train.sha256,
-        validation: manifest.validation.sha256,
+    let held_out = split
+        .map(|pin| frozen::internal_holdout_pin(pin, &manifest, membership))
+        .transpose()?;
+    Ok(TrainingPartitionPins {
+        sft: SftPartitionPins {
+            train: manifest.train.sha256,
+            validation: manifest.validation.sha256,
+        },
+        held_out,
     })
 }
 

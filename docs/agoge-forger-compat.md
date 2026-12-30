@@ -82,3 +82,69 @@ artifacts and external evidence.
 Unresolved rights, unresolved revision/provider evidence, fallback or mixed
 model output, missing timestamps, hash mismatches, duplicate/conflicting
 content, and raw pending rows fail closed before any training projection.
+
+## Offline SFT admission preflight (RM-875)
+
+`euthymia-check-agoge-admission` validates one SFT release against the exact
+files named by a reviewed handoff. Use a separate manifest for each dataset
+release and objective. Obtain the manifest SHA-256 from the trusted release
+owner independently of the local files. A digest binds bytes to that review.
+Reviewers still establish the provenance, independence of the scoring, source
+license, permission to train, privacy, and coverage of the frozen benchmark.
+
+The manifest is a JSON object with these required fields.
+
+| Field | Value |
+| --- | --- |
+| `schema_version` | `euthymia.agoge-admission.v1` |
+| `objective` | `sft` |
+| `dataset_id`, `release_version` | Nonempty strings identifying the release |
+| `record_schema_version`, `contract_version` | `2` and `V0.1.0` |
+| `admitted_sha256`, `admission_report_sha256` | Exact pins for the admitted SFT JSONL and its `euthymia-admit` report |
+| `rights` | Object with `source_kind: "fictional"`, `private_conversations: false`, `sft_training_permitted: true`, nonempty `source_license`, and `evidence_sha256` for the reviewed rights evidence file |
+| `benchmark_sha256`, `benchmark_membership_sha256` | Pins for the independently frozen #19 benchmark and the owner's hash-only [membership manifest](benchmark-membership.md) |
+| `train`, `validation` | One object per partition with `sha256` and a positive integer `rows` |
+
+Use lowercase SHA-256 throughout. Each projected JSONL row has `canonical_id`
+(the admitted `scenario_id`), `lineage_id` (copied unchanged), and `text`. Copy
+any release-declared `group_id` unchanged. Learner-facing text is the exact
+concatenation of `User: `, `user_message`, a newline, `Assistant: `, and
+`response`. Preserve all UTF-8 content and insert no system turn. This recipe
+uses Agoge's pre-rendered text representation, so pass the checked
+partitions directly. The generic messages projection above serves consumers
+that render their own chat format. The two formats have different content
+identities.
+
+The preflight confirms that each projected row matches its admitted source
+and that its source and report agree on admission, privacy and scoring. It
+rejects duplicate canonical IDs and shared lineage, declared groups or text
+across train and validation. The benchmark check uses the projection's stable
+IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same
+projection and the same ID namespaces when deriving the authorized #19
+membership. Use canonical JSONL (compact sorted keys, UTF-8 and LF) if the
+partitions also enter Agoge's frozen-split tooling.
+
+```sh
+cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-admission -- \
+  --manifest "$HANDOFF_JSON" --manifest-sha256 "$TRUSTED_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_JSONL" --admission-report "$ADMISSION_REPORT" \
+  --rights-evidence "$RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$TRAIN_JSONL" --validation "$VALIDATION_JSONL"
+```
+
+The command succeeds with exit status 0 and fails with a nonzero status.
+Failure diagnostics identify evidence files by role and rows by line or stable
+identity. Keep the inputs read-only and pass the same immutable train and
+validation bytes to the loader. The verifier reads the hash-only membership
+file and has no path argument for the held-out payload.
+
+At Agoge `c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0`, the LoRA and QLoRA entry
+points call `_cli_train._load` before invoking their trainers. The Agoge
+integration must call this preflight before config loading and bind the
+runtime to the checked partitions. The standalone verifier runs separately
+from those entry points. A future DPO release needs independent #18 pair admission,
+distinct chosen and rejected responses under one prompt, a stable pair ID,
+source SFT lineage and partition checks, comparable leakage identities for
+both responses, and the pinned parent SFT release and adapter. The SFT
+validator rejects a DPO objective. Issue #26 tracks the complete release
+contract, including Parquet and objective-specific validation.

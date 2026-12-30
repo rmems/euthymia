@@ -39,13 +39,13 @@ struct BenchmarkMember {
 }
 
 #[derive(Deserialize)]
-struct TrainingRow {
-    canonical_id: String,
-    lineage_id: String,
-    group_id: Option<String>,
-    text: String,
+pub(crate) struct TrainingRow {
+    pub(crate) canonical_id: String,
+    pub(crate) lineage_id: String,
+    pub(crate) group_id: Option<String>,
+    pub(crate) text: String,
     #[serde(flatten)]
-    metadata: BTreeMap<String, IgnoredAny>,
+    pub(crate) metadata: BTreeMap<String, IgnoredAny>,
 }
 
 type Key<'a> = (&'static str, &'a str);
@@ -81,14 +81,7 @@ fn load_benchmark_manifest(
     benchmark_sha256: &str,
 ) -> Result<BenchmarkManifest> {
     require_digest("benchmark", benchmark_sha256)?;
-    require_digest("benchmark membership", pinned.sha256)?;
-
-    let bytes = fs::read(pinned.path).context("read benchmark membership")?;
-    check_digest(
-        "benchmark membership",
-        pinned.sha256,
-        &Sha256::digest(&bytes)[..],
-    )?;
+    let bytes = read_pinned("benchmark membership", pinned)?;
     let manifest: BenchmarkManifest = serde_json::from_slice(&bytes)
         .map_err(|_| anyhow::anyhow!("invalid benchmark membership JSON"))?;
     ensure!(
@@ -136,7 +129,25 @@ fn check_partition(
     index: &Index<'_>,
     overlaps: &mut Vec<String>,
 ) -> Result<()> {
-    let file = File::open(pinned.path).with_context(|| format!("open {partition} membership"))?;
+    let row_count = scan_pinned_rows(partition, pinned, |line| check_row(line, index, overlaps))?;
+    ensure!(row_count > 0, "{partition} membership contains no rows");
+    Ok(())
+}
+
+pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>> {
+    require_digest(label, pinned.sha256)?;
+    let bytes = fs::read(pinned.path).with_context(|| format!("read {label}"))?;
+    check_digest(label, pinned.sha256, &Sha256::digest(&bytes)[..])?;
+    Ok(bytes)
+}
+
+pub(crate) fn scan_pinned_rows(
+    label: &str,
+    pinned: PinnedFile<'_>,
+    mut check_row: impl FnMut(&str) -> Result<()>,
+) -> Result<usize> {
+    require_digest(label, pinned.sha256)?;
+    let file = File::open(pinned.path).with_context(|| format!("open {label}"))?;
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
     let mut line = String::new();
@@ -144,21 +155,19 @@ fn check_partition(
     let mut row_count = 0;
     while reader
         .read_line(&mut line)
-        .with_context(|| format!("read {partition} line {}", line_number + 1))?
+        .with_context(|| format!("read {label} line {}", line_number + 1))?
         != 0
     {
         line_number += 1;
         digest.update(line.as_bytes());
-        if !line.trim().is_empty() {
-            check_row(&line, index, overlaps)
-                .with_context(|| format!("{partition} line {line_number}"))?;
+        if !line.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
+            check_row(&line).with_context(|| format!("{label} line {line_number}"))?;
             row_count += 1;
         }
         line.clear();
     }
-    check_digest(partition, pinned.sha256, &digest.finalize()[..])?;
-    ensure!(row_count > 0, "{partition} membership contains no rows");
-    Ok(())
+    check_digest(label, pinned.sha256, &digest.finalize()[..])?;
+    Ok(row_count)
 }
 
 fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Vec<String>) -> Result<()> {
@@ -173,8 +182,7 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Vec<String>) -> Resul
         "expected pre-rendered text as the sole training representation"
     );
     // Match Agoge's normalized-training-payload-v1 bytes. Ignore other row metadata.
-    let payload = serde_json::to_vec(&serde_json::json!({ "text": row.text }))?;
-    let content_sha256 = hex(&Sha256::digest(payload)[..]);
+    let content_sha256 = training_text_sha256(&row.text)?;
     let keys = member_keys(
         &row.canonical_id,
         &row.lineage_id,
@@ -193,6 +201,11 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Vec<String>) -> Resul
         }
     }
     Ok(())
+}
+
+pub(crate) fn training_text_sha256(text: &str) -> Result<String> {
+    let payload = serde_json::to_vec(&serde_json::json!({ "text": text }))?;
+    Ok(hex(&Sha256::digest(payload)[..]))
 }
 
 fn member_keys<'a>(

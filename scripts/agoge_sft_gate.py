@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class SftHandoff:
+class Handoff:
     manifest: Path
     manifest_sha256: str
     admitted: Path
@@ -29,16 +29,29 @@ class SftHandoff:
     train: Path
     validation: Path
 
-    def partition_pins(self, verifier: str | Path) -> dict[str, str]:
-        command = [str(verifier), "--print-partition-pins"]
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> Handoff:
+        return cls(**{field.name: getattr(args, field.name) for field in fields(cls)})
+
+    def verify(self, verifier: str | Path, extra: tuple[str, ...] = ()) -> bytes:
+        command = [str(verifier), *extra]
         for field in fields(self):
             option = field.name.replace("_", "-")
             command.append(f"--{option}={getattr(self, field.name)}")
         result = subprocess.run(command, capture_output=True, check=False)
         if result.returncode:
             diagnostic = result.stderr.decode("utf-8", errors="replace").rstrip()
-            raise ValueError(diagnostic or "SFT admission failed")
-        return json.loads(result.stdout)
+            raise ValueError(diagnostic or "Euthymia admission failed")
+        return result.stdout
+
+    def partition_pins(
+        self, verifier: str | Path, extra: tuple[str, ...] = ()
+    ) -> dict[str, str]:
+        return json.loads(self.verify(verifier, ("--print-partition-pins", *extra)))
+
+
+# Keep the SFT-only API introduced with the config gate.
+SftHandoff = Handoff
 
 
 @dataclass(frozen=True)
@@ -49,7 +62,7 @@ class AdmittedSftInputs:
     validation_path: Path
 
 
-def _copy_partition(source: Path, target: Path, expected_digest: str) -> None:
+def copy_pinned_file(source: Path, target: Path, expected_digest: str) -> None:
     digest = hashlib.sha256()
     with source.open("rb") as reader, target.open("xb") as writer:
         while chunk := reader.read(1024 * 1024):
@@ -72,40 +85,46 @@ def admitted_sft_inputs(
     with TemporaryDirectory(prefix="euthymia-sft-") as directory:
         train = Path(directory) / "train.jsonl"
         validation = Path(directory) / "validation.jsonl"
-        _copy_partition(handoff.train, train, pins["train"])
-        _copy_partition(handoff.validation, validation, pins["validation"])
+        copy_pinned_file(handoff.train, train, pins["train"])
+        copy_pinned_file(handoff.validation, validation, pins["validation"])
 
-        # Importing Agoge and opening its YAML are both downstream of admission.
-        from agoge_forger.config import load_config
-        from yaml import YAMLError
-
-        try:
-            config = load_config(str(config_path))
-        except (OSError, ValueError, TypeError, YAMLError):
-            raise ValueError("Agoge could not load the SFT configuration") from None
-        if Path(config.dataset_path) != handoff.train.resolve(strict=True):
-            raise ValueError(
-                "Agoge dataset_path must select the admitted train partition"
-            )
-        if config.dataset_text_field != "text":
-            raise ValueError("Agoge dataset_text_field must select the admitted text")
-        config.dataset_path = str(train)
+        config = load_admitted_config(config_path, handoff.train, train)
         yield AdmittedSftInputs(config, validation)
+
+
+def load_admitted_config(
+    config_path: Path, source: Path, snapshot: Path
+) -> ExperimentConfig:
+    from agoge_forger.config import load_config
+    from yaml import YAMLError
+
+    try:
+        config = load_config(str(config_path))
+    except (OSError, ValueError, TypeError, YAMLError):
+        raise ValueError("Agoge could not load the SFT configuration") from None
+    if Path(config.dataset_path) != source.resolve(strict=True):
+        raise ValueError("Agoge dataset_path must select the admitted train partition")
+    if config.dataset_text_field != "text":
+        raise ValueError("Agoge dataset_text_field must select the admitted text")
+    config.dataset_path = str(snapshot)
+    return config
+
+
+def add_handoff_arguments(parser: argparse.ArgumentParser) -> None:
+    for field in fields(Handoff):
+        kind = str if field.name == "manifest_sha256" else Path
+        parser.add_argument(
+            "--" + field.name.replace("_", "-"), type=kind, required=True
+        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--verifier", default="euthymia-check-agoge-admission")
-    for field in fields(SftHandoff):
-        kind = str if field.name == "manifest_sha256" else Path
-        parser.add_argument(
-            "--" + field.name.replace("_", "-"), type=kind, required=True
-        )
+    add_handoff_arguments(parser)
     args = parser.parse_args()
-    handoff = SftHandoff(
-        **{field.name: getattr(args, field.name) for field in fields(SftHandoff)}
-    )
+    handoff = SftHandoff.from_args(args)
     try:
         with admitted_sft_inputs(args.config, handoff, verifier=args.verifier):
             print(

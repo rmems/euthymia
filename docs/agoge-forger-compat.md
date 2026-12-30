@@ -330,5 +330,40 @@ cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-a
 Agoge must require this check for parented DPO before config load and bind
 the run to the verified base revision, adapter files, and DPO partition
 bytes. A release using Parquet must bind its loader to the verified
-Parquet bytes. Runtime adapter loading, authorized production benchmark
-membership and validation of production artifacts remain release requirements.
+Parquet bytes. Authorized production benchmark membership and validation of
+production artifacts remain release requirements.
+
+### Verify a runtime adapter load on CPU
+
+Use `schema_version: "euthymia.agoge-dpo-parent.v2"` in the reviewed parent
+binding and add `base_config_sha256`, the SHA-256 of the base model's original
+`config.json` at the named immutable revision. The release reviewer establishes
+that association. Pass `--base-config /path/to/config.json` at the end of the
+parent command above. A v2 binding requires this runtime check. V1 retains its
+existing structural check.
+
+Set `EUTHYMIA_RUNTIME_PYTHON` to a trusted local Python executable with CPU
+PyTorch, Transformers, PEFT and safetensors installed. It defaults to `python`.
+The check needs RAM for one FP32 base model and temporary disk space for the
+adapter. It creates a private snapshot of the base config, adapter config and
+weights, verifies those bytes, and gives the loader only that snapshot. Hub
+access and remote model code are disabled.
+
+The probe instantiates a causal LM from config with seeded, untrained base
+weights. It loads the reviewed adapter through PEFT, checks that every declared
+target exists, compares the full set of loaded adapter tensors and their values
+with the safetensors file, and runs a two-token CPU forward pass. This path
+supports built-in, unquantized causal LMs and uniform-rank LoRA with explicit
+module names. A missing module, incompatible dimension, unused tensor or
+nonfinite result fails verification.
+
+Run the runtime fixtures, including the real PEFT load, with this command.
+
+```sh
+cargo test --locked --offline -p euthymia-schema --test dpo_admission parent::runtime -- --include-ignored
+```
+
+The fixture needs no base checkpoint, tokenizer, training rows from a release,
+or held-out prompts. Success establishes compatibility with the pinned
+architecture in the local runtime. Agoge's training entry point still owns
+verification of the actual base checkpoint and enforcement before trainer init.

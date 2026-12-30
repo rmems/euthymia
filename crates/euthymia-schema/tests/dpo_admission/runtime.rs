@@ -1,0 +1,108 @@
+use std::process::Output;
+
+use safetensors::tensor::{Dtype, TensorView, serialize};
+use serde_json::json;
+
+use super::{ParentFixture, assert_passed, assert_rejected};
+
+const BASE: &str = "base-config.json";
+const Q: &str = "base_model.model.model.layers.0.self_attn.q_proj";
+const V: &str = "base_model.model.model.layers.0.self_attn.v_proj";
+
+fn fixture() -> ParentFixture {
+    let mut f = ParentFixture::new();
+    f.config["target_modules"] = json!(["q_proj", "v_proj"]);
+    f.config["lora_alpha"] = json!(4);
+    f.stage();
+    let base = json!({
+        "model_type": "llama", "vocab_size": 16, "hidden_size": 8,
+        "intermediate_size": 16, "num_hidden_layers": 1, "num_attention_heads": 2,
+        "num_key_value_heads": 2, "max_position_embeddings": 16
+    });
+    f.binding["schema_version"] = json!("euthymia.agoge-dpo-parent.v2");
+    f.binding["base_config_sha256"] = f.dpo.write(BASE, &base.to_string());
+    f
+}
+
+fn weights(f: &mut ParentFixture, modules: &[&str], width: usize) {
+    let a = 0.25_f32.to_le_bytes().repeat(2 * width);
+    let b = 0.5_f32.to_le_bytes().repeat(8 * 2);
+    let tensors = modules.iter().flat_map(|module| {
+        [
+            (
+                format!("{module}.lora_A.weight"),
+                TensorView::new(Dtype::F32, vec![2, width], &a).unwrap(),
+            ),
+            (
+                format!("{module}.lora_B.weight"),
+                TensorView::new(Dtype::F32, vec![8, 2], &b).unwrap(),
+            ),
+        ]
+    });
+    f.index["artifacts"][1] = f.weight_entry(&serialize(tensors, None).unwrap());
+    f.pin_index();
+}
+
+fn run(f: &ParentFixture) -> Output {
+    f.command(None)
+        .args(["--base-config", BASE])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn requires_the_reviewed_config_and_runtime_mode_together() {
+    let mut f = fixture();
+    assert_rejected(f.run(None), "v2 requires");
+    let pin = f.binding["base_config_sha256"].take();
+    assert_rejected(run(&f), "v2 requires");
+    f.binding["base_config_sha256"] = pin;
+    f.dpo.write(BASE, "{}");
+    assert_rejected(run(&f), "base model config SHA-256");
+    f.binding["schema_version"] = json!("euthymia.agoge-dpo-parent.v1");
+    assert_rejected(run(&f), "v1 is structural only");
+}
+
+#[test]
+fn fails_before_python_on_invalid_adapter_or_release_evidence() {
+    let mut f = fixture();
+    weights(&mut f, &[Q, V], 8);
+    f.dpo.write(super::WEIGHTS, "changed");
+    assert_rejected(run(&f), "indexed size");
+    f.dpo.write("membership.json", "{}");
+    assert_rejected(run(&f), "membership");
+}
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn loads_a_real_cpu_adapter_and_runs_a_forward_pass() {
+    let mut f = fixture();
+    weights(&mut f, &[Q, V], 8);
+    // Sibling files in the supplied directory cannot influence PEFT's selection.
+    f.dpo.write("config.json", "unrelated");
+    assert_passed(run(&f));
+}
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn rejects_resealed_missing_extra_and_wrong_width_runtime_weights() {
+    let mut f = fixture();
+    for (modules, width, error) in [
+        (vec![Q], 8, "inventory"),
+        (vec![Q, V, "base_model.model.spurious"], 8, "inventory"),
+        (vec![Q, V], 7, "PEFT could not load"),
+    ] {
+        weights(&mut f, &modules, width);
+        assert_rejected(run(&f), error);
+    }
+}
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn rejects_a_declared_target_that_peft_would_skip() {
+    let mut f = fixture();
+    f.config["target_modules"] = json!(["q_proj", "absent_proj"]);
+    f.stage();
+    weights(&mut f, &[Q], 8);
+    assert_rejected(run(&f), "declared LoRA target is absent");
+}

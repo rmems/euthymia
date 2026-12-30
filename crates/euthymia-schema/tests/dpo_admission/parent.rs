@@ -1,4 +1,8 @@
-use std::{fs, path::Path, process::Output};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 use serde_json::{Value, json};
 
@@ -6,6 +10,8 @@ use super::{Fixture, sft_admission_fixture::Fixture as SftFixture, sha};
 
 #[path = "adapter.rs"]
 mod adapter;
+#[path = "runtime.rs"]
+mod runtime;
 
 const CONFIG: &str = "adapter_config.json";
 const WEIGHTS: &str = "adapter_model.safetensors";
@@ -131,9 +137,13 @@ impl ParentFixture {
     }
 
     fn run(&self, override_pin: Option<&str>) -> Output {
+        self.command(override_pin).output().unwrap()
+    }
+
+    fn command(&self, override_pin: Option<&str>) -> Command {
         let pin = self.dpo.write("parent.json", &self.binding.to_string());
-        self.dpo
-            .command()
+        let mut command = self.dpo.command();
+        command
             .args(["parent", "--binding", "parent.json", "--binding-sha256"])
             .arg(override_pin.unwrap_or(pin.as_str().unwrap()))
             .arg("--sft-manifest-sha256")
@@ -153,9 +163,8 @@ impl ParentFixture {
                 .flat_map(|(flag, path)| {
                     [Path::new(flag).to_owned(), self.sft.dir.path().join(path)]
                 }),
-            )
-            .output()
-            .unwrap()
+            );
+        command
     }
 
     fn rejects(&self, expected: &str) {

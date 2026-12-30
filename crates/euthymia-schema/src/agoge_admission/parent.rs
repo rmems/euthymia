@@ -38,6 +38,7 @@ struct Binding {
     artifact_index_sha256: String,
     base_model_name_or_path: String,
     revision: String,
+    base_config_sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -113,19 +114,37 @@ impl SplitArtifact {
 /// The caller must bind the eventual DPO configuration and loader to the claims
 /// and bytes verified here.
 pub fn verify_dpo_parent(inputs: DpoParentInputs<'_>) -> Result<()> {
+    verify_parent(inputs, None)
+}
+
+/// Load the reviewed v2 adapter into a CPU causal LM built from its pinned base config.
+pub fn verify_dpo_parent_runtime(inputs: DpoParentInputs<'_>, base_config: &Path) -> Result<()> {
+    verify_parent(inputs, Some(base_config))
+}
+
+fn verify_parent(inputs: DpoParentInputs<'_>, base_config: Option<&Path>) -> Result<()> {
     let binding = load_binding(&inputs)?;
+    let runtime = match (
+        binding.schema_version.as_str(),
+        &binding.base_config_sha256,
+        base_config,
+    ) {
+        ("euthymia.agoge-dpo-parent.v1", None, None) => None,
+        ("euthymia.agoge-dpo-parent.v2", Some(pin), Some(path)) if lowercase_sha256(pin) => {
+            Some(pinned(path, pin))
+        }
+        _ => anyhow::bail!(
+            "unsupported DPO parent binding or runtime inputs: v1 is structural only; v2 requires base_config_sha256 and --base-config"
+        ),
+    };
     let sft = verify_releases(inputs.sft, inputs.dpo)?;
     binding.verify_split(inputs.sft_split_manifest, &sft)?;
-    binding.verify_adapter(inputs.adapter_dir, &sft.train.sha256)
+    binding.verify_adapter(inputs.adapter_dir, &sft.train.sha256, runtime)
 }
 
 fn load_binding(inputs: &DpoParentInputs<'_>) -> Result<Binding> {
     let bytes = read_pinned_artifact("DPO parent binding", inputs.binding)?;
     let binding: Binding = json_object(&bytes).context("invalid DPO parent binding")?;
-    ensure!(
-        binding.schema_version == "euthymia.agoge-dpo-parent.v1",
-        "unsupported DPO parent binding schema version"
-    );
     ensure!(
         binding.sft_manifest_sha256 == inputs.sft.manifest.sha256
             && binding.dpo_manifest_sha256 == inputs.dpo.manifest.sha256,
@@ -184,7 +203,12 @@ impl Binding {
         Ok(())
     }
 
-    fn verify_adapter(&self, adapter_dir: &Path, train_sha256: &str) -> Result<()> {
+    fn verify_adapter(
+        &self,
+        adapter_dir: &Path,
+        train_sha256: &str,
+        runtime: Option<PinnedFile<'_>>,
+    ) -> Result<()> {
         let bytes = read_pinned_artifact(
             "Agoge adapter artifact index",
             pinned(
@@ -196,13 +220,30 @@ impl Binding {
             json_object(&bytes).context("invalid Agoge adapter artifact index")?;
         self.verify_provenance(&index.producer_provenance, train_sha256)?;
         index.check_layout()?;
-        let rank = self.verify_config(adapter_dir, index.required(CONFIG)?)?;
+        let config = index.required(CONFIG)?;
         let weights = index.required(WEIGHTS)?;
+        let snapshot = runtime
+            .map(|base| {
+                super::runtime::snapshot(
+                    base,
+                    adapter_dir,
+                    [(CONFIG, config.size_bytes), (WEIGHTS, weights.size_bytes)],
+                )
+            })
+            .transpose()?;
+        let dir = snapshot
+            .as_ref()
+            .map_or(adapter_dir, |snapshot| snapshot.path());
+        let rank = self.verify_config(dir, config)?;
         super::tensors::verify_weights(
-            pinned(&adapter_dir.join(WEIGHTS), &weights.sha256),
+            pinned(&dir.join(WEIGHTS), &weights.sha256),
             weights.size_bytes,
             rank,
-        )
+        )?;
+        if let Some(snapshot) = snapshot {
+            super::runtime::load(snapshot.path())?;
+        }
+        Ok(())
     }
 
     fn verify_provenance(&self, producer: &ProducerProvenance, train_sha256: &str) -> Result<()> {

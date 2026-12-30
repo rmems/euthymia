@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::{
-    SftRecordV2, VerificationStatus,
+    SftRecordV2, VerificationResult, VerificationStatus,
     benchmark::{
         PinnedFile, TrainingRow, read_pinned, scan_pinned_rows, training_text_sha256,
         verify_disjoint,
@@ -95,11 +95,42 @@ impl Verdict {
             && self.rule.is_none()
             && self.critical_failure.is_none()
     }
+
+    fn verify_score(
+        &self,
+        verification: &VerificationResult,
+        pipeline_version: &str,
+    ) -> Result<()> {
+        let scorer = self
+            .scorer_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+            .context("admission report has no independent scorer")?;
+        let verified_by = format!("{pipeline_version} + scorer {scorer}");
+        ensure!(
+            matches!(verification.rubric_score, Some(4..=5))
+                && verification.rubric_score == self.rubric_score
+                && verification.verified_by.as_deref() == Some(verified_by.as_str()),
+            "SFT record has no matching independent passing score"
+        );
+        Ok(())
+    }
 }
 
 struct AdmittedRow {
     lineage_id: String,
     text_sha256: String,
+}
+
+impl AdmittedRow {
+    fn verify_projection(&self, row: &TrainingRow) -> Result<String> {
+        let text_sha256 = training_text_sha256(&row.text)?;
+        ensure!(
+            row.lineage_id == self.lineage_id && text_sha256 == self.text_sha256,
+            "projection does not match admitted source lineage or text"
+        );
+        Ok(text_sha256)
+    }
 }
 
 /// Check admission, the exact Agoge text projection, and held-out membership.
@@ -258,19 +289,7 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
         verification.privacy_pass == Some(true) && verdict.privacy_pass == Some(true),
         "SFT record has no passing privacy review"
     );
-    let scorer = verdict
-        .scorer_id
-        .as_deref()
-        .filter(|id| !id.trim().is_empty())
-        .context("admission report has no independent scorer")?;
-    let verified_by = format!("{} + scorer {scorer}", report.pipeline_version);
-    ensure!(
-        matches!(verification.rubric_score, Some(4..=5))
-            && verification.rubric_score == verdict.rubric_score
-            && verification.verified_by.as_deref() == Some(verified_by.as_str()),
-        "SFT record has no matching independent passing score"
-    );
-    Ok(())
+    verdict.verify_score(verification, &report.pipeline_version)
 }
 
 struct SplitMembership {
@@ -285,38 +304,36 @@ impl SplitMembership {
             label,
             pinned(path, &expected.sha256),
             agoge_blank_line,
-            |line| {
-                let row: TrainingRow =
-                    json_object(line.as_bytes()).context("invalid SFT text projection")?;
-                ensure!(
-                    row.metadata.is_empty(),
-                    "unexpected field in SFT text projection"
-                );
-                let source = self
-                    .admitted
-                    .get(&row.canonical_id)
-                    .context("projection has no admitted source")?;
-                let text_sha256 = training_text_sha256(&row.text)?;
-                ensure!(
-                    row.lineage_id == source.lineage_id && text_sha256 == source.text_sha256,
-                    "projection does not match admitted source lineage or text"
-                );
-                ensure!(
-                    self.canonical_ids.insert(row.canonical_id),
-                    "duplicate canonical_id in SFT partitions"
-                );
-                self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
-                self.keep_in_partition(label, "content_sha256", text_sha256)?;
-                if let Some(group_id) = row.group_id {
-                    self.keep_in_partition(label, "group_id", group_id)?;
-                }
-                Ok(())
-            },
+            |line| self.check_row(label, line),
         )?;
         ensure!(
             count == expected.rows,
             "{label} row count does not match manifest"
         );
+        Ok(())
+    }
+
+    fn check_row(&mut self, label: &'static str, line: &str) -> Result<()> {
+        let row: TrainingRow =
+            json_object(line.as_bytes()).context("invalid SFT text projection")?;
+        ensure!(
+            row.metadata.is_empty(),
+            "unexpected field in SFT text projection"
+        );
+        let source = self
+            .admitted
+            .get(&row.canonical_id)
+            .context("projection has no admitted source")?;
+        let text_sha256 = source.verify_projection(&row)?;
+        ensure!(
+            self.canonical_ids.insert(row.canonical_id),
+            "duplicate canonical_id in SFT partitions"
+        );
+        self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
+        self.keep_in_partition(label, "content_sha256", text_sha256)?;
+        if let Some(group_id) = row.group_id {
+            self.keep_in_partition(label, "group_id", group_id)?;
+        }
         Ok(())
     }
 

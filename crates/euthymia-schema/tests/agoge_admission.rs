@@ -77,6 +77,26 @@ struct Fixture {
     partitions: [Value; 2],
 }
 
+fn sft_manifest() -> Value {
+    json!({
+        "schema_version": "euthymia.agoge-admission.v1",
+        "objective": "sft",
+        "dataset_id": "fictional-euthymia",
+        "release_version": "fixture-1",
+        "contract_version": "V0.1.0",
+        "record_schema_version": 2,
+        "benchmark_sha256": "c".repeat(64),
+        "train": {"rows": 1},
+        "validation": {"rows": 1},
+        "rights": {
+            "source_kind": "fictional",
+            "source_license": "fixture-only",
+            "sft_training_permitted": true,
+            "private_conversations": false
+        }
+    })
+}
+
 impl Fixture {
     fn new() -> Self {
         let sources = [
@@ -103,23 +123,7 @@ impl Fixture {
         });
         Self {
             dir: tempfile::tempdir().unwrap(),
-            manifest: json!({
-                "schema_version": "euthymia.agoge-admission.v1",
-                "objective": "sft",
-                "dataset_id": "fictional-euthymia",
-                "release_version": "fixture-1",
-                "contract_version": "V0.1.0",
-                "record_schema_version": 2,
-                "benchmark_sha256": "c".repeat(64),
-                "train": {"rows": 1},
-                "validation": {"rows": 1},
-                "rights": {
-                    "source_kind": "fictional",
-                    "source_license": "fixture-only",
-                    "sft_training_permitted": true,
-                    "private_conversations": false
-                }
-            }),
+            manifest: sft_manifest(),
             admission: json!({
                 "pipeline_version": "euthymia-admit 0.1.0",
                 "contract_version": "V0.1.0",

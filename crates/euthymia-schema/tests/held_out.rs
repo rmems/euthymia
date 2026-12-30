@@ -1,8 +1,6 @@
 use std::{
     fs,
-    path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use serde_json::{Value, json};
@@ -13,8 +11,6 @@ const OTHER_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 // Agoge's Python canonical_json_bytes over {"text": COMPLEX_TEXT}.
 const COMPLEX_TEXT_SHA: &str = "95c2f2c47db04b7b11d3043621d3499802745b3f4246f7b81af3c08b74246649";
 const COMPLEX_TEXT: &str = "  Caf\u{e9} \u{2615}\n\"Tile\"\t\\\x01\r\x7f  ";
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -50,7 +46,7 @@ fn manifest() -> Value {
 }
 
 struct Fixture {
-    dir: PathBuf,
+    dir: tempfile::TempDir,
     membership_pin: String,
     train_pin: String,
     validation_pin: String,
@@ -58,20 +54,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(benchmark: &Value, train: &[u8], validation: &[u8]) -> Self {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "euthymia-membership-{}-{nonce}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let membership = serde_json::to_vec(benchmark).unwrap();
-        fs::write(dir.join("benchmark.json"), &membership).unwrap();
-        fs::write(dir.join("train.jsonl"), train).unwrap();
-        fs::write(dir.join("validation.jsonl"), validation).unwrap();
+        fs::write(dir.path().join("benchmark.json"), &membership).unwrap();
+        fs::write(dir.path().join("train.jsonl"), train).unwrap();
+        fs::write(dir.path().join("validation.jsonl"), validation).unwrap();
         Self {
             dir,
             membership_pin: sha256(&membership),
@@ -82,7 +69,7 @@ impl Fixture {
 
     fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_euthymia-check-held-out"));
-        command.current_dir(&self.dir).args([
+        command.current_dir(self.dir.path()).args([
             "--benchmark-membership",
             "benchmark.json",
             "--benchmark-membership-sha256",
@@ -107,12 +94,6 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
-    }
-}
-
 fn clean_train() -> Vec<u8> {
     jsonl(&[row("train-row", "A fictional card sorting puzzle.")])
 }
@@ -134,7 +115,7 @@ fn failure(output: Output, expected: &[&str]) -> String {
 #[test]
 fn accepts_disjoint_data_without_writing_to_the_fixture() {
     let fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
-    let benchmark = fixture.dir.join("benchmark.json");
+    let benchmark = fixture.dir.path().join("benchmark.json");
     let before = fs::read(&benchmark).unwrap();
     let output = fixture.run();
     assert!(
@@ -143,7 +124,7 @@ fn accepts_disjoint_data_without_writing_to_the_fixture() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(fs::read(benchmark).unwrap(), before);
-    assert_eq!(fs::read_dir(&fixture.dir).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(fixture.dir.path()).unwrap().count(), 3);
 }
 
 #[test]
@@ -215,7 +196,7 @@ fn rejects_missing_unreadable_or_unpinned_benchmark_membership() {
         fixture.run(),
         &["benchmark membership SHA-256 does not match"],
     );
-    fs::remove_file(fixture.dir.join("benchmark.json")).unwrap();
+    fs::remove_file(fixture.dir.path().join("benchmark.json")).unwrap();
     failure(fixture.run(), &["read benchmark membership"]);
 }
 

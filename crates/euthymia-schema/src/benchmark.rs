@@ -60,15 +60,33 @@ pub fn verify_disjoint(
     train: PinnedFile<'_>,
     validation: PinnedFile<'_>,
 ) -> Result<()> {
-    require_digest("benchmark", benchmark_sha256)?;
-    require_digest("benchmark membership", benchmark_membership.sha256)?;
     require_digest("train", train.sha256)?;
     require_digest("validation", validation.sha256)?;
+    let manifest = load_benchmark_manifest(benchmark_membership, benchmark_sha256)?;
+    let index = benchmark_index(&manifest.members)?;
 
-    let bytes = fs::read(benchmark_membership.path).context("read benchmark membership")?;
+    let mut overlaps = Vec::new();
+    check_partition("train", train, &index, &mut overlaps)?;
+    check_partition("validation", validation, &index, &mut overlaps)?;
+    ensure!(
+        overlaps.is_empty(),
+        "held-out benchmark overlap:\n{}",
+        overlaps.join("\n")
+    );
+    Ok(())
+}
+
+fn load_benchmark_manifest(
+    pinned: PinnedFile<'_>,
+    benchmark_sha256: &str,
+) -> Result<BenchmarkManifest> {
+    require_digest("benchmark", benchmark_sha256)?;
+    require_digest("benchmark membership", pinned.sha256)?;
+
+    let bytes = fs::read(pinned.path).context("read benchmark membership")?;
     check_digest(
         "benchmark membership",
-        benchmark_membership.sha256,
+        pinned.sha256,
         &Sha256::digest(&bytes)[..],
     )?;
     let manifest: BenchmarkManifest = serde_json::from_slice(&bytes)
@@ -81,17 +99,7 @@ pub fn verify_disjoint(
         manifest.benchmark_sha256 == benchmark_sha256,
         "benchmark membership references a different benchmark SHA-256"
     );
-    let index = benchmark_index(&manifest.members)?;
-
-    let mut overlaps = Vec::new();
-    check_partition("train", train, &index, &mut overlaps)?;
-    check_partition("validation", validation, &index, &mut overlaps)?;
-    ensure!(
-        overlaps.is_empty(),
-        "held-out benchmark overlap:\n{}",
-        overlaps.join("\n")
-    );
-    Ok(())
+    Ok(manifest)
 }
 
 fn benchmark_index(members: &[BenchmarkMember]) -> Result<Index<'_>> {

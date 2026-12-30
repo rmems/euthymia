@@ -6,6 +6,10 @@ use std::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+#[path = "dpo_admission/parent.rs"]
+mod parent;
+mod sft_admission_fixture;
+
 const BIN: &str = env!("CARGO_BIN_EXE_euthymia-check-agoge-dpo-admission");
 
 fn sha(bytes: &[u8]) -> String {
@@ -159,29 +163,31 @@ impl Fixture {
     }
 
     fn run(&self) -> Output {
+        self.command().output().unwrap()
+    }
+
+    fn command(&self) -> Command {
         let pin = self.write("handoff.json", &self.manifest.to_string());
-        Command::new(BIN)
-            .current_dir(self.dir.path())
-            .args([
-                "--manifest",
-                "handoff.json",
-                "--manifest-sha256",
-                pin.as_str().unwrap(),
-                "--admitted",
-                "admitted.jsonl",
-                "--admission-report",
-                "review.json",
-                "--rights-evidence",
-                "rights.txt",
-                "--benchmark-membership",
-                "membership.json",
-                "--train",
-                "train.jsonl",
-                "--validation",
-                "validation.jsonl",
-            ])
-            .output()
-            .unwrap()
+        let mut command = Command::new(BIN);
+        command.current_dir(self.dir.path()).args([
+            "--manifest",
+            "handoff.json",
+            "--manifest-sha256",
+            pin.as_str().unwrap(),
+            "--admitted",
+            "admitted.jsonl",
+            "--admission-report",
+            "review.json",
+            "--rights-evidence",
+            "rights.txt",
+            "--benchmark-membership",
+            "membership.json",
+            "--train",
+            "train.jsonl",
+            "--validation",
+            "validation.jsonl",
+        ]);
+        command
     }
 
     fn rejects(&self, messages: &[&str]) {

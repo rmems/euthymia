@@ -1,9 +1,6 @@
-//! Read-only preflight for an independently reviewed SFT handoff to Agoge.
+//! Read-only preflight for independently reviewed SFT and DPO handoffs to Agoge.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
+use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -19,8 +16,10 @@ use crate::{
 };
 
 mod dpo;
+mod parent;
 
 pub use dpo::verify_dpo_handoff;
+pub use parent::{DpoParentInputs, verify_dpo_parent};
 
 const VERSION: &str = "euthymia.agoge-admission.v1";
 
@@ -126,6 +125,8 @@ impl Verdict {
 struct AdmittedRow {
     lineage_id: String,
     text_sha256: String,
+    prompt_sha256: String,
+    partition: Option<&'static str>,
 }
 
 impl AdmittedRow {
@@ -144,6 +145,10 @@ impl AdmittedRow {
 /// data loader to the same bytes.
 pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
+    verify_sft(inputs, &manifest).map(|_| ())
+}
+
+fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<SplitMembership> {
     verify_rights_evidence(pinned(
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
@@ -156,7 +161,6 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
 
     let mut membership = SplitMembership {
         admitted,
-        canonical_ids: HashSet::new(),
         partitions: HashMap::new(),
     };
     membership.check("train", inputs.train, &manifest.train)?;
@@ -169,7 +173,8 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
         &manifest.benchmark_sha256,
         pinned(inputs.train, &manifest.train.sha256),
         pinned(inputs.validation, &manifest.validation.sha256),
-    )
+    )?;
+    Ok(membership)
 }
 
 fn verify_rights_evidence(pin: PinnedFile<'_>) -> Result<()> {
@@ -271,6 +276,8 @@ fn load_admitted(
         let identity = AdmittedRow {
             lineage_id: row.lineage_id,
             text_sha256: training_text_sha256(&text)?,
+            prompt_sha256: training_text_sha256(&row.user_message)?,
+            partition: None,
         };
         ensure!(
             admitted.insert(row.scenario_id, identity).is_none(),
@@ -306,11 +313,42 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
 
 struct SplitMembership {
     admitted: HashMap<String, AdmittedRow>,
-    canonical_ids: HashSet<String>,
-    partitions: HashMap<(&'static str, String), &'static str>,
+    partitions: HashMap<&'static str, HashMap<String, &'static str>>,
 }
 
 impl SplitMembership {
+    // Only a parented DPO check applies the pair prompt isolation rule to SFT.
+    fn index_parent_prompts(&mut self) -> Result<()> {
+        let prompts = self.partitions.entry("prompt_sha256").or_default();
+        for source in self.admitted.values() {
+            let Some(partition) = source.partition else {
+                continue;
+            };
+            let previous = prompts
+                .entry(source.prompt_sha256.clone())
+                .or_insert(partition);
+            ensure!(
+                *previous == partition,
+                "parent SFT prompt crosses train and validation"
+            );
+        }
+        Ok(())
+    }
+
+    fn check_parent_lineage(&self, scenario: &str, lineage: &str, pair: &str) -> Result<()> {
+        if let Some(source) = self
+            .admitted
+            .get(scenario)
+            .filter(|s| s.partition.is_some())
+        {
+            ensure!(
+                source.lineage_id == lineage,
+                "DPO pair {pair:?} lineage_id does not match its parent SFT scenario"
+            );
+        }
+        Ok(())
+    }
+
     fn check(&mut self, label: &'static str, path: &Path, expected: &Partition) -> Result<()> {
         let count = scan_pinned_rows(
             label,
@@ -334,11 +372,11 @@ impl SplitMembership {
         );
         let source = self
             .admitted
-            .get(&row.canonical_id)
+            .get_mut(&row.canonical_id)
             .context("projection has no admitted source")?;
         let text_sha256 = source.verify_projection(&row)?;
         ensure!(
-            self.canonical_ids.insert(row.canonical_id),
+            source.partition.replace(label).is_none(),
             "duplicate canonical_id in SFT partitions"
         );
         self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
@@ -355,11 +393,23 @@ impl SplitMembership {
         field: &'static str,
         value: String,
     ) -> Result<()> {
-        let existing = self.partitions.entry((field, value)).or_insert(partition);
+        let existing = self
+            .partitions
+            .entry(field)
+            .or_default()
+            .entry(value)
+            .or_insert(partition);
         ensure!(
             *existing == partition,
             "{field} crosses train and validation"
         );
         Ok(())
+    }
+
+    fn partition_for(&self, field: &str, value: &str) -> Option<&'static str> {
+        if field == "canonical_id" {
+            return self.admitted.get(value)?.partition;
+        }
+        self.partitions.get(field)?.get(value).copied()
     }
 }

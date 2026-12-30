@@ -17,13 +17,13 @@ use crate::{
 };
 
 use super::{
-    HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_object, pinned,
-    verify_rights_evidence,
+    HandoffInputs, Manifest, Partition, SplitMembership, VERSION, agoge_blank_line, json_object,
+    pinned, verify_rights_evidence,
 };
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DpoRights {
+pub(super) struct DpoRights {
     source_kind: String,
     source_license: String,
     dpo_training_permitted: bool,
@@ -82,6 +82,14 @@ struct PairProjection {
 /// release metadata and bind any subsequent consumer to the checked bytes.
 pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
+    verify_dpo(inputs, &manifest, None)
+}
+
+pub(super) fn verify_dpo(
+    inputs: HandoffInputs<'_>,
+    manifest: &Manifest<DpoRights>,
+    parent: Option<&SplitMembership>,
+) -> Result<()> {
     verify_rights_evidence(pinned(
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
@@ -102,6 +110,7 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
         admitted,
         benchmark: benchmark.index()?,
         partitions: HashMap::new(),
+        parent,
     };
     split.check("train", inputs.train, &manifest.train)?;
     split.check("validation", inputs.validation, &manifest.validation)?;
@@ -112,7 +121,7 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     Ok(())
 }
 
-fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
+pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
     let bytes = read_pinned("DPO handoff manifest", pin)?;
     let manifest: Manifest<DpoRights> =
         json_object(&bytes).context("invalid DPO handoff manifest")?;
@@ -258,6 +267,7 @@ struct PairSplit<'a> {
     admitted: HashMap<String, PairProjection>,
     benchmark: Index<'a>,
     partitions: HashMap<(&'static str, String), &'static str>,
+    parent: Option<&'a SplitMembership>,
 }
 
 impl PairSplit<'_> {
@@ -312,12 +322,25 @@ impl PairSplit<'_> {
             overlaps.join("\n")
         );
 
+        if let Some(parent) = self.parent {
+            parent.check_parent_lineage(&row.scenario_id, &row.lineage_id, &row.canonical_id)?;
+        }
+
         let prompt = training_text_sha256(&row.prompt)?;
         for (field, value) in keys
             .into_iter()
             .flatten()
             .chain([("prompt_sha256", prompt.as_str())])
         {
+            if let Some(parent_partition) =
+                self.parent.and_then(|sft| sft.partition_for(field, value))
+            {
+                ensure!(
+                    parent_partition == partition,
+                    "DPO pair {:?} shares {field} with parent SFT {parent_partition}, across train and validation",
+                    row.canonical_id
+                );
+            }
             let previous = self
                 .partitions
                 .entry((field, value.to_owned()))

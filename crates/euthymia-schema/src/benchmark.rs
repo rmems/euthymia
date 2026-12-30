@@ -153,7 +153,7 @@ pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>
     Ok(bytes)
 }
 
-fn open_regular(path: &Path) -> Result<File> {
+pub(crate) fn open_regular(path: &Path) -> Result<File> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -180,31 +180,6 @@ pub(crate) fn read_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<V
         .with_context(|| format!("read {label}"))?;
     check_digest(label, pin.sha256, &Sha256::digest(&bytes)[..])?;
     Ok(bytes)
-}
-
-pub(crate) fn verify_pinned_file(
-    label: &str,
-    pinned: PinnedFile<'_>,
-    size_bytes: u64,
-) -> Result<()> {
-    require_digest(label, pinned.sha256)?;
-    let file = open_regular(pinned.path).with_context(|| format!("open {label}"))?;
-    let mut digest = Sha256::new();
-    let mut reader = BufReader::new(file);
-    let mut size = 0;
-    loop {
-        let buffer = reader.fill_buf().with_context(|| format!("read {label}"))?;
-        if buffer.is_empty() {
-            break;
-        }
-        let read = buffer.len();
-        size += read as u64;
-        ensure!(size <= size_bytes, "{label} size does not match its index");
-        digest.update(buffer);
-        reader.consume(read);
-    }
-    ensure!(size == size_bytes, "{label} size does not match its index");
-    check_digest(label, pinned.sha256, &digest.finalize()[..])
 }
 
 pub(crate) fn scan_pinned_rows(
@@ -315,7 +290,7 @@ fn require_digest(label: &str, expected: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_digest(label: &str, expected: &str, actual: &[u8]) -> Result<()> {
+pub(crate) fn check_digest(label: &str, expected: &str, actual: &[u8]) -> Result<()> {
     ensure!(
         hex(actual) == expected,
         "{label} SHA-256 does not match its pin"

@@ -13,7 +13,22 @@ const INDEX: &str = "artifact_index.json";
 const SPLIT: &str = "split_manifest.json";
 const MODEL: &str = "fixture/base";
 const REVISION: &str = "1234567890abcdef1234567890abcdef12345678";
-const WEIGHT_BYTES: &str = "Fictional opaque adapter payload";
+fn weight_bytes(input_width: usize) -> Vec<u8> {
+    use safetensors::tensor::{Dtype, TensorView, serialize};
+    let a = vec![0u8; 2 * input_width * 4];
+    let b = [0u8; 3 * 2 * 4];
+    let tensors = [
+        (
+            "fixture.q_proj.lora_A.weight",
+            TensorView::new(Dtype::F32, vec![2, input_width], &a).unwrap(),
+        ),
+        (
+            "fixture.q_proj.lora_B.weight",
+            TensorView::new(Dtype::F32, vec![3, 2], &b).unwrap(),
+        ),
+    ];
+    serialize(tensors, None).unwrap()
+}
 
 struct ParentFixture {
     sft: SftFixture,
@@ -61,7 +76,7 @@ impl ParentFixture {
                 "revision": REVISION,
                 "peft_type": "LORA",
                 "task_type": "CAUSAL_LM",
-                "r": 16
+                "r": 2
             }),
         }
     }
@@ -89,7 +104,7 @@ impl ParentFixture {
         let config = self.config.to_string();
         self.index["artifacts"] = json!([
             {"file": CONFIG, "size_bytes": config.len(), "sha256": self.dpo.write(CONFIG, &config)},
-            {"file": WEIGHTS, "size_bytes": WEIGHT_BYTES.len(), "sha256": self.dpo.write(WEIGHTS, WEIGHT_BYTES)},
+            self.weight_entry(&weight_bytes(4)),
         ]);
         self.index["producer_provenance"]["training_split_sha256"] =
             self.sft.manifest["train"]["sha256"].clone();
@@ -108,6 +123,11 @@ impl ParentFixture {
 
     fn pin_index(&mut self) {
         self.binding["artifact_index_sha256"] = self.dpo.write(INDEX, &self.index.to_string());
+    }
+
+    fn weight_entry(&self, bytes: &[u8]) -> Value {
+        fs::write(self.dpo.dir.path().join(WEIGHTS), bytes).unwrap();
+        json!({"file": WEIGHTS, "size_bytes": bytes.len(), "sha256": sha(bytes)})
     }
 
     fn run(&self, override_pin: Option<&str>) -> Output {
@@ -216,6 +236,32 @@ fn checks_the_binding_both_release_pins_and_shared_benchmark() {
     fixture.dpo.membership["members"][0]["canonical_id"] = json!("other-holdout");
     fixture.stage();
     fixture.rejects("same pinned benchmark and membership");
+}
+
+#[test]
+fn parent_checks_the_parquet_bytes_of_both_independent_releases() {
+    use super::parquet_parity::artifact;
+
+    let mut f = ParentFixture::new();
+    f.sft.manifest["schema_version"] = json!("euthymia.agoge-admission.v2");
+    f.dpo.manifest["schema_version"] = f.sft.manifest["schema_version"].clone();
+    for (i, label) in ["train", "validation"].into_iter().enumerate() {
+        f.sft.manifest[label]["parquet"] = artifact(
+            f.sft.dir.path(),
+            label,
+            std::slice::from_ref(&f.sft.partitions[i]),
+        );
+        f.dpo.manifest[label]["parquet"] = artifact(f.dpo.dir.path(), label, &f.dpo.splits[i]);
+    }
+    f.stage();
+    assert_passed(f.run(None));
+    for path in [f.sft.dir.path(), f.dpo.dir.path()] {
+        let partition = path.join("validation.parquet");
+        let before = fs::read(&partition).unwrap();
+        fs::write(&partition, b"replaced").unwrap();
+        f.rejects("validation Parquet parity");
+        fs::write(partition, before).unwrap();
+    }
 }
 
 #[test]

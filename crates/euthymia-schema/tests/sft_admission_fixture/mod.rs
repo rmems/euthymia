@@ -14,7 +14,7 @@ pub fn sha(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn source(id: &str, lineage: &str, prompt: &str) -> Value {
+pub fn source(id: &str, lineage: &str, prompt: &str) -> Value {
     let mut row = json!({
         "schema_version": 2,
         "scenario_id": id,
@@ -72,7 +72,7 @@ pub struct Fixture {
     pub dir: tempfile::TempDir,
     pub manifest: Value,
     pub admission: Value,
-    pub sources: [Value; 2],
+    pub sources: Vec<Value>,
     pub membership: Value,
     pub partitions: [Value; 2],
 }
@@ -130,7 +130,7 @@ impl Fixture {
                 "schema_versions": [2],
                 "rows": {"eu-brk-001": verdict, "eu-brk-002": verdict}
             }),
-            sources,
+            sources: sources.into(),
             membership: json!({
                 "schema_version": "euthymia.benchmark-membership.v1",
                 "benchmark_sha256": "c".repeat(64),

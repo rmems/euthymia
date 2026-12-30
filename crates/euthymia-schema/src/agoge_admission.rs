@@ -165,6 +165,13 @@ fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<
     };
     membership.check("train", inputs.train, &manifest.train)?;
     membership.check("validation", inputs.validation, &manifest.validation)?;
+    ensure!(
+        membership
+            .admitted
+            .values()
+            .all(|row| row.partition.is_some()),
+        "an admitted scenario is missing from the SFT partitions"
+    );
     verify_disjoint(
         pinned(
             inputs.benchmark_membership,
@@ -321,9 +328,7 @@ impl SplitMembership {
     fn index_parent_prompts(&mut self) -> Result<()> {
         let prompts = self.partitions.entry("prompt_sha256").or_default();
         for source in self.admitted.values() {
-            let Some(partition) = source.partition else {
-                continue;
-            };
+            let partition = source.partition.context("unassigned parent SFT scenario")?;
             let previous = prompts
                 .entry(source.prompt_sha256.clone())
                 .or_insert(partition);
@@ -336,11 +341,7 @@ impl SplitMembership {
     }
 
     fn check_parent_lineage(&self, scenario: &str, lineage: &str, pair: &str) -> Result<()> {
-        if let Some(source) = self
-            .admitted
-            .get(scenario)
-            .filter(|s| s.partition.is_some())
-        {
+        if let Some(source) = self.admitted.get(scenario) {
             ensure!(
                 source.lineage_id == lineage,
                 "DPO pair {pair:?} lineage_id does not match its parent SFT scenario"

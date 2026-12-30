@@ -223,6 +223,23 @@ fn requires_the_actual_parent_sft_evidence() {
 }
 
 #[test]
+fn rejects_admitted_sft_rows_omitted_from_both_partitions() {
+    let mut fixture = ParentFixture::new();
+    let omitted = super::sft_admission_fixture::source(
+        "eu-brk-003",
+        "lin-brk-ea-03",
+        "A fictional conversation ended early.",
+    );
+    fixture.sft.sources.push(omitted);
+    fixture.sft.admission["rows"]["eu-brk-003"] =
+        fixture.sft.admission["rows"]["eu-brk-001"].clone();
+    fixture.stage();
+    let expected = "missing from the SFT partitions";
+    fixture.rejects(expected);
+    assert_rejected(fixture.sft.run(), expected);
+}
+
+#[test]
 fn parent_mode_still_requires_reviewed_pairs_and_disjoint_benchmark_membership() {
     let mut fixture = ParentFixture::new();
     fixture.dpo.report["reviews"][0]["privacy_pass"] = json!(false);

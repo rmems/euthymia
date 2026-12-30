@@ -115,8 +115,9 @@ partitions directly. The generic messages projection above serves consumers
 that render their own chat format. The two formats have different content
 identities.
 
-The preflight confirms that each projected row matches its admitted source
-and that its source and report agree on admission, privacy and scoring. It
+The preflight requires every admitted SFT scenario in exactly one partition.
+It confirms that each projected row matches its admitted source and that the
+source and report agree on admission, privacy and scoring. It
 rejects duplicate canonical IDs and shared lineage, declared groups or text
 across train and validation. The benchmark check uses the projection's stable
 IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same

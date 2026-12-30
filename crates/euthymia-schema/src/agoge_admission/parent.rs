@@ -179,7 +179,18 @@ impl Binding {
         )?;
         let index: ArtifactIndex =
             json_object(&bytes).context("invalid Agoge adapter artifact index")?;
-        let producer = &index.producer_provenance;
+        self.verify_provenance(&index.producer_provenance, train_sha256)?;
+        index.check_layout()?;
+        self.verify_config(adapter_dir, index.required(CONFIG)?)?;
+        let weights = index.required(WEIGHTS)?;
+        verify_pinned_file(
+            "adapter weights",
+            pinned(&adapter_dir.join(WEIGHTS), &weights.sha256),
+            weights.size_bytes,
+        )
+    }
+
+    fn verify_provenance(&self, producer: &ProducerProvenance, train_sha256: &str) -> Result<()> {
         ensure!(
             producer.training_split_name == "train"
                 && producer.training_split_sha256 == train_sha256
@@ -191,9 +202,10 @@ impl Binding {
                 && producer.revision == self.revision,
             "adapter provenance base model or revision differs from the DPO binding"
         );
+        Ok(())
+    }
 
-        index.check_layout()?;
-        let config = index.required(CONFIG)?;
+    fn verify_config(&self, adapter_dir: &Path, config: &Artifact) -> Result<()> {
         let config_path = adapter_dir.join(CONFIG);
         let bytes = read_pinned("adapter config", pinned(&config_path, &config.sha256))?;
         ensure!(
@@ -209,12 +221,7 @@ impl Binding {
             "adapter config is incompatible with the pinned base or causal LM LoRA"
         );
 
-        let weights = index.required(WEIGHTS)?;
-        verify_pinned_file(
-            "adapter weights",
-            pinned(&adapter_dir.join(WEIGHTS), &weights.sha256),
-            weights.size_bytes,
-        )
+        Ok(())
     }
 }
 
@@ -256,7 +263,6 @@ impl ArtifactIndex {
     }
 }
 
-// Agoge permits checkpoint copies alongside the single selected root adapter.
 // Never resolve paths from index entries or from the producer's output_dir.
 fn compatible_path(path: &str) -> bool {
     if matches!(
@@ -266,14 +272,19 @@ fn compatible_path(path: &str) -> bool {
         return false;
     }
     let name = path.rsplit('/').next().unwrap_or_default();
-    let pickle = (name.starts_with("adapter_model") || name.starts_with("pytorch_model"))
-        && name.split('.').any(|suffix| suffix == "bin");
-    if pickle || name.ends_with(".ckpt") {
+    if unsafe_weights(name) {
         return false;
     }
-    if !name.ends_with(".safetensors") || path == WEIGHTS {
-        return true;
-    }
+    !name.ends_with(".safetensors") || path == WEIGHTS || checkpoint_weights(path)
+}
+
+fn unsafe_weights(name: &str) -> bool {
+    let model = name.starts_with("adapter_model") || name.starts_with("pytorch_model");
+    name.ends_with(".ckpt") || (model && name.split('.').any(|suffix| suffix == "bin"))
+}
+
+// Agoge permits checkpoint copies alongside the single selected root adapter.
+fn checkpoint_weights(path: &str) -> bool {
     path.split_once('/').is_some_and(|(dir, file)| {
         file == WEIGHTS
             && dir

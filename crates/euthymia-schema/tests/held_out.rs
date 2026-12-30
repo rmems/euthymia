@@ -31,9 +31,9 @@ fn row(canonical_id: &str, text: &str) -> Value {
     })
 }
 
-fn jsonl(rows: &[Value]) -> String {
+fn jsonl(rows: &[Value]) -> Vec<u8> {
     let lines: Vec<_> = rows.iter().map(Value::to_string).collect();
-    lines.join("\n") + "\n"
+    (lines.join("\n") + "\n").into_bytes()
 }
 
 fn manifest() -> Value {
@@ -57,7 +57,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(benchmark: &Value, train: &str, validation: &str) -> Self {
+    fn new(benchmark: &Value, train: &[u8], validation: &[u8]) -> Self {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -75,8 +75,8 @@ impl Fixture {
         Self {
             dir,
             membership_pin: sha256(&membership),
-            train_pin: sha256(train.as_bytes()),
-            validation_pin: sha256(validation.as_bytes()),
+            train_pin: sha256(train),
+            validation_pin: sha256(validation),
         }
     }
 
@@ -99,9 +99,9 @@ impl Fixture {
         command
     }
 
-    fn run(&self, benchmark_pin: &str) -> Output {
+    fn run(&self) -> Output {
         self.command()
-            .args(["--benchmark-sha256", benchmark_pin])
+            .args(["--benchmark-sha256", BENCHMARK_SHA])
             .output()
             .unwrap()
     }
@@ -113,11 +113,11 @@ impl Drop for Fixture {
     }
 }
 
-fn clean_train() -> String {
+fn clean_train() -> Vec<u8> {
     jsonl(&[row("train-row", "A fictional card sorting puzzle.")])
 }
 
-fn clean_validation() -> String {
+fn clean_validation() -> Vec<u8> {
     jsonl(&[row("validation-row", "A fictional paper folding puzzle.")])
 }
 
@@ -136,7 +136,7 @@ fn accepts_disjoint_data_without_writing_to_the_fixture() {
     let fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
     let benchmark = fixture.dir.join("benchmark.json");
     let before = fs::read(&benchmark).unwrap();
-    let output = fixture.run(BENCHMARK_SHA);
+    let output = fixture.run();
     assert!(
         output.status.success(),
         "{}",
@@ -150,10 +150,7 @@ fn accepts_disjoint_data_without_writing_to_the_fixture() {
 fn names_a_single_canonical_id_conflict() {
     let train = jsonl(&[row("held-tile", "Different text.")]);
     let fixture = Fixture::new(&manifest(), &train, &clean_validation());
-    let error = failure(
-        fixture.run(BENCHMARK_SHA),
-        &["shares canonical_id \"held-tile\""],
-    );
+    let error = failure(fixture.run(), &["shares canonical_id \"held-tile\""]);
     assert!(!error.contains("Different text."));
 }
 
@@ -163,7 +160,7 @@ fn catches_agoge_content_hash_in_validation_despite_different_metadata() {
     validation["release_note"] = json!({"source": "fictional"});
     let fixture = Fixture::new(&manifest(), &clean_train(), &jsonl(&[validation]));
     let error = failure(
-        fixture.run(BENCHMARK_SHA),
+        fixture.run(),
         &[
             "renamed-tile",
             "held-tile",
@@ -183,7 +180,7 @@ fn finds_lineage_and_group_edges_at_the_boundary_of_a_transitive_chain() {
     validation["group_id"] = json!("held-group");
     let fixture = Fixture::new(&manifest(), &jsonl(&[train]), &jsonl(&[validation]));
     failure(
-        fixture.run(BENCHMARK_SHA),
+        fixture.run(),
         &[
             "group-bridge",
             "validation-bridge",
@@ -198,48 +195,47 @@ fn rejects_missing_unreadable_or_unpinned_benchmark_membership() {
     let mut fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
     failure(fixture.command().output().unwrap(), &["--benchmark-sha256"]);
     failure(
-        fixture.run("not-a-pin"),
+        fixture
+            .command()
+            .args(["--benchmark-sha256", "not-a-pin"])
+            .output()
+            .unwrap(),
         &["benchmark requires a lowercase SHA-256 pin"],
     );
     failure(
-        fixture.run(OTHER_SHA),
+        fixture
+            .command()
+            .args(["--benchmark-sha256", OTHER_SHA])
+            .output()
+            .unwrap(),
         &["references a different benchmark SHA-256"],
     );
     fixture.membership_pin = OTHER_SHA.to_string();
     failure(
-        fixture.run(BENCHMARK_SHA),
+        fixture.run(),
         &["benchmark membership SHA-256 does not match"],
     );
     fs::remove_file(fixture.dir.join("benchmark.json")).unwrap();
-    failure(fixture.run(BENCHMARK_SHA), &["read benchmark membership"]);
+    failure(fixture.run(), &["read benchmark membership"]);
 }
 
 #[test]
 fn rejects_digest_mismatches_and_malformed_training_membership() {
     let mut fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
     fixture.train_pin = OTHER_SHA.to_string();
-    failure(
-        fixture.run(BENCHMARK_SHA),
-        &["train SHA-256 does not match"],
-    );
-    fixture.train_pin = sha256(clean_train().as_bytes());
+    failure(fixture.run(), &["train SHA-256 does not match"]);
+    fixture.train_pin = sha256(&clean_train());
     fixture.validation_pin = OTHER_SHA.to_string();
-    failure(
-        fixture.run(BENCHMARK_SHA),
-        &["validation SHA-256 does not match"],
-    );
-    let malformed = r#"{"canonical_id":"id","text":"omitted lineage"}"#;
+    failure(fixture.run(), &["validation SHA-256 does not match"]);
+    let malformed = br#"{"canonical_id":"id","text":"omitted lineage"}"#;
     let fixture = Fixture::new(&manifest(), malformed, &clean_validation());
-    let error = failure(fixture.run(BENCHMARK_SHA), &["train line 1", "lineage_id"]);
+    let error = failure(fixture.run(), &["train line 1", "lineage_id"]);
     assert!(!error.contains("omitted lineage"));
 
     let mut ambiguous = row("train-row", "A fictional scorecard.");
     ambiguous["messages"] = Value::Null;
     let fixture = Fixture::new(&manifest(), &jsonl(&[ambiguous]), &clean_validation());
-    failure(
-        fixture.run(BENCHMARK_SHA),
-        &["sole training representation"],
-    );
+    failure(fixture.run(), &["sole training representation"]);
 }
 
 #[test]
@@ -247,23 +243,14 @@ fn rejects_empty_membership_or_text_in_a_benchmark_manifest() {
     let mut empty = manifest();
     empty["members"] = json!([]);
     let fixture = Fixture::new(&empty, &clean_train(), &clean_validation());
-    failure(
-        fixture.run(BENCHMARK_SHA),
-        &["benchmark membership contains no members"],
-    );
+    failure(fixture.run(), &["benchmark membership contains no members"]);
 
     let mut embedded = manifest();
     embedded["members"][0]["text"] = json!("fictional benchmark payload");
     let fixture = Fixture::new(&embedded, &clean_train(), &clean_validation());
-    let error = failure(
-        fixture.run(BENCHMARK_SHA),
-        &["invalid benchmark membership JSON"],
-    );
+    let error = failure(fixture.run(), &["invalid benchmark membership JSON"]);
     assert!(!error.contains("fictional benchmark payload"));
 
-    let fixture = Fixture::new(&manifest(), &clean_train(), "\n");
-    failure(
-        fixture.run(BENCHMARK_SHA),
-        &["validation membership contains no rows"],
-    );
+    let fixture = Fixture::new(&manifest(), &clean_train(), b"\n");
+    failure(fixture.run(), &["validation membership contains no rows"]);
 }

@@ -1,6 +1,9 @@
 //! Read-only preflight for independently reviewed SFT and DPO handoffs to Agoge.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -161,6 +164,7 @@ fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<
 
     let mut membership = SplitMembership {
         admitted,
+        prompts: HashMap::new(),
         partitions: HashMap::new(),
     };
     membership.check("train", inputs.train, &manifest.train)?;
@@ -320,36 +324,13 @@ fn verify_admission(row: &SftRecordV2, report: &AdmissionReport) -> Result<()> {
 
 struct SplitMembership {
     admitted: HashMap<String, AdmittedRow>,
+    // Distinct SFT examples can share a prompt. Keep both assignments so
+    // a DPO pair cannot reuse a prompt from the opposite partition.
+    prompts: HashMap<&'static str, HashSet<String>>,
     partitions: HashMap<&'static str, HashMap<String, &'static str>>,
 }
 
 impl SplitMembership {
-    // Only a parented DPO check applies the pair prompt isolation rule to SFT.
-    fn index_parent_prompts(&mut self) -> Result<()> {
-        let prompts = self.partitions.entry("prompt_sha256").or_default();
-        for source in self.admitted.values() {
-            let partition = source.partition.context("unassigned parent SFT scenario")?;
-            let previous = prompts
-                .entry(source.prompt_sha256.clone())
-                .or_insert(partition);
-            ensure!(
-                *previous == partition,
-                "parent SFT prompt crosses train and validation"
-            );
-        }
-        Ok(())
-    }
-
-    fn check_parent_lineage(&self, scenario: &str, lineage: &str, pair: &str) -> Result<()> {
-        if let Some(source) = self.admitted.get(scenario) {
-            ensure!(
-                source.lineage_id == lineage,
-                "DPO pair {pair:?} lineage_id does not match its parent SFT scenario"
-            );
-        }
-        Ok(())
-    }
-
     fn check(&mut self, label: &'static str, path: &Path, expected: &Partition) -> Result<()> {
         let count = scan_pinned_rows(
             label,
@@ -380,6 +361,10 @@ impl SplitMembership {
             source.partition.replace(label).is_none(),
             "duplicate canonical_id in SFT partitions"
         );
+        self.prompts
+            .entry(label)
+            .or_default()
+            .insert(std::mem::take(&mut source.prompt_sha256));
         self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
         self.keep_in_partition(label, "content_sha256", text_sha256)?;
         if let Some(group_id) = row.group_id {
@@ -407,10 +392,18 @@ impl SplitMembership {
         Ok(())
     }
 
-    fn partition_for(&self, field: &str, value: &str) -> Option<&'static str> {
-        if field == "canonical_id" {
-            return self.admitted.get(value)?.partition;
+    fn conflicting_partition(&self, label: &str, field: &str, value: &str) -> Option<&'static str> {
+        match field {
+            "prompt_sha256" => self.prompts.iter().find_map(|(&partition, prompts)| {
+                (partition != label && prompts.contains(value)).then_some(partition)
+            }),
+            "canonical_id" => self.admitted.get(value)?.partition.filter(|&p| p != label),
+            _ => self
+                .partitions
+                .get(field)?
+                .get(value)
+                .copied()
+                .filter(|&p| p != label),
         }
-        self.partitions.get(field)?.get(value).copied()
     }
 }

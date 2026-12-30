@@ -60,7 +60,7 @@ fn pair(number: u8, prompt: &str) -> Value {
 
 fn projection(source: &Value) -> Value {
     let pair = &source["pair"];
-    json!({
+    let mut row = json!({
         "canonical_id": pair["pair_id"],
         "scenario_id": pair["scenario_id"],
         "lineage_id": source["lineage_id"],
@@ -70,7 +70,11 @@ fn projection(source: &Value) -> Value {
         "rejected": pair["rejected"],
         "rejected_failure_mode": pair["rejected_failure_mode"],
         "preference_rationale": source["preference_rationale"]
-    })
+    });
+    if let Some(id) = source.get("sft_scenario_id") {
+        row["sft_scenario_id"] = id.clone();
+    }
+    row
 }
 
 struct Fixture {

@@ -15,6 +15,10 @@ pub fn sha(bytes: &[u8]) -> String {
 }
 
 pub fn source(id: &str, lineage: &str, prompt: &str) -> Value {
+    source_with_response(id, lineage, prompt, "Give yourself time to decide.")
+}
+
+pub fn source_with_response(id: &str, lineage: &str, prompt: &str, response: &str) -> Value {
     let mut row = json!({
         "schema_version": 2,
         "scenario_id": id,
@@ -27,7 +31,7 @@ pub fn source(id: &str, lineage: &str, prompt: &str) -> Value {
         "relationship_context": "ex_partner",
         "setting": "home",
         "user_message": prompt,
-        "response": "Give yourself time to decide.",
+        "response": response,
         "provenance": {
             "generator_kind": "procedural",
             "generator_id": "test-generator",

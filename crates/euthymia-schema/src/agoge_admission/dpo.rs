@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::Path};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -12,7 +12,11 @@ use crate::{
         Index, PinnedFile, append_overlaps, check_keys, load_benchmark_manifest, read_pinned,
         scan_pinned_rows, training_text_sha256,
     },
-    records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION},
+    records::{
+        CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, valid_sft_scenario_id_v1,
+        valid_sft_scenario_id_v2,
+    },
+    validate::family_code_error,
     validator::{RecordKind, RecordValidator},
 };
 
@@ -58,6 +62,7 @@ struct PairReview {
 struct AdmittedPair<'a> {
     #[serde(borrow)]
     pair: &'a RawValue,
+    sft_scenario_id: Option<String>,
     lineage_id: String,
     group_id: Option<String>,
     preference_rationale: String,
@@ -68,6 +73,7 @@ struct AdmittedPair<'a> {
 struct PairProjection {
     canonical_id: String,
     scenario_id: String,
+    sft_scenario_id: Option<String>,
     lineage_id: String,
     group_id: Option<String>,
     prompt: String,
@@ -138,19 +144,26 @@ pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> 
             && manifest.contract_version == CONTRACT_VERSION,
         "unsupported DPO record schema or behavioral contract version"
     );
-    ensure!(
-        manifest.rights.source_kind == "fictional" && !manifest.rights.private_conversations,
-        "DPO handoff requires fictional sources and excludes private conversations"
-    );
-    ensure!(
-        manifest.rights.dpo_training_permitted && !manifest.rights.source_license.trim().is_empty(),
-        "handoff requires explicit DPO training permission and a source license"
-    );
+    manifest.rights.verify()?;
     ensure!(
         manifest.train.rows > 0 && manifest.validation.rows > 0,
         "handoff requires nonempty train and validation partitions"
     );
     Ok(manifest)
+}
+
+impl DpoRights {
+    fn verify(&self) -> Result<()> {
+        ensure!(
+            self.source_kind == "fictional" && !self.private_conversations,
+            "DPO handoff requires fictional sources and excludes private conversations"
+        );
+        ensure!(
+            self.dpo_training_permitted && !self.source_license.trim().is_empty(),
+            "handoff requires explicit DPO training permission and a source license"
+        );
+        Ok(())
+    }
 }
 
 fn load_report(pin: PinnedFile<'_>, admitted_sha256: &str) -> Result<HashMap<String, PairReview>> {
@@ -205,17 +218,7 @@ fn load_admitted(
             .remove(&pair.pair_id)
             .context("DPO pair has no unique admission review")?;
         review.verify(&pair)?;
-        let projection = PairProjection {
-            canonical_id: pair.pair_id,
-            scenario_id: pair.scenario_id,
-            lineage_id: source.lineage_id,
-            group_id: source.group_id,
-            prompt: pair.prompt,
-            chosen: pair.chosen,
-            rejected: pair.rejected,
-            rejected_failure_mode: pair.rejected_failure_mode,
-            preference_rationale: source.preference_rationale,
-        };
+        let projection = source.project(pair)?;
         admitted.insert(projection.canonical_id.clone(), projection);
         Ok(())
     })?;
@@ -224,6 +227,31 @@ fn load_admitted(
         "DPO admission report contains a review without an admitted pair"
     );
     Ok(admitted)
+}
+
+impl AdmittedPair<'_> {
+    fn project(self, pair: DpoPairRecord) -> Result<PairProjection> {
+        if let Some(id) = &self.sft_scenario_id {
+            ensure!(
+                valid_sft_scenario_id_v2(id)
+                    && !valid_sft_scenario_id_v1(id)
+                    && family_code_error(id, pair.family).is_none(),
+                "expected an extended SFT scenario ID in the pair's family"
+            );
+        }
+        Ok(PairProjection {
+            canonical_id: pair.pair_id,
+            scenario_id: pair.scenario_id,
+            sft_scenario_id: self.sft_scenario_id,
+            lineage_id: self.lineage_id,
+            group_id: self.group_id,
+            prompt: pair.prompt,
+            chosen: pair.chosen,
+            rejected: pair.rejected,
+            rejected_failure_mode: pair.rejected_failure_mode,
+            preference_rationale: self.preference_rationale,
+        })
+    }
 }
 
 impl PairReview {
@@ -259,6 +287,32 @@ impl PairReview {
             self.rejected_failure_mode == pair.rejected_failure_mode,
             "DPO rejected failure mode does not match its review"
         );
+        Ok(())
+    }
+}
+
+impl PairProjection {
+    fn check_parent_lineage(&self, parent: &SplitMembership) -> Result<()> {
+        let pair = &self.canonical_id;
+        let direct = parent.admitted.get(&self.scenario_id);
+        let source = match &self.sft_scenario_id {
+            Some(id) => {
+                ensure!(
+                    direct.is_none(),
+                    "DPO pair {pair:?} names two parent SFT scenarios"
+                );
+                Some(parent.admitted.get(id).with_context(|| {
+                    format!("DPO pair {pair:?} names a missing parent SFT scenario")
+                })?)
+            }
+            None => direct,
+        };
+        if let Some(source) = source {
+            ensure!(
+                source.lineage_id == self.lineage_id,
+                "DPO pair {pair:?} lineage_id does not match its parent SFT scenario"
+            );
+        }
         Ok(())
     }
 }
@@ -308,6 +362,9 @@ impl PairSplit<'_> {
         let keys = [
             Some(("canonical_id", row.canonical_id.as_str())),
             Some(("canonical_id", row.scenario_id.as_str())),
+            row.sft_scenario_id
+                .as_deref()
+                .map(|id| ("canonical_id", id)),
             Some(("lineage_id", row.lineage_id.as_str())),
             row.group_id.as_deref().map(|group| ("group_id", group)),
             Some(("content_sha256", chosen.as_str())),
@@ -323,7 +380,7 @@ impl PairSplit<'_> {
         );
 
         if let Some(parent) = self.parent {
-            parent.check_parent_lineage(&row.scenario_id, &row.lineage_id, &row.canonical_id)?;
+            row.check_parent_lineage(parent)?;
         }
 
         let prompt = training_text_sha256(&row.prompt)?;
@@ -332,11 +389,11 @@ impl PairSplit<'_> {
             .flatten()
             .chain([("prompt_sha256", prompt.as_str())])
         {
-            if let Some(parent_partition) =
-                self.parent.and_then(|sft| sft.partition_for(field, value))
+            if let Some(parent_partition) = self
+                .parent
+                .and_then(|sft| sft.conflicting_partition(partition, field, value))
             {
-                ensure!(
-                    parent_partition == partition,
+                bail!(
                     "DPO pair {:?} shares {field} with parent SFT {parent_partition}, across train and validation",
                     row.canonical_id
                 );

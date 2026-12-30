@@ -175,6 +175,9 @@ coverage of the frozen membership file.
 Each train or validation row contains `canonical_id` (the exact `pair_id`),
 `scenario_id`, `lineage_id`, optional `group_id`, `prompt`, `chosen`, `rejected`,
 `rejected_failure_mode`, and `preference_rationale`. Copy the fields verbatim.
+If the admitted envelope includes `sft_scenario_id` for an extended SFT v2
+identifier, copy that field too. Both IDs participate in benchmark and
+partition checks.
 Every admitted pair must appear exactly once across the partitions. This is a
 pair-aware projection with one prompt and two completions on the same row.
 
@@ -237,18 +240,28 @@ the SFT run ID belong to the same training run.
 Keep `artifact_index.json`, `adapter_config.json` and `adapter_model.safetensors`
 at the root of the supplied adapter directory. The verifier checks the two
 selected files' indexed sizes and digests, streaming the weights as opaque
-bytes. It rejects duplicate paths, mixed model layouts and unsafe weight
-formats. The config must explicitly name the same base and revision and
-declare `LORA` for `CAUSAL_LM`. Agoge remains responsible for verifying
-the full bundle, safetensors structure and tensor compatibility with the base.
+bytes. Supply regular files. The layout check rejects duplicate paths, mixed
+model layouts and unsafe weight names in the index. It does not enumerate
+the directory. Agoge must also reject unindexed conflicting files, verify
+the full bundle and validate the safetensors structure and tensor shapes.
+The config must explicitly name the same base and revision and declare
+`LORA` for `CAUSAL_LM`.
 
-For a DPO pair derived from a released scenario, use that SFT scenario ID
-and lineage ID. Matching scenario IDs must retain the SFT lineage. Shared
-IDs, lineages, declared groups, exact prompts, or either completion's canonical text hash
-must land in the same partition across SFT and DPO. This also checks shared
-keys for pairs with new scenario IDs. Release review establishes derivation
-when none of these keys match. Errors identify file roles, split conflicts
-and pair IDs without printing conversation text or review rationales.
+For a pair derived from a released SFT scenario, retain the source lineage.
+Use the original `scenario_id` directly for three-digit IDs. The frozen DPO
+v1 pair schema only accepts three digits. For longer SFT v2 IDs, put the
+full ID (for example, `eu-brk-500001`) in `sft_scenario_id` on the admitted
+envelope and projection. Keep a distinct three-digit ID in the pair's family
+for the v1 record. The extended ID must exist in the parent release, and
+the shorter ID cannot also name a released SFT scenario. Never truncate a
+source ID to infer a relationship.
+
+Shared IDs, lineages, declared groups, exact prompts and either completion's
+canonical text hash must land in the same partition across SFT and DPO.
+Distinct SFT examples may share a prompt across splits only if the DPO
+release never uses that prompt. Release review establishes derivation when
+none of these keys match. Errors identify file roles, split conflicts and
+pair IDs without printing conversation text or review rationales.
 
 ```sh
 cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-admission -- \

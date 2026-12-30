@@ -75,6 +75,11 @@ impl ParentFixture {
     fn stage(&mut self) {
         self.sft.write_pinned_inputs();
         self.dpo.project();
+        self.dpo
+            .report
+            .as_object_mut()
+            .unwrap()
+            .remove("admitted_sha256");
         self.dpo.stage();
         self.binding["sft_manifest_sha256"] = json!(self.sft.write_manifest());
         self.binding["dpo_manifest_sha256"] = json!(sha(self.dpo.manifest.to_string().as_bytes()));
@@ -297,6 +302,76 @@ fn rejects_cross_stage_conflicts_in_both_directions() {
 }
 
 #[test]
+fn binds_generated_sft_ids_without_changing_the_v1_pair_record() {
+    use super::sft_admission_fixture::{projection, source};
+
+    let mut fixture = ParentFixture::new();
+    let parent_id = "eu-brk-500001";
+    let sft = &mut fixture.sft;
+    sft.sources[0] = source(parent_id, "lin-brk-ea-01", "A fictional campaign prompt.");
+    sft.partitions[0] = projection(&sft.sources[0]);
+    let verdicts = sft.admission["rows"].as_object_mut().unwrap();
+    let verdict = verdicts.remove("eu-brk-001").unwrap();
+    verdicts.insert(parent_id.to_owned(), verdict);
+    fixture.link(0, 0);
+    fixture.dpo.sources[0]["pair"]["scenario_id"] = json!("eu-brk-013");
+    fixture.dpo.sources[0]["sft_scenario_id"] = json!(parent_id);
+    fixture.stage();
+    assert_passed(fixture.run(None));
+    assert_passed(fixture.dpo.run());
+
+    for (id, message) in [
+        ("eu-ang-500001", "expected an extended SFT scenario ID"),
+        ("eu-brk-500002", "missing parent SFT scenario"),
+        ("eu-brk-002", "expected an extended SFT scenario ID"),
+    ] {
+        fixture.dpo.sources[0]["sft_scenario_id"] = json!(id);
+        fixture.stage();
+        fixture.rejects(message);
+    }
+    fixture.dpo.sources[0]["sft_scenario_id"] = json!(parent_id);
+    fixture.dpo.sources[0]["pair"]["scenario_id"] = json!("eu-brk-002");
+    fixture.stage();
+    fixture.rejects("names two parent SFT scenarios");
+    fixture.dpo.sources[0]["pair"]["scenario_id"] = json!("eu-brk-013");
+    fixture.dpo.sources[0]["lineage_id"] = json!("unrelated");
+    fixture.stage();
+    fixture.rejects("lineage_id does not match");
+    fixture.dpo.sources[0]["lineage_id"] = fixture.sft.sources[0]["lineage_id"].clone();
+    fixture.dpo.sources.swap(0, 1);
+    fixture.stage();
+    fixture.rejects("shares canonical_id with parent SFT");
+}
+
+#[test]
+fn shared_sft_prompts_only_conflict_when_a_pair_uses_them() {
+    use super::sft_admission_fixture::{projection, source_with_response};
+
+    for pair in [0, 1] {
+        let mut fixture = ParentFixture::new();
+        let prompt = fixture.sft.sources[0]["user_message"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let row = source_with_response(
+            "eu-brk-002",
+            "lin-brk-ea-02",
+            &prompt,
+            "A fictional alternative response.",
+        );
+        fixture.sft.partitions[1] = projection(&row);
+        fixture.sft.sources[1] = row;
+        fixture.stage();
+        assert_passed(fixture.sft.run());
+        assert_passed(fixture.run(None));
+
+        fixture.dpo.sources[pair]["pair"]["prompt"] = json!(prompt);
+        fixture.stage();
+        fixture.rejects("shares prompt_sha256");
+    }
+}
+
+#[test]
 fn rejects_a_changed_lineage_on_a_linked_scenario_in_the_correct_partition() {
     let mut fixture = ParentFixture::new();
     fixture.link(0, 0);
@@ -377,6 +452,39 @@ fn rejects_missing_changed_and_ambiguous_adapter_files() {
 }
 
 #[test]
+fn rejects_non_regular_adapter_inputs() {
+    for (name, expected) in [
+        (INDEX, "open Agoge adapter artifact index"),
+        (CONFIG, "open adapter config"),
+        (WEIGHTS, "open adapter weights"),
+    ] {
+        let mut fixture = ParentFixture::new();
+        fixture.stage();
+        let path = fixture.dpo.dir.path().join(name);
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(path).unwrap();
+        fixture.rejects(expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_a_fifo_in_place_of_weights_without_a_writer() {
+    let mut fixture = ParentFixture::new();
+    fixture.stage();
+    let path = fixture.dpo.dir.path().join(WEIGHTS);
+    fs::remove_file(&path).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fixture.rejects("expected a regular file");
+}
+
+#[test]
 fn requires_both_nonempty_index_entries_and_streams_the_entire_payload() {
     let mut fixture = ParentFixture::new();
     fixture.stage();
@@ -422,6 +530,9 @@ fn rejects_a_changed_split_or_a_resealed_split_for_another_release() {
 #[test]
 fn rejects_ambiguous_weights_and_unconfined_index_paths() {
     for file in [
+        "model.bin",
+        "adapter_model.pt",
+        "adapter_model.pth",
         "config.json",
         "adapter_model.bin",
         "model.safetensors",

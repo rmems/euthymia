@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::{
-    benchmark::{PinnedFile, check_keys, read_pinned, verify_pinned_file},
+    benchmark::{PinnedFile, check_keys, read_pinned_artifact, verify_pinned_file},
     validate::lowercase_sha256,
 };
 
@@ -110,7 +110,14 @@ impl SplitArtifact {
 /// The caller must bind the eventual DPO configuration and loader to the claims
 /// and bytes verified here.
 pub fn verify_dpo_parent(inputs: DpoParentInputs<'_>) -> Result<()> {
-    let bytes = read_pinned("DPO parent binding", inputs.binding)?;
+    let binding = load_binding(&inputs)?;
+    let sft = verify_releases(inputs.sft, inputs.dpo)?;
+    binding.verify_split(inputs.sft_split_manifest, &sft)?;
+    binding.verify_adapter(inputs.adapter_dir, &sft.train.sha256)
+}
+
+fn load_binding(inputs: &DpoParentInputs<'_>) -> Result<Binding> {
+    let bytes = read_pinned_artifact("DPO parent binding", inputs.binding)?;
     let binding: Binding = json_object(&bytes).context("invalid DPO parent binding")?;
     ensure!(
         binding.schema_version == "euthymia.agoge-dpo-parent.v1",
@@ -137,23 +144,28 @@ pub fn verify_dpo_parent(inputs: DpoParentInputs<'_>) -> Result<()> {
         "DPO parent binding requires a content-addressed base model revision"
     );
 
-    let sft_manifest = load_manifest(inputs.sft.manifest)?;
-    let dpo_manifest = dpo::load_manifest(inputs.dpo.manifest)?;
+    Ok(binding)
+}
+
+fn verify_releases(
+    parent: HandoffInputs<'_>,
+    pairs: HandoffInputs<'_>,
+) -> Result<Manifest<SftRights>> {
+    let sft_manifest = load_manifest(parent.manifest)?;
+    let dpo_manifest = dpo::load_manifest(pairs.manifest)?;
     ensure!(
         sft_manifest.benchmark_sha256 == dpo_manifest.benchmark_sha256
             && sft_manifest.benchmark_membership_sha256 == dpo_manifest.benchmark_membership_sha256,
         "parent SFT and DPO must reference the same pinned benchmark and membership"
     );
-    let mut sft = verify_sft(inputs.sft, &sft_manifest).context("verify parent SFT release")?;
-    sft.index_parent_prompts()?;
-    dpo::verify_dpo(inputs.dpo, &dpo_manifest, Some(&sft)).context("verify DPO release")?;
-    binding.verify_split(inputs.sft_split_manifest, &sft_manifest)?;
-    binding.verify_adapter(inputs.adapter_dir, &sft_manifest.train.sha256)
+    let sft = verify_sft(parent, &sft_manifest).context("verify parent SFT release")?;
+    dpo::verify_dpo(pairs, &dpo_manifest, Some(&sft)).context("verify DPO release")?;
+    Ok(sft_manifest)
 }
 
 impl Binding {
     fn verify_split(&self, path: &Path, sft: &Manifest<SftRights>) -> Result<()> {
-        let bytes = read_pinned(
+        let bytes = read_pinned_artifact(
             "Agoge frozen split manifest",
             pinned(path, &self.sft_split_manifest_sha256),
         )?;
@@ -170,7 +182,7 @@ impl Binding {
     }
 
     fn verify_adapter(&self, adapter_dir: &Path, train_sha256: &str) -> Result<()> {
-        let bytes = read_pinned(
+        let bytes = read_pinned_artifact(
             "Agoge adapter artifact index",
             pinned(
                 &adapter_dir.join("artifact_index.json"),
@@ -207,7 +219,7 @@ impl Binding {
 
     fn verify_config(&self, adapter_dir: &Path, config: &Artifact) -> Result<()> {
         let config_path = adapter_dir.join(CONFIG);
-        let bytes = read_pinned("adapter config", pinned(&config_path, &config.sha256))?;
+        let bytes = read_pinned_artifact("adapter config", pinned(&config_path, &config.sha256))?;
         ensure!(
             bytes.len() as u64 == config.size_bytes,
             "adapter config size does not match its index"
@@ -279,8 +291,14 @@ fn compatible_path(path: &str) -> bool {
 }
 
 fn unsafe_weights(name: &str) -> bool {
-    let model = name.starts_with("adapter_model") || name.starts_with("pytorch_model");
-    name.ends_with(".ckpt") || (model && name.split('.').any(|suffix| suffix == "bin"))
+    let model = ["adapter", "pytorch_model", "model"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix));
+    let serialized = name
+        .split('.')
+        .skip(1)
+        .any(|suffix| matches!(suffix, "bin" | "pt" | "pth" | "pkl" | "pickle"));
+    name.ends_with(".ckpt") || (model && serialized)
 }
 
 // Agoge permits checkpoint copies alongside the single selected root adapter.

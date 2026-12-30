@@ -3,7 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     path::Path,
 };
 
@@ -153,13 +153,42 @@ pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>
     Ok(bytes)
 }
 
+fn open_regular(path: &Path) -> Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO can otherwise block before we can inspect the opened handle.
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    ensure!(
+        fs::symlink_metadata(path)?.is_file(),
+        "expected a regular file"
+    );
+    let file = options.open(path)?;
+    ensure!(file.metadata()?.is_file(), "expected a regular file");
+    Ok(file)
+}
+
+pub(crate) fn read_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<Vec<u8>> {
+    require_digest(label, pin.sha256)?;
+    let mut file = open_regular(pin.path).with_context(|| format!("open {label}"))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .with_context(|| format!("read {label}"))?;
+    check_digest(label, pin.sha256, &Sha256::digest(&bytes)[..])?;
+    Ok(bytes)
+}
+
 pub(crate) fn verify_pinned_file(
     label: &str,
     pinned: PinnedFile<'_>,
     size_bytes: u64,
 ) -> Result<()> {
     require_digest(label, pinned.sha256)?;
-    let file = File::open(pinned.path).with_context(|| format!("open {label}"))?;
+    let file = open_regular(pinned.path).with_context(|| format!("open {label}"))?;
     let mut digest = Sha256::new();
     let mut reader = BufReader::new(file);
     let mut size = 0;

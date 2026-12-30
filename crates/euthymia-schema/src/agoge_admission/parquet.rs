@@ -59,7 +59,6 @@ impl<R> Manifest<R> {
                     jsonl,
                     partition,
                     &self.objective,
-                    label,
                 )
                 .with_context(|| format!("{label} Parquet parity"))?;
             }
@@ -73,7 +72,6 @@ fn compare_partition(
     jsonl: &Path,
     partition: &Partition,
     objective: &str,
-    label: &str,
 ) -> Result<()> {
     // Decode the same compressed bytes we hashed. The reader never reopens the path.
     let bytes = read_pinned_artifact("Parquet partition", parquet)?;
@@ -84,7 +82,7 @@ fn compare_partition(
         .get_row_iter(None)
         .map_err(|_| anyhow!("invalid Parquet rows"))?;
     let count = scan_pinned_rows(
-        label,
+        "JSONL",
         pinned(jsonl, &partition.sha256),
         agoge_blank_line,
         |line| {

@@ -107,23 +107,14 @@ fn check_pairs(metadata: &Metadata, rank: usize) -> Result<()> {
     let tensors = metadata.tensors();
     ensure!(!tensors.is_empty(), "adapter contains no LoRA tensors");
     for (name, tensor) in tensors {
-        let (module, mate, rank_axis) = if let Some(module) = name.strip_suffix(".lora_A.weight") {
-            (module, "lora_B", 0)
-        } else if let Some(module) = name.strip_suffix(".lora_B.weight") {
-            (module, "lora_A", 1)
-        } else {
-            anyhow::bail!("unsupported tensor in linear LoRA adapter");
-        };
+        let (mate, rank_axis) = matrix_partner(&name)?;
         ensure!(
-            !module.is_empty()
-                && tensor.shape.len() == 2
+            tensor.shape.len() == 2
                 && !tensor.shape.contains(&0)
                 && tensor.shape[rank_axis] == rank,
             "invalid LoRA matrix shape or rank"
         );
-        let other = metadata
-            .info(&format!("{module}.{mate}.weight"))
-            .context("unpaired LoRA matrix")?;
+        let other = metadata.info(&mate).context("unpaired LoRA matrix")?;
         ensure!(
             matches!(tensor.dtype, Dtype::F16 | Dtype::BF16 | Dtype::F32)
                 && tensor.dtype == other.dtype,
@@ -131,4 +122,16 @@ fn check_pairs(metadata: &Metadata, rank: usize) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn matrix_partner(name: &str) -> Result<(String, usize)> {
+    let (module, mate, axis) = if let Some(module) = name.strip_suffix(".lora_A.weight") {
+        (module, "lora_B", 0)
+    } else if let Some(module) = name.strip_suffix(".lora_B.weight") {
+        (module, "lora_A", 1)
+    } else {
+        anyhow::bail!("unsupported tensor in linear LoRA adapter");
+    };
+    ensure!(!module.is_empty(), "invalid LoRA matrix shape or rank");
+    Ok((format!("{module}.{mate}.weight"), axis))
 }

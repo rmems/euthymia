@@ -3,16 +3,17 @@ use std::{fs, path::Path, sync::Arc};
 use parquet::{
     basic::Compression,
     data_type::{ByteArray, ByteArrayType, Int32Type},
-    file::{properties::WriterProperties, writer::SerializedFileWriter},
-    schema::parser::parse_message_type,
+    file::{
+        properties::WriterProperties,
+        writer::{SerializedColumnWriter, SerializedFileWriter},
+    },
+    schema::{parser::parse_message_type, types::TypePtr},
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::{Fixture, pair, projection, sft_admission_fixture::Fixture as SftFixture, sha};
 
-// One row per row group exercises ordering across group boundaries.
-pub(super) fn artifact(dir: &Path, label: &str, rows: &[Value]) -> Value {
-    let first = rows[0].as_object().unwrap();
+fn column_schema(first: &Map<String, Value>) -> TypePtr {
     let mut schema = String::from("message fixture {");
     for (name, value) in first {
         if value.is_number() {
@@ -22,6 +23,28 @@ pub(super) fn artifact(dir: &Path, label: &str, rows: &[Value]) -> Value {
         }
     }
     schema.push('}');
+    Arc::new(parse_message_type(&schema).unwrap())
+}
+
+fn write_value(mut column: SerializedColumnWriter<'_>, value: &Value) {
+    if let Some(n) = value.as_i64() {
+        column
+            .typed::<Int32Type>()
+            .write_batch(&[n as i32], Some(&[1]), None)
+            .unwrap();
+    } else {
+        let strings: Vec<_> = value.as_str().map(ByteArray::from).into_iter().collect();
+        column
+            .typed::<ByteArrayType>()
+            .write_batch(&strings, Some(&[strings.len() as i16]), None)
+            .unwrap();
+    }
+    column.close().unwrap();
+}
+
+// One row per row group exercises ordering across group boundaries.
+pub(super) fn artifact(dir: &Path, label: &str, rows: &[Value]) -> Value {
+    let first = rows[0].as_object().unwrap();
     let mut bytes = Vec::new();
     let codec = if label == "train" {
         Compression::SNAPPY
@@ -29,30 +52,12 @@ pub(super) fn artifact(dir: &Path, label: &str, rows: &[Value]) -> Value {
         Compression::ZSTD(Default::default())
     };
     let properties = WriterProperties::builder().set_compression(codec).build();
-    let mut writer = SerializedFileWriter::new(
-        &mut bytes,
-        Arc::new(parse_message_type(&schema).unwrap()),
-        Arc::new(properties),
-    )
-    .unwrap();
+    let mut writer =
+        SerializedFileWriter::new(&mut bytes, column_schema(first), Arc::new(properties)).unwrap();
     for row in rows {
         let mut group = writer.next_row_group().unwrap();
         for name in first.keys() {
-            let mut column = group.next_column().unwrap().unwrap();
-            let value = &row[name];
-            if let Some(n) = value.as_i64() {
-                column
-                    .typed::<Int32Type>()
-                    .write_batch(&[n as i32], Some(&[1]), None)
-                    .unwrap();
-            } else {
-                let strings: Vec<_> = value.as_str().map(ByteArray::from).into_iter().collect();
-                column
-                    .typed::<ByteArrayType>()
-                    .write_batch(&strings, Some(&[strings.len() as i16]), None)
-                    .unwrap();
-            }
-            column.close().unwrap();
+            write_value(group.next_column().unwrap().unwrap(), &row[name]);
         }
         group.close().unwrap();
     }
@@ -121,7 +126,7 @@ fn verifies_ordered_dpo_pairs_in_multiple_row_groups() {
     let mut rows = f.splits[0].clone();
     rows.reverse();
     f.manifest["train"]["parquet"] = artifact(f.dir.path(), "train", &rows);
-    f.rejects(&["train line 1", "differs from JSONL"]);
+    f.rejects(&["train Parquet parity", "JSONL line 1", "differs from JSONL"]);
     f.manifest["train"]["parquet"] = artifact(f.dir.path(), "train", &rows[..1]);
     f.rejects(&["Parquet row count"]);
 }

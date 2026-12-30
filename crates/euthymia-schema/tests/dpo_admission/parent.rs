@@ -12,6 +12,8 @@ use super::{Fixture, sft_admission_fixture::Fixture as SftFixture, sha};
 
 #[path = "adapter.rs"]
 mod adapter;
+#[path = "runtime.rs"]
+mod runtime;
 
 const CONFIG: &str = "adapter_config.json";
 const WEIGHTS: &str = "adapter_model.safetensors";
@@ -137,6 +139,11 @@ impl ParentFixture {
     }
 
     fn run(&self, override_pin: Option<&str>) -> Output {
+        bounded_output(&mut self.command(override_pin), Duration::from_secs(10))
+            .expect("run parent preflight")
+    }
+
+    fn command(&self, override_pin: Option<&str>) -> Command {
         let pin = self.dpo.write("parent.json", &self.binding.to_string());
         let mut command = self.dpo.command();
         command
@@ -160,7 +167,7 @@ impl ParentFixture {
                     [Path::new(flag).to_owned(), self.sft.dir.path().join(path)]
                 }),
             );
-        bounded_output(&mut command, Duration::from_secs(10)).expect("run parent preflight")
+        command
     }
 
     fn rejects(&self, expected: &str) {

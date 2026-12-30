@@ -2,7 +2,10 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use euthymia_schema::{
-    agoge_admission::{DpoParentInputs, HandoffInputs, verify_dpo_handoff, verify_dpo_parent},
+    agoge_admission::{
+        DpoParentInputs, HandoffInputs, verify_dpo_handoff, verify_dpo_parent,
+        verify_dpo_parent_runtime,
+    },
     benchmark::PinnedFile,
 };
 
@@ -55,6 +58,9 @@ enum Command {
         sft_split_manifest: PathBuf,
         #[arg(long)]
         adapter_dir: PathBuf,
+        /// Base model config.json from the reviewed revision (required for a v2 parent binding).
+        #[arg(long)]
+        base_config: Option<PathBuf>,
     },
 }
 
@@ -86,8 +92,9 @@ fn main() -> ExitCode {
             sft_validation,
             sft_split_manifest,
             adapter_dir,
-        }) => (
-            verify_dpo_parent(DpoParentInputs {
+            base_config,
+        }) => {
+            let inputs = DpoParentInputs {
                 binding: PinnedFile {
                     path: binding,
                     sha256: binding_sha256,
@@ -107,9 +114,18 @@ fn main() -> ExitCode {
                 dpo,
                 sft_split_manifest,
                 adapter_dir,
-            }),
-            "DPO handoff, parent SFT release and adapter",
-        ),
+            };
+            match base_config {
+                Some(path) => (
+                    verify_dpo_parent_runtime(inputs, path),
+                    "DPO handoff, parent SFT release and CPU runtime adapter load",
+                ),
+                None => (
+                    verify_dpo_parent(inputs),
+                    "DPO handoff, parent SFT release and adapter",
+                ),
+            }
+        }
     };
     match result {
         Ok(()) => {

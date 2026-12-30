@@ -25,10 +25,11 @@ use crate::{
 mod dpo;
 mod parent;
 mod parquet;
+mod runtime;
 mod tensors;
 
 pub use dpo::verify_dpo_handoff;
-pub use parent::{DpoParentInputs, verify_dpo_parent};
+pub use parent::{DpoParentInputs, verify_dpo_parent, verify_dpo_parent_runtime};
 
 const VERSION: &str = "euthymia.agoge-admission.v1";
 

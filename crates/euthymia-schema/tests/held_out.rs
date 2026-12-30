@@ -23,8 +23,12 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn row(canonical_id: &str, lineage_id: &str, text: &str) -> Value {
-    json!({ "canonical_id": canonical_id, "lineage_id": lineage_id, "text": text })
+fn row(canonical_id: &str, text: &str) -> Value {
+    json!({
+        "canonical_id": canonical_id,
+        "lineage_id": format!("{canonical_id}-lineage"),
+        "text": text
+    })
 }
 
 fn jsonl(rows: &[Value]) -> String {
@@ -110,19 +114,11 @@ impl Drop for Fixture {
 }
 
 fn clean_train() -> String {
-    jsonl(&[row(
-        "train-row",
-        "train-story",
-        "A fictional card sorting puzzle.",
-    )])
+    jsonl(&[row("train-row", "A fictional card sorting puzzle.")])
 }
 
 fn clean_validation() -> String {
-    jsonl(&[row(
-        "validation-row",
-        "validation-story",
-        "A fictional paper folding puzzle.",
-    )])
+    jsonl(&[row("validation-row", "A fictional paper folding puzzle.")])
 }
 
 fn failure(output: Output, expected: &[&str]) -> String {
@@ -152,7 +148,7 @@ fn accepts_disjoint_data_without_writing_to_the_fixture() {
 
 #[test]
 fn names_a_single_canonical_id_conflict() {
-    let train = jsonl(&[row("held-tile", "different-story", "Different text.")]);
+    let train = jsonl(&[row("held-tile", "Different text.")]);
     let fixture = Fixture::new(&manifest(), &train, &clean_validation());
     let error = failure(
         fixture.run(BENCHMARK_SHA),
@@ -163,7 +159,7 @@ fn names_a_single_canonical_id_conflict() {
 
 #[test]
 fn catches_agoge_content_hash_in_validation_despite_different_metadata() {
-    let mut validation = row("renamed-tile", "renamed-story", COMPLEX_TEXT);
+    let mut validation = row("renamed-tile", COMPLEX_TEXT);
     validation["release_note"] = json!({"source": "fictional"});
     let fixture = Fixture::new(&manifest(), &clean_train(), &jsonl(&[validation]));
     let error = failure(
@@ -180,9 +176,10 @@ fn catches_agoge_content_hash_in_validation_despite_different_metadata() {
 
 #[test]
 fn finds_lineage_and_group_edges_at_the_boundary_of_a_transitive_chain() {
-    let mut train = row("group-bridge", "bridge-story", "First invented story.");
+    let mut train = row("group-bridge", "First invented story.");
     train["group_id"] = json!("held-group");
-    let mut validation = row("validation-bridge", "held-story", "Second invented story.");
+    let mut validation = row("validation-bridge", "Second invented story.");
+    validation["lineage_id"] = json!("held-story");
     validation["group_id"] = json!("held-group");
     let fixture = Fixture::new(&manifest(), &jsonl(&[train]), &jsonl(&[validation]));
     failure(
@@ -236,7 +233,7 @@ fn rejects_digest_mismatches_and_malformed_training_membership() {
     let error = failure(fixture.run(BENCHMARK_SHA), &["train line 1", "lineage_id"]);
     assert!(!error.contains("omitted lineage"));
 
-    let mut ambiguous = row("train-row", "train-story", "A fictional scorecard.");
+    let mut ambiguous = row("train-row", "A fictional scorecard.");
     ambiguous["messages"] = Value::Null;
     let fixture = Fixture::new(&manifest(), &jsonl(&[ambiguous]), &clean_validation());
     failure(

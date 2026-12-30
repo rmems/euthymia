@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "dpo_admission/parent.rs"]
 mod parent;
+#[path = "dpo_admission/parquet.rs"]
+mod parquet_parity;
 mod sft_admission_fixture;
 
 const BIN: &str = env!("CARGO_BIN_EXE_euthymia-check-agoge-dpo-admission");

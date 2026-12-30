@@ -2,7 +2,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 
-use super::{CONFIG, INDEX, ParentFixture, REVISION, SPLIT, WEIGHT_BYTES, WEIGHTS, assert_passed};
+use super::{CONFIG, INDEX, ParentFixture, REVISION, SPLIT, WEIGHTS, assert_passed, weight_bytes};
 
 #[test]
 fn requires_an_index_bound_to_the_exact_parent_train_and_expected_base() {
@@ -56,7 +56,9 @@ fn requires_an_index_bound_to_the_exact_parent_train_and_expected_base() {
 fn rejects_missing_changed_and_ambiguous_adapter_files() {
     let mut fixture = ParentFixture::new();
     fixture.stage();
-    fixture.dpo.write(WEIGHTS, &"x".repeat(WEIGHT_BYTES.len()));
+    let mut bytes = weight_bytes(4);
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(fixture.dpo.dir.path().join(WEIGHTS), bytes).unwrap();
     fixture.rejects("adapter weights SHA-256");
     fixture.dpo.write(WEIGHTS, "truncated");
     fixture.rejects("adapter weights size");
@@ -162,13 +164,88 @@ fn requires_both_nonempty_index_entries_and_streams_the_entire_payload() {
     fixture.rejects("missing adapter_model.safetensors");
 
     fixture.stage();
-    let bytes = "x".repeat(128 * 1024);
-    fixture.index["artifacts"][1]["size_bytes"] = json!(bytes.len());
-    fixture.index["artifacts"][1]["sha256"] = fixture.dpo.write(WEIGHTS, &bytes);
+    let mut bytes = weight_bytes(16 * 1024);
+    fixture.index["artifacts"][1] = fixture.weight_entry(&bytes);
     fixture.pin_index();
     assert_passed(fixture.run(None));
-    fixture.dpo.write(WEIGHTS, &format!("{}y", &bytes[1..]));
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(fixture.dpo.dir.path().join(WEIGHTS), bytes).unwrap();
     fixture.rejects("adapter weights SHA-256");
+}
+
+#[test]
+fn rejects_resealed_invalid_tensor_structure_and_lora_pairs() {
+    let mut fixture = ParentFixture::new();
+    fixture.stage();
+    let a = r#""q.lora_A.weight":{"dtype":"F32","shape":[2,1],"data_offsets":[0,8]}"#;
+    let b = r#""q.lora_B.weight":{"dtype":"F32","shape":[1,2],"data_offsets":[8,16]}"#;
+    for (fields, payload_size, error) in [
+        (format!("{a},{a},{b}"), 16, "metadata or offsets"),
+        (
+            format!("{a},{}", b.replace("[8,16]", "[6,14]")),
+            16,
+            "metadata or offsets",
+        ),
+        (
+            format!("{a},{}", b.replace("[8,16]", "[9,17]")),
+            17,
+            "metadata or offsets",
+        ),
+        (format!("{a},{b}"), 17, "payload length"),
+        (format!("{a},{b}"), 15, "payload length"),
+        (
+            format!("{a},{}", b.replace("[1,2]", "[2,1]")),
+            16,
+            "shape or rank",
+        ),
+        (
+            format!("{a},{}", b.replace("F32", "I32")),
+            16,
+            "matrix dtype",
+        ),
+        (
+            format!("{a},{}", b.replace("F32", "F16").replace("[1,2]", "[2,2]")),
+            16,
+            "matrix dtype",
+        ),
+        (a.to_owned(), 8, "unpaired"),
+        (b.replace("[8,16]", "[0,8]"), 8, "unpaired"),
+        (String::new(), 0, "no LoRA tensors"),
+        (a.replace("lora_A", "other"), 8, "unsupported tensor"),
+    ] {
+        let header = format!("{{{fields}}}");
+        let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(header.as_bytes());
+        bytes.resize(bytes.len() + payload_size, 0);
+        fixture.index["artifacts"][1] = fixture.weight_entry(&bytes);
+        fixture.pin_index();
+        fixture.rejects(error);
+    }
+    for (bytes, error) in [
+        (&b"short"[..], "header prefix"),
+        (&u64::MAX.to_le_bytes(), "header length"),
+    ] {
+        fixture.index["artifacts"][1] = fixture.weight_entry(bytes);
+        fixture.pin_index();
+        fixture.rejects(error);
+    }
+}
+
+#[test]
+fn enforces_the_pinned_adapter_rank() {
+    let mut fixture = ParentFixture::new();
+    for (rank, expected) in [
+        (1, "matrix shape or rank"),
+        (0, "positive uniform LoRA rank"),
+    ] {
+        fixture.config["r"] = json!(rank);
+        fixture.stage();
+        fixture.rejects(expected);
+    }
+    fixture.config["r"] = json!(2);
+    fixture.config["rank_pattern"] = json!({"q_proj": 3});
+    fixture.stage();
+    fixture.rejects("positive uniform LoRA rank");
 }
 
 #[test]

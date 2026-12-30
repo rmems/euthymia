@@ -24,8 +24,8 @@ use crate::{
 };
 
 use super::{
-    HandoffInputs, Manifest, Partition, SplitMembership, VERSION, agoge_blank_line, json_object,
-    pinned, verify_rights_evidence,
+    HandoffInputs, Manifest, Partition, SplitMembership, agoge_blank_line, json_object, pinned,
+    verify_rights_evidence,
 };
 
 #[derive(Deserialize)]
@@ -140,15 +140,16 @@ pub(super) fn verify_dpo(
         split.admitted.is_empty(),
         "an admitted pair is missing from the DPO partitions"
     );
-    Ok(())
+    manifest.verify_parquet(&inputs)
 }
 
 pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
     let bytes = read_pinned("DPO handoff manifest", pin)?;
     let manifest: Manifest<DpoRights> =
         json_object(&bytes).context("invalid DPO handoff manifest")?;
+    manifest.check_format()?;
     ensure!(
-        manifest.schema_version == VERSION && manifest.objective == "dpo",
+        manifest.objective == "dpo",
         "preflight requires a supported DPO handoff"
     );
     ensure!(

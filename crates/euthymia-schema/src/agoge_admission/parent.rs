@@ -6,9 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::{
-    benchmark::{
-        PinnedFile, check_keys, read_indexed_artifact, read_pinned_artifact, verify_pinned_file,
-    },
+    benchmark::{PinnedFile, check_keys, read_indexed_artifact, read_pinned_artifact},
     validate::lowercase_sha256,
 };
 
@@ -74,6 +72,9 @@ struct AdapterConfig {
     revision: String,
     peft_type: String,
     task_type: String,
+    r: usize,
+    #[serde(default)]
+    rank_pattern: std::collections::HashMap<String, usize>,
 }
 
 // Read only the version and partition commitments. Agoge owns the complete
@@ -195,12 +196,12 @@ impl Binding {
             json_object(&bytes).context("invalid Agoge adapter artifact index")?;
         self.verify_provenance(&index.producer_provenance, train_sha256)?;
         index.check_layout()?;
-        self.verify_config(adapter_dir, index.required(CONFIG)?)?;
+        let rank = self.verify_config(adapter_dir, index.required(CONFIG)?)?;
         let weights = index.required(WEIGHTS)?;
-        verify_pinned_file(
-            "adapter weights",
+        super::tensors::verify_weights(
             pinned(&adapter_dir.join(WEIGHTS), &weights.sha256),
             weights.size_bytes,
+            rank,
         )
     }
 
@@ -219,7 +220,7 @@ impl Binding {
         Ok(())
     }
 
-    fn verify_config(&self, adapter_dir: &Path, config: &Artifact) -> Result<()> {
+    fn verify_config(&self, adapter_dir: &Path, config: &Artifact) -> Result<usize> {
         let config_path = adapter_dir.join(CONFIG);
         let bytes = read_indexed_artifact(
             "adapter config",
@@ -235,7 +236,11 @@ impl Binding {
             "adapter config is incompatible with the pinned base or causal LM LoRA"
         );
 
-        Ok(())
+        ensure!(
+            config.r > 0 && config.rank_pattern.is_empty(),
+            "adapter requires a positive uniform LoRA rank"
+        );
+        Ok(config.r)
     }
 }
 

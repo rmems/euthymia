@@ -24,6 +24,8 @@ use crate::{
 
 mod dpo;
 mod parent;
+mod parquet;
+mod tensors;
 
 pub use dpo::verify_dpo_handoff;
 pub use parent::{DpoParentInputs, verify_dpo_parent};
@@ -77,6 +79,7 @@ struct SftRights {
 struct Partition {
     sha256: String,
     rows: usize,
+    parquet: Option<parquet::Artifact>,
 }
 
 // These are the fields needed from the report written by euthymia-admit.
@@ -217,6 +220,7 @@ fn verify_sft(inputs: SftHandoff<'_>, manifest: &Manifest<SftRights>) -> Result<
         pinned(inputs.train, &manifest.train.sha256),
         pinned(inputs.validation, &manifest.validation.sha256),
     )?;
+    manifest.verify_parquet(&inputs)?;
     Ok(membership)
 }
 
@@ -234,10 +238,7 @@ fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<SftRights>> {
     let bytes = read_pinned("SFT handoff manifest", pin)?;
     let manifest: Manifest<SftRights> =
         json_object(&bytes).context("invalid SFT handoff manifest")?;
-    ensure!(
-        manifest.schema_version == VERSION,
-        "unsupported handoff schema version"
-    );
+    manifest.check_format()?;
     ensure!(
         manifest.objective == "sft",
         "preflight requires the SFT objective"

@@ -211,6 +211,45 @@ An Agoge training entry point still needs to enforce this preflight before
 config load and bind a pair-aware loader to the exact checked bytes. The
 standalone admission command requires only the DPO release evidence.
 
+## Verifying Parquet parity
+
+For a release distributed in both formats, use `euthymia.agoge-admission.v2`
+in the reviewed manifest. The SFT and DPO commands above use the same
+arguments. Keep the admitted sources, JSONL projections and all their
+existing evidence. In each partition add a `parquet` object alongside the
+JSONL digest and shared row count. For example, the two partition entries
+have this shape (replace the placeholders with independently reviewed pins).
+
+```json
+{
+  "train": {
+    "sha256": "<train JSONL SHA-256>",
+    "rows": 10,
+    "parquet": {"file": "train.parquet", "sha256": "<train Parquet SHA-256>"}
+  },
+  "validation": {
+    "sha256": "<validation JSONL SHA-256>",
+    "rows": 2,
+    "parquet": {"file": "validation.parquet", "sha256": "<validation Parquet SHA-256>"}
+  }
+}
+```
+
+Place both regular files beside their own release manifest using the exact
+names shown. The verifier checks each Parquet file's digest and decodes
+those same bytes. It compares the count, row order and every projected
+field against the admitted JSONL in that partition. Column order may
+differ. Use flat UTF-8 string columns. A missing optional `group_id` or
+DPO `sft_scenario_id` is equivalent to a null in that column. DPO keeps
+the prompt, both completions, failure mode and rationale on one row.
+The reader supports uncompressed, Snappy and Zstandard data and holds one
+compressed partition in memory at a time. A mismatch reports the partition
+and, for a row difference, the reference JSONL line.
+
+Use v1 for JSONL-only releases. The pinned version determines the checks
+in standalone and parent mode. A v2 release requires both Parquet files.
+SFT and DPO can adopt v2 independently.
+
 ## Offline parent SFT and adapter binding
 
 For a DPO run with a parent SFT adapter, append the `parent` subcommand to
@@ -249,13 +288,24 @@ the SFT run ID belong to the same training run.
 
 Keep `artifact_index.json`, `adapter_config.json` and `adapter_model.safetensors`
 at the root of the supplied adapter directory. The verifier checks the two
-selected files' indexed sizes and digests, streaming the weights as opaque
-bytes. Supply regular files. The layout check rejects duplicate paths, mixed
-model layouts and unsafe weight names in the index. It does not enumerate
-the directory. Agoge must also reject unindexed conflicting files, verify
-the full bundle and validate the safetensors structure and tensor shapes.
+selected files' indexed sizes and digests. Supply regular files. The layout
+check rejects duplicate paths, mixed model layouts and unsafe weight names
+in the index. Agoge must also check the directory for unindexed conflicting
+files and verify the full bundle.
 The config must explicitly name the same base and revision and declare
 `LORA` for `CAUSAL_LM`.
+
+Parent mode reads the safetensors header and hashes the payload from the
+same open file. It checks unique tensor names, contiguous offsets, dtype
+sizes and exact payload length. The supported layout is a uniform-rank
+linear LoRA adapter. Every module present must have a nonempty
+`.lora_A.weight` matrix shaped `[r, input_width]` and a
+`.lora_B.weight` matrix shaped `[output_width, r]`. Each pair must have a
+matching F16, BF16 or F32 dtype, with `r` taken from the pinned adapter
+config. Rank overrides and other tensor layouts fail preflight. Agoge
+still needs the base model's expected module inventory and dimensions to
+establish that the adapter can load. This offline check does not evaluate
+tensor values or load weights into a model.
 
 For a pair derived from a released SFT scenario, retain the source lineage.
 Use the original `scenario_id` directly for three-digit IDs. The frozen DPO
@@ -289,5 +339,6 @@ cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-dpo-a
 
 Agoge must require this check for parented DPO before config load and bind
 the run to the verified base revision, adapter files, and DPO partition
-bytes. Runtime adapter loading, the authorized production benchmark and
-Parquet evidence remain separate release requirements.
+bytes. A release using Parquet must bind its loader to the verified
+Parquet bytes. Runtime adapter loading, authorized production benchmark
+membership and validation of production artifacts remain release requirements.

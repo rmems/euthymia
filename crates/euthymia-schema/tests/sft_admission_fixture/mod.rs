@@ -15,10 +15,6 @@ pub fn sha(bytes: &[u8]) -> String {
 }
 
 pub fn source(id: &str, lineage: &str, prompt: &str) -> Value {
-    source_with_response(id, lineage, prompt, "Give yourself time to decide.")
-}
-
-pub fn source_with_response(id: &str, lineage: &str, prompt: &str, response: &str) -> Value {
     let mut row = json!({
         "schema_version": 2,
         "scenario_id": id,
@@ -31,7 +27,7 @@ pub fn source_with_response(id: &str, lineage: &str, prompt: &str, response: &st
         "relationship_context": "ex_partner",
         "setting": "home",
         "user_message": prompt,
-        "response": response,
+        "response": "Give yourself time to decide.",
         "provenance": {
             "generator_kind": "procedural",
             "generator_id": "test-generator",
@@ -54,9 +50,13 @@ pub fn source_with_response(id: &str, lineage: &str, prompt: &str, response: &st
             "verified_at": "2026-12-07"
         }
     });
+    update_content_hash(&mut row);
+    row
+}
+
+pub fn update_content_hash(row: &mut Value) {
     let record: SftRecordV2 = serde_json::from_value(row.clone()).unwrap();
     row["provenance"]["content_sha256"] = json!(canonical_record_content_sha256(&record));
-    row
 }
 
 pub fn projection(row: &Value) -> Value {

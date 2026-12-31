@@ -63,7 +63,9 @@ fn rejects_missing_changed_and_ambiguous_adapter_files() {
     fs::remove_file(fixture.dpo.dir.path().join(WEIGHTS)).unwrap();
     fixture.rejects("open adapter weights");
     fixture.stage();
-    fixture.dpo.write(CONFIG, "{}");
+    fixture
+        .dpo
+        .write(CONFIG, &"x".repeat(fixture.config.to_string().len()));
     fixture.rejects("adapter config SHA-256");
     fixture.stage();
     let duplicate = fixture.index["artifacts"][1].clone();
@@ -73,6 +75,23 @@ fn rejects_missing_changed_and_ambiguous_adapter_files() {
         .push(duplicate);
     fixture.pin_index();
     fixture.rejects("duplicate path in adapter index");
+}
+
+#[test]
+fn rejects_adapter_config_size_mismatches_before_digest_or_json_checks() {
+    let mut fixture = ParentFixture::new();
+    fixture.stage();
+    let path = fixture.dpo.dir.path().join(CONFIG);
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(1024 * 1024).unwrap();
+    fixture.rejects("adapter config size does not match its index");
+    file.set_len(1).unwrap();
+    fixture.rejects("adapter config size does not match its index");
+    drop(file);
+    fixture.stage();
+    fixture.index["artifacts"][0]["size_bytes"] = json!(u64::MAX);
+    fixture.pin_index();
+    fixture.rejects("adapter config size does not match its index");
 }
 
 #[test]
@@ -93,19 +112,41 @@ fn rejects_non_regular_adapter_inputs() {
 
 #[cfg(unix)]
 #[test]
-fn rejects_a_fifo_in_place_of_weights_without_a_writer() {
-    let mut fixture = ParentFixture::new();
-    fixture.stage();
-    let path = fixture.dpo.dir.path().join(WEIGHTS);
-    fs::remove_file(&path).unwrap();
+fn rejects_writerless_fifos_for_adapter_inputs() {
+    use std::{process::Command, time::Duration};
+
+    for name in [WEIGHTS, CONFIG, INDEX, SPLIT] {
+        let mut fixture = ParentFixture::new();
+        fixture.stage();
+        let path = fixture.dpo.dir.path().join(name);
+        fs::remove_file(&path).unwrap();
+        let created =
+            super::bounded_output(Command::new("mkfifo").arg(&path), Duration::from_secs(5))
+                .expect("create writerless FIFO");
+        assert_passed(created);
+        fixture.rejects("expected a regular file");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn deadline_terminates_a_slow_child_instead_of_accepting_its_exit() {
+    use std::{
+        io::ErrorKind,
+        process::Command,
+        time::{Duration, Instant},
+    };
+
+    // A finite delay also bounds the negative control if the timeout is removed.
+    let start = Instant::now();
+    let error = super::bounded_output(Command::new("sleep").arg("10"), Duration::from_millis(200))
+        .expect_err("a slow child must exceed the deadline");
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(error.to_string().contains("timed out"));
     assert!(
-        std::process::Command::new("mkfifo")
-            .arg(&path)
-            .status()
-            .unwrap()
-            .success()
+        start.elapsed() < Duration::from_secs(5),
+        "waited for normal exit"
     );
-    fixture.rejects("expected a regular file");
 }
 
 #[test]

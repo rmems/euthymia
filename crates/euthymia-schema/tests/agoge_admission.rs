@@ -1,19 +1,23 @@
-use std::fs;
+use std::{fs, process::Output};
 
+use euthymia_schema::benchmark::PinnedFile;
 use serde_json::{Value, json};
 
 mod sft_admission_fixture;
-use sft_admission_fixture::{Fixture, jsonl, projection, sha};
+use sft_admission_fixture::{Fixture, jsonl, projection, sha, update_content_hash};
 
 impl Fixture {
     fn rejects(&self, expected: &str) {
-        let output = self.run();
-        let error = String::from_utf8(output.stderr).unwrap();
-        assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
-        assert!(error.contains(expected), "{error}");
-        assert!(!error.contains("A fictional") && !error.contains("Give yourself time"));
+        assert_rejects(self.run(), expected);
     }
+}
+
+fn assert_rejects(output: Output, expected: &str) {
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(error.contains(expected), "{error}");
+    assert!(!error.contains("A fictional") && !error.contains("Give yourself time"));
 }
 
 #[test]
@@ -84,6 +88,7 @@ fn rejects_rejected_and_unverified_inputs_even_when_their_files_are_pinned() {
     fixture.write_pinned_inputs();
     fixture.rejects("no successful admission verdict");
     fixture.sources[0]["verification"] = Value::Null;
+    fixture.repin_admitted_rows();
     fixture.write_pinned_inputs();
     fixture.rejects("SFT record is unverified");
 }
@@ -94,6 +99,90 @@ fn rejects_mismatched_scorer_evidence() {
     fixture.admission["rows"]["eu-brk-002"]["scorer_id"] = json!("other-review");
     fixture.write_pinned_inputs();
     fixture.rejects("no matching independent passing score");
+}
+
+#[test]
+fn rejects_contradictory_verdicts_even_when_the_last_says_admitted() {
+    let mut fixture = Fixture::new();
+    fixture.write_pinned_inputs();
+    let report = fixture.admission.to_string().replacen(
+        "\"rows\":{",
+        "\"rows\":{\"eu-brk-001\":{\"verdict\":\"rejected\",\"output_written\":true},",
+        1,
+    );
+    fs::write(fixture.dir.path().join("admission.json"), &report).unwrap();
+    fixture.manifest["admission_report_sha256"] = json!(sha(report.as_bytes()));
+    fixture.rejects("invalid admission report");
+}
+
+#[test]
+fn rejects_a_stale_report_after_content_and_projection_are_repinned() {
+    let mut fixture = Fixture::new();
+    fixture.sources[0]["response"] = json!("A fictional alternative response.");
+    update_content_hash(&mut fixture.sources[0]);
+    fixture.partitions[0] = projection(&fixture.sources[0]);
+    fixture.write_pinned_inputs();
+    fixture.rejects("admission report does not bind the admitted SFT JSONL");
+}
+
+#[test]
+fn rejects_old_reports_without_an_admitted_output_pin() {
+    let mut fixture = Fixture::new();
+    fixture
+        .admission
+        .as_object_mut()
+        .unwrap()
+        .remove("admitted_sha256");
+    fixture.write_pinned_inputs();
+    fixture.rejects("admission report does not bind the admitted SFT JSONL");
+}
+
+#[test]
+fn rejects_an_otherwise_valid_mutation_under_the_original_manifest_pin() {
+    let mut fixture = Fixture::new();
+    fixture.write_pinned_inputs();
+    let (path, reviewed_pin) = fixture.write_manifest();
+    fixture.manifest["release_version"] = json!("fixture-2");
+    fs::write(&path, fixture.manifest.to_string()).unwrap();
+    assert_rejects(
+        fixture.run_with_manifest(PinnedFile {
+            path: &path,
+            sha256: &reviewed_pin,
+        }),
+        "SFT handoff manifest SHA-256 does not match its pin",
+    );
+    assert!(fixture.run().status.success());
+}
+
+#[test]
+fn rejects_teacher_rows_covered_only_by_generic_sft_permission() {
+    let mut fixture = Fixture::new();
+    let row = &mut fixture.sources[0];
+    let provenance = row["provenance"].as_object_mut().unwrap();
+    provenance.remove("seed");
+    provenance.insert("generator_kind".into(), json!("teacher"));
+    provenance.insert("generation_surface".into(), json!("hyperagent"));
+    provenance.insert(
+        "teacher".into(),
+        json!({
+            "channel": "hyperagent",
+            "task_sha256": "c".repeat(64),
+            "task_pack_sha256": "d".repeat(64),
+            "records_artifact_sha256": "e".repeat(64),
+            "manifest_sha256": "f".repeat(64),
+            "thread_id": "fictional-thread",
+            "generated_at_timestamp": "2026-12-07T00:00:00Z",
+            "model_identity": "DeepSeek V4.1 Flash",
+            "rights_evidence_sha256": "2".repeat(64),
+            "rights_evidence_source": "fixture-only"
+        }),
+    );
+    update_content_hash(row);
+    fixture.repin_admitted_rows();
+    fixture.write_pinned_inputs();
+    fixture.rejects(
+        "teacher-origin SFT requires model-specific rights and independent review evidence",
+    );
 }
 
 #[test]

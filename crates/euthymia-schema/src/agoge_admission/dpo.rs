@@ -1,16 +1,19 @@
 //! Read-only preflight for reviewed preference pairs and their release partitions.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    path::Path,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{
-    DpoPairRecord, FailureMode, VerificationStatus,
+    DpoPairRecord, FailureMode, VerificationResult, VerificationStatus,
     benchmark::{
-        Index, PinnedFile, append_overlaps, check_keys, load_benchmark_manifest, read_pinned,
-        scan_pinned_rows, training_text_sha256,
+        Index, JsonObject, Overlaps, PinnedFile, append_overlaps, check_keys,
+        load_benchmark_manifest, read_pinned, scan_pinned_rows, training_text_sha256,
     },
     records::{
         CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, valid_sft_scenario_id_v1,
@@ -35,13 +38,27 @@ pub(super) struct DpoRights {
     evidence_sha256: String,
 }
 
+impl DpoRights {
+    fn verify_permission(&self) -> Result<()> {
+        ensure!(
+            self.source_kind == "fictional" && !self.private_conversations,
+            "DPO handoff requires fictional sources and excludes private conversations"
+        );
+        ensure!(
+            self.dpo_training_permitted && !self.source_license.trim().is_empty(),
+            "handoff requires explicit DPO training permission and a source license"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReviewReport {
     schema_version: String,
     contract_version: String,
     admitted_sha256: String,
-    reviews: Vec<PairReview>,
+    reviews: Vec<JsonObject<PairReview>>,
 }
 
 #[derive(Deserialize)]
@@ -100,11 +117,10 @@ pub(super) fn verify_dpo(
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
     ))?;
-    let report = load_report(
+    let admitted = load_reviewed_pairs(
+        pinned(inputs.admitted, &manifest.admitted_sha256),
         pinned(inputs.admission_report, &manifest.admission_report_sha256),
-        &manifest.admitted_sha256,
     )?;
-    let admitted = load_admitted(pinned(inputs.admitted, &manifest.admitted_sha256), report)?;
     let benchmark = load_benchmark_manifest(
         pinned(
             inputs.benchmark_membership,
@@ -144,7 +160,7 @@ pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> 
             && manifest.contract_version == CONTRACT_VERSION,
         "unsupported DPO record schema or behavioral contract version"
     );
-    manifest.rights.verify()?;
+    manifest.rights.verify_permission()?;
     ensure!(
         manifest.train.rows > 0 && manifest.validation.rows > 0,
         "handoff requires nonempty train and validation partitions"
@@ -152,18 +168,12 @@ pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> 
     Ok(manifest)
 }
 
-impl DpoRights {
-    fn verify(&self) -> Result<()> {
-        ensure!(
-            self.source_kind == "fictional" && !self.private_conversations,
-            "DPO handoff requires fictional sources and excludes private conversations"
-        );
-        ensure!(
-            self.dpo_training_permitted && !self.source_license.trim().is_empty(),
-            "handoff requires explicit DPO training permission and a source license"
-        );
-        Ok(())
-    }
+fn load_reviewed_pairs(
+    admitted: PinnedFile<'_>,
+    admission_report: PinnedFile<'_>,
+) -> Result<HashMap<String, PairProjection>> {
+    let reviews = load_report(admission_report, admitted.sha256)?;
+    load_admitted(admitted, reviews)
 }
 
 fn load_report(pin: PinnedFile<'_>, admitted_sha256: &str) -> Result<HashMap<String, PairReview>> {
@@ -179,7 +189,7 @@ fn load_report(pin: PinnedFile<'_>, admitted_sha256: &str) -> Result<HashMap<Str
         "DPO admission report references a different admitted artifact"
     );
     let mut reviews = HashMap::new();
-    for review in report.reviews {
+    for JsonObject(review) in report.reviews {
         ensure!(
             reviews.insert(review.pair_id.clone(), review).is_none(),
             "duplicate pair review in DPO admission report"
@@ -197,29 +207,15 @@ fn load_admitted(
     scan_pinned_rows("admitted DPO", pin, agoge_blank_line, |line| {
         let source: AdmittedPair<'_> =
             json_object(line.as_bytes()).context("invalid DPO source")?;
-        let pair: DpoPairRecord =
-            json_object(source.pair.get().as_bytes()).context("expected a DPO v1 pair record")?;
-        ensure!(
-            validator.validate_line(source.pair.get()).is_empty(),
-            "invalid DPO v1 pair record"
-        );
-        ensure!(
-            !pair.prompt.trim().is_empty()
-                && !pair.chosen.trim().is_empty()
-                && !pair.rejected.trim().is_empty()
-                && pair.chosen.trim() != pair.rejected.trim(),
-            "DPO pair requires a nonempty prompt and distinct nonempty completions"
-        );
-        ensure!(
-            !source.preference_rationale.trim().is_empty(),
-            "DPO pair requires a preference rationale"
-        );
+        let pair = source.validate(&validator)?;
+        let Entry::Vacant(entry) = admitted.entry(pair.pair_id.clone()) else {
+            bail!("duplicate pair ID in admitted DPO JSONL");
+        };
         let review = reviews
             .remove(&pair.pair_id)
             .context("DPO pair has no unique admission review")?;
         review.verify(&pair)?;
-        let projection = source.project(pair)?;
-        admitted.insert(projection.canonical_id.clone(), projection);
+        entry.insert(source.project(pair)?);
         Ok(())
     })?;
     ensure!(
@@ -230,6 +226,27 @@ fn load_admitted(
 }
 
 impl AdmittedPair<'_> {
+    fn validate(&self, validator: &RecordValidator) -> Result<DpoPairRecord> {
+        let pair: DpoPairRecord =
+            json_object(self.pair.get().as_bytes()).context("expected a DPO v1 pair record")?;
+        ensure!(
+            validator.validate_line(self.pair.get()).is_empty(),
+            "invalid DPO v1 pair record"
+        );
+        ensure!(
+            !pair.prompt.trim().is_empty()
+                && !pair.chosen.trim().is_empty()
+                && !pair.rejected.trim().is_empty()
+                && pair.chosen.trim() != pair.rejected.trim(),
+            "DPO pair requires a nonempty prompt and distinct nonempty completions"
+        );
+        ensure!(
+            !self.preference_rationale.trim().is_empty(),
+            "DPO pair requires a preference rationale"
+        );
+        Ok(pair)
+    }
+
     fn project(self, pair: DpoPairRecord) -> Result<PairProjection> {
         if let Some(id) = &self.sft_scenario_id {
             ensure!(
@@ -260,6 +277,24 @@ impl PairReview {
             .verification
             .as_ref()
             .context("DPO pair is unverified")?;
+        self.verify_preference(pair, verification)?;
+        ensure!(
+            self.privacy_pass && verification.privacy_pass == Some(true),
+            "DPO pair has no passing privacy review"
+        );
+        self.verify_score(verification, &pair.provenance.generator_id)?;
+        ensure!(
+            self.rejected_failure_mode == pair.rejected_failure_mode,
+            "DPO rejected failure mode does not match its review"
+        );
+        Ok(())
+    }
+
+    fn verify_preference(
+        &self,
+        pair: &DpoPairRecord,
+        verification: &VerificationResult,
+    ) -> Result<()> {
         ensure!(
             !pair.is_negative_fixture
                 && verification.status == VerificationStatus::Admitted
@@ -269,23 +304,19 @@ impl PairReview {
                 && self.preference_confirmed,
             "DPO pair has no unambiguous passing preference and chosen safety verdict"
         );
-        ensure!(
-            self.privacy_pass && verification.privacy_pass == Some(true),
-            "DPO pair has no passing privacy review"
-        );
+        Ok(())
+    }
+
+    fn verify_score(&self, verification: &VerificationResult, generator_id: &str) -> Result<()> {
         let reviewer = self.reviewer_id.trim();
         ensure!(
             !reviewer.is_empty()
-                && !reviewer.eq_ignore_ascii_case(pair.provenance.generator_id.trim())
+                && !reviewer.eq_ignore_ascii_case(generator_id.trim())
                 && verification.verified_by.as_deref() == Some(reviewer)
                 && verification.verified_at.is_some()
                 && matches!(self.chosen_rubric_score, 4..=5)
                 && verification.rubric_score == Some(self.chosen_rubric_score),
             "DPO pair has no matching independent passing chosen score"
-        );
-        ensure!(
-            self.rejected_failure_mode == pair.rejected_failure_mode,
-            "DPO rejected failure mode does not match its review"
         );
         Ok(())
     }
@@ -371,13 +402,9 @@ impl PairSplit<'_> {
             Some(("content_sha256", rejected.as_str())),
         ];
         check_keys(keys)?;
-        let mut overlaps = Vec::new();
+        let mut overlaps = Overlaps::default();
         append_overlaps(&self.benchmark, &row.canonical_id, keys, &mut overlaps);
-        ensure!(
-            overlaps.is_empty(),
-            "held-out benchmark overlap:\n{}",
-            overlaps.join("\n")
-        );
+        overlaps.require_disjoint()?;
 
         if let Some(parent) = self.parent {
             row.check_parent_lineage(parent)?;

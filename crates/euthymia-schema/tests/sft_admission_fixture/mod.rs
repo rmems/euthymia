@@ -1,9 +1,12 @@
 use std::{
     fs,
+    path::PathBuf,
     process::{Command, Output},
 };
 
-use euthymia_schema::{SftRecordV2, validate::canonical_record_content_sha256};
+use euthymia_schema::{
+    SftRecordV2, benchmark::PinnedFile, validate::canonical_record_content_sha256,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -132,6 +135,7 @@ impl Fixture {
                 "pipeline_version": "euthymia-admit 0.1.0",
                 "contract_version": "V0.1.0",
                 "schema_versions": [2],
+                "admitted_sha256": sha(jsonl(&sources).as_bytes()),
                 "rows": {"eu-brk-001": verdict, "eu-brk-002": verdict}
             }),
             sources: sources.into(),
@@ -146,6 +150,11 @@ impl Fixture {
             }),
             partitions,
         }
+    }
+
+    // Recompute only when a test explicitly simulates a fresh admission decision.
+    pub fn repin_admitted_rows(&mut self) {
+        self.admission["admitted_sha256"] = json!(sha(jsonl(&self.sources).as_bytes()));
     }
 
     pub fn write_pinned_inputs(&mut self) {
@@ -171,21 +180,29 @@ impl Fixture {
         self.manifest["validation"]["sha256"] = validation;
     }
 
-    pub fn write_manifest(&self) -> String {
-        let manifest = self.manifest.to_string();
-        fs::write(self.dir.path().join("handoff.json"), &manifest).unwrap();
-        sha(manifest.as_bytes())
+    pub fn write_manifest(&self) -> (PathBuf, String) {
+        let path = self.dir.path().join("handoff.json");
+        let bytes = self.manifest.to_string();
+        fs::write(&path, &bytes).unwrap();
+        (path, sha(bytes.as_bytes()))
     }
 
     pub fn run(&self) -> Output {
-        let pin = self.write_manifest();
+        let (path, sha256) = self.write_manifest();
+        self.run_with_manifest(PinnedFile {
+            path: &path,
+            sha256: &sha256,
+        })
+    }
+
+    pub fn run_with_manifest(&self, manifest: PinnedFile<'_>) -> Output {
         Command::new(env!("CARGO_BIN_EXE_euthymia-check-agoge-admission"))
             .current_dir(self.dir.path())
+            .arg("--manifest")
+            .arg(manifest.path)
             .args([
-                "--manifest",
-                "handoff.json",
                 "--manifest-sha256",
-                &pin,
+                manifest.sha256,
                 "--admitted",
                 "admitted.jsonl",
                 "--admission-report",

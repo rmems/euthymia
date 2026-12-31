@@ -6,7 +6,9 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::{
-    benchmark::{PinnedFile, check_keys, read_pinned_artifact, verify_pinned_file},
+    benchmark::{
+        PinnedFile, check_keys, read_indexed_artifact, read_pinned_artifact, verify_pinned_file,
+    },
     validate::lowercase_sha256,
 };
 
@@ -219,11 +221,11 @@ impl Binding {
 
     fn verify_config(&self, adapter_dir: &Path, config: &Artifact) -> Result<()> {
         let config_path = adapter_dir.join(CONFIG);
-        let bytes = read_pinned_artifact("adapter config", pinned(&config_path, &config.sha256))?;
-        ensure!(
-            bytes.len() as u64 == config.size_bytes,
-            "adapter config size does not match its index"
-        );
+        let bytes = read_indexed_artifact(
+            "adapter config",
+            pinned(&config_path, &config.sha256),
+            config.size_bytes,
+        )?;
         let config: AdapterConfig = json_object(&bytes).context("invalid adapter config")?;
         ensure!(
             config.base_model_name_or_path == self.base_model_name_or_path

@@ -115,15 +115,16 @@ fn failure(output: Output, expected: &[&str]) -> String {
 #[test]
 fn accepts_disjoint_data_without_writing_to_the_fixture() {
     let fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
-    let benchmark = fixture.dir.path().join("benchmark.json");
-    let before = fs::read(&benchmark).unwrap();
+    let paths = ["benchmark.json", "train.jsonl", "validation.jsonl"]
+        .map(|filename| fixture.dir.path().join(filename));
+    let before = paths.each_ref().map(|path| fs::read(path).unwrap());
     let output = fixture.run();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(fs::read(benchmark).unwrap(), before);
+    assert_eq!(paths.map(|path| fs::read(path).unwrap()), before);
     assert_eq!(fs::read_dir(fixture.dir.path()).unwrap().count(), 3);
 }
 
@@ -234,4 +235,108 @@ fn rejects_empty_membership_or_text_in_a_benchmark_manifest() {
 
     let fixture = Fixture::new(&manifest(), &clean_train(), b"\n");
     failure(fixture.run(), &["validation membership contains no rows"]);
+}
+
+#[test]
+fn reports_a_bounded_sample_for_high_overlap() {
+    let mut benchmark = manifest();
+    benchmark["members"] = json!(
+        (0..80)
+            .map(|number| json!({
+                "canonical_id": format!("held-{number}"),
+                "lineage_id": "held-story",
+                "group_id": "held-group",
+                "content_sha256": COMPLEX_TEXT_SHA
+            }))
+            .collect::<Vec<_>>()
+    );
+    let train: Vec<_> = (0..100)
+        .map(|number| {
+            let mut record = row(&format!("train-{number}"), "Fictional training-only text.");
+            record["group_id"] = json!("held-group");
+            record
+        })
+        .collect();
+    let mut fixture = Fixture::new(&benchmark, &jsonl(&train), &clean_validation());
+    let error = failure(fixture.run(), &["held-out benchmark overlap"]);
+    assert!(
+        error.len() < 4096,
+        "overlap report had {} bytes",
+        error.len()
+    );
+    for expected in [
+        "train-0",
+        "held-0",
+        "92 additional matches omitted",
+        "76 additional held-out IDs omitted",
+    ] {
+        assert!(error.contains(expected), "missing {expected:?}");
+    }
+    assert!(!error.contains("Fictional training-only text."));
+    assert!(!error.contains("train-99"));
+    assert!(!error.contains("held-79"));
+
+    fixture.validation_pin = OTHER_SHA.to_string();
+    let error = failure(fixture.run(), &["validation SHA-256 does not match"]);
+    assert!(!error.contains("held-out benchmark overlap"));
+}
+
+#[test]
+fn rejects_a_non_json_whitespace_line_in_a_pinned_partition() {
+    let mut train = clean_train();
+    train.extend_from_slice("\u{a0}\n".as_bytes());
+    let fixture = Fixture::new(&manifest(), &train, &clean_validation());
+    failure(fixture.run(), &["train line 2", "expected a JSON object"]);
+}
+
+#[test]
+fn rejects_positional_benchmark_manifest_and_member() {
+    let mut member_array = manifest();
+    member_array["members"][0] = json!(["held-tile", "held-story", "held-group", COMPLEX_TEXT_SHA]);
+    let root_array = json!([
+        "euthymia.benchmark-membership.v1",
+        BENCHMARK_SHA,
+        manifest()["members"]
+    ]);
+    for benchmark in [root_array, member_array] {
+        let fixture = Fixture::new(&benchmark, &clean_train(), &clean_validation());
+        failure(fixture.run(), &["invalid benchmark membership JSON"]);
+    }
+}
+
+#[test]
+fn accepts_json_whitespace_as_pinned_blank_lines() {
+    let mut train = b" \t\r\n".to_vec();
+    train.extend(clean_train());
+    let fixture = Fixture::new(&manifest(), &train, &clean_validation());
+    assert!(fixture.run().status.success());
+}
+
+#[test]
+fn caps_the_length_of_reported_identities() {
+    let mut benchmark = manifest();
+    let long_id = "\u{e9}".repeat(2048);
+    benchmark["members"][0]["canonical_id"] = json!(long_id);
+    let train = jsonl(&[row(&long_id, "Fictional training text.")]);
+    let fixture = Fixture::new(&benchmark, &train, &clean_validation());
+    let error = failure(fixture.run(), &["shares canonical_id"]);
+    assert!(
+        error.len() < 1024,
+        "overlap report had {} bytes",
+        error.len()
+    );
+    assert!(!error.contains(&long_id));
+}
+
+#[test]
+fn rejects_duplicate_member_fields() {
+    let mut fixture = Fixture::new(&manifest(), &clean_train(), &clean_validation());
+    let duplicate = serde_json::to_string(&manifest()).unwrap().replace(
+        r#""canonical_id":"held-tile""#,
+        r#""canonical_id":"held-tile","canonical_id":"duplicate""#,
+    );
+    let membership = fixture.dir.path().join("benchmark.json");
+    fs::write(membership, &duplicate).unwrap();
+    fixture.membership_pin = sha256(duplicate.as_bytes());
+    failure(fixture.run(), &["invalid benchmark membership JSON"]);
 }

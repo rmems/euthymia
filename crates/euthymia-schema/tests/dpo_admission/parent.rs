@@ -1,4 +1,10 @@
-use std::{fs, path::Path, process::Output};
+use std::{
+    fs, io,
+    path::Path,
+    process::{Child, Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Value, json};
 
@@ -84,7 +90,7 @@ impl ParentFixture {
             .unwrap()
             .remove("admitted_sha256");
         self.dpo.stage();
-        self.binding["sft_manifest_sha256"] = json!(self.sft.write_manifest());
+        self.binding["sft_manifest_sha256"] = json!(self.sft.write_manifest().1);
         self.binding["dpo_manifest_sha256"] = json!(sha(self.dpo.manifest.to_string().as_bytes()));
         let config = self.config.to_string();
         self.index["artifacts"] = json!([
@@ -112,8 +118,8 @@ impl ParentFixture {
 
     fn run(&self, override_pin: Option<&str>) -> Output {
         let pin = self.dpo.write("parent.json", &self.binding.to_string());
-        self.dpo
-            .command()
+        let mut command = self.dpo.command();
+        command
             .args(["parent", "--binding", "parent.json", "--binding-sha256"])
             .arg(override_pin.unwrap_or(pin.as_str().unwrap()))
             .arg("--sft-manifest-sha256")
@@ -133,14 +139,44 @@ impl ParentFixture {
                 .flat_map(|(flag, path)| {
                     [Path::new(flag).to_owned(), self.sft.dir.path().join(path)]
                 }),
-            )
-            .output()
-            .unwrap()
+            );
+        bounded_output(&mut command, Duration::from_secs(10)).expect("run parent preflight")
     }
 
     fn rejects(&self, expected: &str) {
         assert_rejected(self.run(None), expected);
     }
+}
+
+// A regression in the nonblocking open must fail the test even when no writer
+// ever connects to the FIFO. Keep stdout and stderr for the usual assertions.
+fn bounded_output(command: &mut Command, timeout: Duration) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Err(error) = wait_for_exit(&mut child, timeout) {
+        let killed = child.kill();
+        child.wait()?;
+        killed?;
+        return Err(error);
+    }
+    child.wait_with_output()
+}
+
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<()> {
+    let start = Instant::now();
+    while child.try_wait()?.is_none() {
+        if start.elapsed() >= timeout {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("child process timed out after {timeout:?}"),
+            ));
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
 }
 
 fn assert_rejected(output: Output, expected: &str) {
@@ -239,12 +275,59 @@ fn rejects_admitted_sft_rows_omitted_from_both_partitions() {
         "A fictional conversation ended early.",
     );
     fixture.sft.sources.push(omitted);
+    fixture.sft.repin_admitted_rows();
     fixture.sft.admission["rows"]["eu-brk-003"] =
         fixture.sft.admission["rows"]["eu-brk-001"].clone();
     fixture.stage();
     let expected = "missing from the SFT partitions";
     fixture.rejects(expected);
     assert_rejected(fixture.sft.run(), expected);
+}
+
+#[test]
+fn parent_requires_fresh_sft_admission_even_with_a_new_split_and_index() {
+    use super::sft_admission_fixture::{projection, update_content_hash};
+
+    let mut fixture = ParentFixture::new();
+    let row = &mut fixture.sft.sources[0];
+    row["response"] = json!("A fictional replacement.");
+    update_content_hash(row);
+    fixture.sft.partitions[0] = projection(row);
+    fixture.stage();
+    fixture.rejects("admission report does not bind the admitted SFT JSONL");
+
+    fixture.sft.repin_admitted_rows();
+    fixture.stage();
+    assert_passed(fixture.run(None));
+}
+
+#[test]
+fn parent_rejects_duplicate_pairs_and_bounds_held_out_diagnostics() {
+    let mut fixture = ParentFixture::new();
+    fixture.dpo.sources.push(fixture.dpo.sources[0].clone());
+    fixture.stage();
+    fixture.rejects("duplicate pair ID in admitted DPO JSONL");
+
+    let mut fixture = ParentFixture::new();
+    let members: Vec<_> = (0..20)
+        .map(|i| {
+            json!({
+                "canonical_id": format!("held-out-{i}"),
+                "lineage_id": fixture.dpo.sources[0]["lineage_id"],
+                "content_sha256": "d".repeat(64)
+            })
+        })
+        .collect();
+    fixture.dpo.membership["members"] = json!(members);
+    fixture.sft.membership = fixture.dpo.membership.clone();
+    fixture.stage();
+    let output = fixture.run(None);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("eu-dpo-001") && !error.contains("held-out-19"),
+        "{error}"
+    );
+    assert_rejected(output, "16 additional held-out IDs omitted");
 }
 
 #[test]
@@ -312,6 +395,7 @@ fn binds_generated_sft_ids_without_changing_the_v1_pair_record() {
     let parent_id = "eu-brk-500001";
     let sft = &mut fixture.sft;
     sft.sources[0] = source(parent_id, "lin-brk-ea-01", "A fictional campaign prompt.");
+    sft.repin_admitted_rows();
     sft.partitions[0] = projection(&sft.sources[0]);
     let verdicts = sft.admission["rows"].as_object_mut().unwrap();
     let verdict = verdicts.remove("eu-brk-001").unwrap();
@@ -361,6 +445,7 @@ fn shared_sft_prompts_only_conflict_when_a_pair_uses_them() {
         row["response"] = json!("A fictional alternative response.");
         update_content_hash(row);
         fixture.sft.partitions[1] = projection(row);
+        fixture.sft.repin_admitted_rows();
         fixture.stage();
         assert_passed(fixture.sft.run());
         assert_passed(fixture.run(None));

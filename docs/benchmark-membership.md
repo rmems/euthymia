@@ -1,7 +1,9 @@
 # Offline #19 membership check
 
 Use this check after verifying an admitted release and before Agoge consumes its
-pinned train and validation artifacts. It returns a nonzero exit status on
+pinned train and validation artifacts. The [offline SFT admission preflight](agoge-forger-compat.md#offline-sft-admission-preflight-rm-875)
+combines this check with source admission and projection checks. This command
+returns a nonzero exit status on
 missing or invalid evidence and reports shared stable identities or content
 hashes without printing row text.
 

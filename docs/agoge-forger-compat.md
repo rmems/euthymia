@@ -100,23 +100,33 @@ The manifest is a JSON object with these required fields.
 | `objective` | `sft` |
 | `dataset_id`, `release_version` | Nonempty strings identifying the release |
 | `record_schema_version`, `contract_version` | `2` and `V0.1.0` |
-| `admitted_sha256`, `admission_report_sha256` | Exact pins for the admitted SFT JSONL and its `euthymia-admit` report |
+| `admitted_sha256`, `admission_report_sha256` | Exact pins for the admitted SFT JSONL and its `euthymia-admit` report. The report must independently record the same `admitted_sha256`. |
 | `rights` | Object with `source_kind: "fictional"`, `private_conversations: false`, `sft_training_permitted: true`, nonempty `source_license`, and `evidence_sha256` for the reviewed rights evidence file |
 | `benchmark_sha256`, `benchmark_membership_sha256` | Pins for the independently frozen #19 benchmark and the owner's hash-only [membership manifest](benchmark-membership.md) |
 | `train`, `validation` | One object per partition with `sha256` and a positive integer `rows` |
 
 Use lowercase SHA-256 throughout. Each projected JSONL row has `canonical_id`
-(the admitted `scenario_id`), `lineage_id` (copied unchanged), and `text`. Copy
-any release-declared `group_id` unchanged. Learner-facing text is the exact
+(the admitted `scenario_id`), `lineage_id` (copied unchanged), and `text`.
+Review optional `group_id` values when approving the partition bytes because
+the admitted source schema carries only the lineage. The `text` field is the exact
 concatenation of `User: `, `user_message`, a newline, `Assistant: `, and
 `response`. Preserve all UTF-8 content and insert no system turn. This recipe
-uses Agoge's pre-rendered text representation, so pass the checked
-partitions directly. The generic messages projection above serves consumers
+uses Agoge's pre-rendered text representation for full-sequence SFT, so pass
+the checked partitions directly. Completion-only SFT requires a separate
+integration that derives and binds `completion_start_char` from the verified
+prompt prefix through `Assistant: `, measured in Unicode characters. The
+generic messages projection above serves consumers
 that render their own chat format. The two formats have different content
 identities.
 
+This preflight accepts procedural SFT v2 records. Teacher-origin rows require
+channel- and model-specific rights and independently attributable scoring
+evidence before they can enter this handoff.
+
 The preflight confirms that each projected row matches its admitted source
-and that its source and report agree on admission, privacy and scoring. It
+and that the report binds the exact admitted JSONL and contains unique scenario
+verdicts. Older reports without this digest need fresh evidence from
+`euthymia-admit`. The preflight checks admission, privacy and scoring and
 rejects duplicate canonical IDs and shared lineage, declared groups or text
 across train and validation. The benchmark check uses the projection's stable
 IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same

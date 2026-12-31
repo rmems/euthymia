@@ -1,9 +1,12 @@
 use std::{
     fs,
+    path::PathBuf,
     process::{Command, Output},
 };
 
-use euthymia_schema::{SftRecordV2, validate::canonical_record_content_sha256};
+use euthymia_schema::{
+    SftRecordV2, benchmark::PinnedFile, validate::canonical_record_content_sha256,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -172,20 +175,29 @@ impl Fixture {
         self.manifest["validation"]["sha256"] = validation;
     }
 
-    fn run(&self) -> Output {
-        self.run_with_manifest_pin(&sha(self.manifest.to_string().as_bytes()))
+    fn write_manifest(&self) -> (PathBuf, String) {
+        let path = self.dir.path().join("handoff.json");
+        let bytes = self.manifest.to_string();
+        fs::write(&path, &bytes).unwrap();
+        (path, sha(bytes.as_bytes()))
     }
 
-    fn run_with_manifest_pin(&self, manifest_pin: &str) -> Output {
-        let manifest = self.manifest.to_string();
-        fs::write(self.dir.path().join("handoff.json"), &manifest).unwrap();
+    fn run(&self) -> Output {
+        let (path, sha256) = self.write_manifest();
+        self.run_with_manifest(PinnedFile {
+            path: &path,
+            sha256: &sha256,
+        })
+    }
+
+    fn run_with_manifest(&self, manifest: PinnedFile<'_>) -> Output {
         Command::new(env!("CARGO_BIN_EXE_euthymia-check-agoge-admission"))
             .current_dir(self.dir.path())
+            .arg("--manifest")
+            .arg(manifest.path)
             .args([
-                "--manifest",
-                "handoff.json",
                 "--manifest-sha256",
-                manifest_pin,
+                manifest.sha256,
                 "--admitted",
                 "admitted.jsonl",
                 "--admission-report",
@@ -337,10 +349,14 @@ fn rejects_old_reports_without_an_admitted_output_pin() {
 fn rejects_an_otherwise_valid_mutation_under_the_original_manifest_pin() {
     let mut fixture = Fixture::new();
     fixture.write_pinned_inputs();
-    let reviewed_pin = sha(fixture.manifest.to_string().as_bytes());
+    let (path, reviewed_pin) = fixture.write_manifest();
     fixture.manifest["release_version"] = json!("fixture-2");
+    fs::write(&path, fixture.manifest.to_string()).unwrap();
     assert_rejects(
-        fixture.run_with_manifest_pin(&reviewed_pin),
+        fixture.run_with_manifest(PinnedFile {
+            path: &path,
+            sha256: &reviewed_pin,
+        }),
         "SFT handoff manifest SHA-256 does not match its pin",
     );
     assert!(fixture.run().status.success());

@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt::{self, Write},
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     marker::PhantomData,
     path::Path,
 };
@@ -22,6 +22,7 @@ use crate::validate::lowercase_sha256;
 const VERSION: &str = "euthymia.benchmark-membership.v1";
 
 /// The expected digest comes from trusted release metadata, independently of the file.
+#[derive(Clone, Copy)]
 pub struct PinnedFile<'a> {
     pub path: &'a Path,
     pub sha256: &'a str,
@@ -240,6 +241,82 @@ pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>
     let bytes = fs::read(pinned.path).with_context(|| format!("read {label}"))?;
     check_digest(label, pinned.sha256, &Sha256::digest(&bytes)[..])?;
     Ok(bytes)
+}
+
+fn open_regular(path: &Path) -> Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO can otherwise block before we can inspect the opened handle.
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    ensure!(
+        fs::symlink_metadata(path)?.is_file(),
+        "expected a regular file"
+    );
+    let file = options.open(path)?;
+    ensure!(file.metadata()?.is_file(), "expected a regular file");
+    Ok(file)
+}
+
+pub(crate) fn read_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<Vec<u8>> {
+    read_artifact(label, pin, None)
+}
+
+pub(crate) fn read_indexed_artifact(
+    label: &str,
+    pin: PinnedFile<'_>,
+    size_bytes: u64,
+) -> Result<Vec<u8>> {
+    read_artifact(label, pin, Some(size_bytes))
+}
+
+fn read_artifact(label: &str, pin: PinnedFile<'_>, size: Option<u64>) -> Result<Vec<u8>> {
+    require_digest(label, pin.sha256)?;
+    let file = open_regular(pin.path).with_context(|| format!("open {label}"))?;
+    // One extra byte detects an overlong file without buffering the rest.
+    // Never reserve a buffer from a size claimed by the index.
+    let limit = size.unwrap_or(u64::MAX).saturating_add(1);
+    let mut bytes = Vec::new();
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("read {label}"))?;
+    if let Some(expected) = size {
+        ensure!(
+            bytes.len() as u64 == expected,
+            "{label} size does not match its index"
+        );
+    }
+    check_digest(label, pin.sha256, &Sha256::digest(&bytes)[..])?;
+    Ok(bytes)
+}
+
+pub(crate) fn verify_pinned_file(
+    label: &str,
+    pinned: PinnedFile<'_>,
+    size_bytes: u64,
+) -> Result<()> {
+    require_digest(label, pinned.sha256)?;
+    let file = open_regular(pinned.path).with_context(|| format!("open {label}"))?;
+    let mut digest = Sha256::new();
+    let mut reader = BufReader::new(file);
+    let mut size = 0;
+    loop {
+        let buffer = reader.fill_buf().with_context(|| format!("read {label}"))?;
+        if buffer.is_empty() {
+            break;
+        }
+        let read = buffer.len();
+        size += read as u64;
+        ensure!(size <= size_bytes, "{label} size does not match its index");
+        digest.update(buffer);
+        reader.consume(read);
+    }
+    ensure!(size == size_bytes, "{label} size does not match its index");
+    check_digest(label, pinned.sha256, &digest.finalize()[..])
 }
 
 pub(crate) fn scan_pinned_rows(

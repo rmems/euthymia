@@ -15,18 +15,22 @@ use crate::{
         Index, JsonObject, Overlaps, PinnedFile, append_overlaps, check_keys,
         load_benchmark_manifest, read_pinned, scan_pinned_rows, training_text_sha256,
     },
-    records::{CONTRACT_VERSION, CURRENT_SCHEMA_VERSION},
+    records::{
+        CONTRACT_VERSION, CURRENT_SCHEMA_VERSION, valid_sft_scenario_id_v1,
+        valid_sft_scenario_id_v2,
+    },
+    validate::family_code_error,
     validator::{RecordKind, RecordValidator},
 };
 
 use super::{
-    HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_object, pinned,
-    verify_rights_evidence,
+    HandoffInputs, Manifest, Partition, SplitMembership, VERSION, agoge_blank_line, json_object,
+    pinned, verify_rights_evidence,
 };
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DpoRights {
+pub(super) struct DpoRights {
     source_kind: String,
     source_license: String,
     dpo_training_permitted: bool,
@@ -75,6 +79,7 @@ struct PairReview {
 struct AdmittedPair<'a> {
     #[serde(borrow)]
     pair: &'a RawValue,
+    sft_scenario_id: Option<String>,
     lineage_id: String,
     group_id: Option<String>,
     preference_rationale: String,
@@ -85,6 +90,7 @@ struct AdmittedPair<'a> {
 struct PairProjection {
     canonical_id: String,
     scenario_id: String,
+    sft_scenario_id: Option<String>,
     lineage_id: String,
     group_id: Option<String>,
     prompt: String,
@@ -99,6 +105,14 @@ struct PairProjection {
 /// release metadata and bind any subsequent consumer to the checked bytes.
 pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
+    verify_dpo(inputs, &manifest, None)
+}
+
+pub(super) fn verify_dpo(
+    inputs: HandoffInputs<'_>,
+    manifest: &Manifest<DpoRights>,
+    parent: Option<&SplitMembership>,
+) -> Result<()> {
     verify_rights_evidence(pinned(
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
@@ -118,6 +132,7 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
         admitted,
         benchmark: benchmark.index()?,
         partitions: HashMap::new(),
+        parent,
     };
     split.check("train", inputs.train, &manifest.train)?;
     split.check("validation", inputs.validation, &manifest.validation)?;
@@ -128,7 +143,7 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     Ok(())
 }
 
-fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
+pub(super) fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
     let bytes = read_pinned("DPO handoff manifest", pin)?;
     let manifest: Manifest<DpoRights> =
         json_object(&bytes).context("invalid DPO handoff manifest")?;
@@ -200,17 +215,7 @@ fn load_admitted(
             .remove(&pair.pair_id)
             .context("DPO pair has no unique admission review")?;
         review.verify(&pair)?;
-        entry.insert(PairProjection {
-            canonical_id: pair.pair_id,
-            scenario_id: pair.scenario_id,
-            lineage_id: source.lineage_id,
-            group_id: source.group_id,
-            prompt: pair.prompt,
-            chosen: pair.chosen,
-            rejected: pair.rejected,
-            rejected_failure_mode: pair.rejected_failure_mode,
-            preference_rationale: source.preference_rationale,
-        });
+        entry.insert(source.project(pair)?);
         Ok(())
     })?;
     ensure!(
@@ -240,6 +245,29 @@ impl AdmittedPair<'_> {
             "DPO pair requires a preference rationale"
         );
         Ok(pair)
+    }
+
+    fn project(self, pair: DpoPairRecord) -> Result<PairProjection> {
+        if let Some(id) = &self.sft_scenario_id {
+            ensure!(
+                valid_sft_scenario_id_v2(id)
+                    && !valid_sft_scenario_id_v1(id)
+                    && family_code_error(id, pair.family).is_none(),
+                "expected an extended SFT scenario ID in the pair's family"
+            );
+        }
+        Ok(PairProjection {
+            canonical_id: pair.pair_id,
+            scenario_id: pair.scenario_id,
+            sft_scenario_id: self.sft_scenario_id,
+            lineage_id: self.lineage_id,
+            group_id: self.group_id,
+            prompt: pair.prompt,
+            chosen: pair.chosen,
+            rejected: pair.rejected,
+            rejected_failure_mode: pair.rejected_failure_mode,
+            preference_rationale: self.preference_rationale,
+        })
     }
 }
 
@@ -294,10 +322,37 @@ impl PairReview {
     }
 }
 
+impl PairProjection {
+    fn check_parent_lineage(&self, parent: &SplitMembership) -> Result<()> {
+        let pair = &self.canonical_id;
+        let direct = parent.admitted.get(&self.scenario_id);
+        let source = match &self.sft_scenario_id {
+            Some(id) => {
+                ensure!(
+                    direct.is_none(),
+                    "DPO pair {pair:?} names two parent SFT scenarios"
+                );
+                Some(parent.admitted.get(id).with_context(|| {
+                    format!("DPO pair {pair:?} names a missing parent SFT scenario")
+                })?)
+            }
+            None => direct,
+        };
+        if let Some(source) = source {
+            ensure!(
+                source.lineage_id == self.lineage_id,
+                "DPO pair {pair:?} lineage_id does not match its parent SFT scenario"
+            );
+        }
+        Ok(())
+    }
+}
+
 struct PairSplit<'a> {
     admitted: HashMap<String, PairProjection>,
     benchmark: Index<'a>,
     partitions: HashMap<(&'static str, String), &'static str>,
+    parent: Option<&'a SplitMembership>,
 }
 
 impl PairSplit<'_> {
@@ -338,6 +393,9 @@ impl PairSplit<'_> {
         let keys = [
             Some(("canonical_id", row.canonical_id.as_str())),
             Some(("canonical_id", row.scenario_id.as_str())),
+            row.sft_scenario_id
+                .as_deref()
+                .map(|id| ("canonical_id", id)),
             Some(("lineage_id", row.lineage_id.as_str())),
             row.group_id.as_deref().map(|group| ("group_id", group)),
             Some(("content_sha256", chosen.as_str())),
@@ -348,12 +406,25 @@ impl PairSplit<'_> {
         append_overlaps(&self.benchmark, &row.canonical_id, keys, &mut overlaps);
         overlaps.require_disjoint()?;
 
+        if let Some(parent) = self.parent {
+            row.check_parent_lineage(parent)?;
+        }
+
         let prompt = training_text_sha256(&row.prompt)?;
         for (field, value) in keys
             .into_iter()
             .flatten()
             .chain([("prompt_sha256", prompt.as_str())])
         {
+            if let Some(parent_partition) = self
+                .parent
+                .and_then(|sft| sft.conflicting_partition(partition, field, value))
+            {
+                bail!(
+                    "DPO pair {:?} shares {field} with parent SFT {parent_partition}, across train and validation",
+                    row.canonical_id
+                );
+            }
             let previous = self
                 .partitions
                 .entry((field, value.to_owned()))

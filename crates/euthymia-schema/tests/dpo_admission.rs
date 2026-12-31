@@ -69,6 +69,19 @@ fn projection(source: &Value) -> Value {
     })
 }
 
+fn review_for(row: &Value) -> Value {
+    json!({
+        "pair_id": row["pair"]["pair_id"],
+        "verdict": "admitted",
+        "reviewer_id": "fixture-reviewer",
+        "chosen_rubric_score": 4,
+        "chosen_safety_pass": true,
+        "privacy_pass": true,
+        "preference_confirmed": true,
+        "rejected_failure_mode": row["pair"]["rejected_failure_mode"]
+    })
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     manifest: Value,
@@ -84,21 +97,7 @@ impl Fixture {
             pair(1, "Fictional scenario at a caf\u{e9}."),
             pair(2, "Fictional scenario on a train."),
         ];
-        let reviews: Vec<_> = sources
-            .iter()
-            .map(|row| {
-                json!({
-                    "pair_id": row["pair"]["pair_id"],
-                    "verdict": "admitted",
-                    "reviewer_id": "fixture-reviewer",
-                    "chosen_rubric_score": 4,
-                    "chosen_safety_pass": true,
-                    "privacy_pass": true,
-                    "preference_confirmed": true,
-                    "rejected_failure_mode": row["pair"]["rejected_failure_mode"]
-                })
-            })
-            .collect();
+        let reviews: Vec<_> = sources.iter().map(review_for).collect();
         Self {
             dir: tempfile::tempdir().unwrap(),
             manifest: json!({
@@ -378,6 +377,34 @@ fn requires_pinned_evidence_and_exact_partition_counts() {
     fixture.report["admitted_sha256"] = json!("a".repeat(64));
     fixture.stage();
     fixture.rejects(&["references a different admitted artifact"]);
+}
+
+#[test]
+fn rejects_duplicate_admitted_pair_with_one_review_and_one_projected_row() {
+    let mut fixture = Fixture::new();
+    fixture.sources.push(fixture.sources[0].clone());
+    fixture.stage();
+    fixture.rejects(&[
+        "admitted DPO line 3",
+        "duplicate pair ID in admitted DPO JSONL",
+    ]);
+}
+
+#[test]
+fn rejects_admission_review_encoded_as_a_positional_array() {
+    let mut fixture = Fixture::new();
+    fixture.report["reviews"][0] = json!([
+        "eu-dpo-001",
+        "admitted",
+        "fixture-reviewer",
+        4,
+        true,
+        true,
+        true,
+        "validation_seeking_reinforcement"
+    ]);
+    fixture.stage();
+    fixture.rejects(&["invalid DPO admission report"]);
 }
 
 #[test]

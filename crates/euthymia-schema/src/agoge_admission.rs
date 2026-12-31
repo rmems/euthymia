@@ -2,14 +2,18 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    fmt,
     path::Path,
 };
 
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{self, MapAccess, Visitor},
+};
 
 use crate::{
-    SftRecordV2, VerificationResult, VerificationStatus,
+    GenerationSurface, SftRecordV2, VerificationResult, VerificationStatus,
     benchmark::{
         PinnedFile, TrainingRow, read_pinned, scan_pinned_rows, training_text_sha256,
         verify_disjoint,
@@ -80,7 +84,35 @@ struct AdmissionReport {
     pipeline_version: String,
     contract_version: String,
     schema_versions: Vec<u32>,
+    admitted_sha256: Option<String>,
+    #[serde(deserialize_with = "unique_verdicts")]
     rows: HashMap<String, Verdict>,
+}
+
+fn unique_verdicts<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, Verdict>, D::Error> {
+    struct Verdicts;
+
+    impl<'de> Visitor<'de> for Verdicts {
+        type Value = HashMap<String, Verdict>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a map of unique scenario verdicts")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut rows = HashMap::new();
+            while let Some((id, verdict)) = map.next_entry()? {
+                if rows.insert(id, verdict).is_some() {
+                    return Err(de::Error::custom("duplicate scenario verdict"));
+                }
+            }
+            Ok(rows)
+        }
+    }
+
+    deserializer.deserialize_map(Verdicts)
 }
 
 #[derive(Deserialize)]
@@ -148,10 +180,10 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
         inputs.rights_evidence,
         &manifest.rights.evidence_sha256,
     ))?;
-    let report = load_admission_report(pinned(
-        inputs.admission_report,
-        &manifest.admission_report_sha256,
-    ))?;
+    let report = load_admission_report(
+        pinned(inputs.admission_report, &manifest.admission_report_sha256),
+        &manifest.admitted_sha256,
+    )?;
     let admitted = load_admitted(pinned(inputs.admitted, &manifest.admitted_sha256), &report)?;
 
     let mut membership = SplitMembership {
@@ -218,9 +250,13 @@ fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<SftRights>> {
     Ok(manifest)
 }
 
-fn load_admission_report(pin: PinnedFile<'_>) -> Result<AdmissionReport> {
+fn load_admission_report(pin: PinnedFile<'_>, admitted_sha256: &str) -> Result<AdmissionReport> {
     let bytes = read_pinned("admission report", pin)?;
     let report: AdmissionReport = json_object(&bytes).context("invalid admission report")?;
+    ensure!(
+        report.admitted_sha256.as_deref() == Some(admitted_sha256),
+        "admission report does not bind the admitted SFT JSONL"
+    );
     ensure!(
         report.contract_version == CONTRACT_VERSION
             && report.schema_versions.contains(&SFT_V2_SCHEMA_VERSION),
@@ -265,6 +301,11 @@ fn load_admitted(
         ensure!(
             validator.validate_line(line).is_empty(),
             "invalid SFT v2 record"
+        );
+        // The v1 handoff has no evidence for model-specific rights or independent teacher review.
+        ensure!(
+            row.provenance.generation_surface == GenerationSurface::Procedural,
+            "teacher-origin SFT requires model-specific rights and independent review evidence"
         );
         verify_admission(&row, report)?;
         let text = format!("User: {}\nAssistant: {}", row.user_message, row.response);

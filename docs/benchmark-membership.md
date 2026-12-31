@@ -42,7 +42,9 @@ cargo run --offline --locked -p euthymia-schema --bin euthymia-check-held-out --
 
 An identity chain that connects training to the benchmark must have a shared
 canonical ID, lineage ID, group ID or content hash at the boundary. The check
-reports those boundary matches, including the IDs on both sides.
+reports up to eight boundary matches, with up to four held-out IDs per match
+and counts for omitted matches and IDs. Long identities are shortened in the
+diagnostic. Every overlap still rejects the input after both partition pins pass.
 
 Agoge still needs to verify admission, permissions and privacy at its training
 entrypoint and consume the exact checked inputs. The benchmark owner must

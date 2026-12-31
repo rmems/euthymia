@@ -25,8 +25,9 @@ queue_rules:
       - check-success=@codescene-access/CodeScene Code Health Review (main)
       - check-success=@blocksorg/Blocks PR Review
       - check-success=@kilo-code-bot/Kilo Code Review
-      # The maintainer attests to reviews without a reliable success check.
-      - check-success=euthymia/reviewed-head
+      # No GitHub PR has number 0. Keep the queue closed until the runbook's
+      # branch protection and trusted review evidence requirements are verified.
+      - number=0
     merge_conditions: *required_conditions
 
 commands_restrictions:

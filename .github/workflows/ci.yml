@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -11,7 +12,9 @@ permissions:
 
 jobs:
   rust:
-    name: Rust workspace tests
+    # Metadata-only edits must not publish a skipped check under the required name.
+    if: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from }}
+    name: ${{ (github.event.action != 'edited' || github.event.changes.base.ref.from) && 'Rust workspace tests' || 'Rust CI (metadata edit)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

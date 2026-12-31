@@ -1,7 +1,27 @@
 # Merge queue
 
-After the guardrails land on `main` and Mergify reports the expected
-conditions, provision the `mergify-ready` label. Before opting a PR in:
+The proposed queue is disabled by the `number=0` condition. A separate,
+reviewed activation change must replace that hold with a verified review
+evidence gate before anyone provisions or applies `mergify-ready`.
+
+## Activation requirements
+
+- Verify an active GitHub ruleset or branch protection for `main` that restricts
+  updates to the guarded Mergify path. Verify that direct pushes, native GitHub
+  merges and other integrations cannot update `main` outside that path, and
+  that Mergify can squash a fully qualified PR. A successful configuration check
+  alone does not establish either property.
+- Use a dedicated, trusted GitHub App for the review evidence check. At queue
+  entry and merge, require a publisher-qualified check that verifies the
+  repository, PR number, head SHA, base ref and base SHA. Prove that a check
+  accepted for one PR cannot qualify another PR sharing its head and that
+  retargeting, a new head or an advancing base invalidates old evidence. Missing,
+  stale or wrong-publisher evidence must hold the queue. Keep the hold until
+  these cases and a qualified case have been verified.
+- Keep Test Engine in collection-only mode. Verify that Mergify is applying the
+  expected conditions on `main` before provisioning the opt-in label.
+
+## Qualifying a pull request after activation
 
 1. Record the PR head and current `main` SHAs. Bring the head up to date and
    confirm that any native stack dependencies have landed.
@@ -13,13 +33,13 @@ conditions, provision the `mergify-ready` label. Before opting a PR in:
    Pending reviews, quota limits, skipped reviews and outstanding findings
    keep the PR on hold. Confirm that requested reviews and unresolved threads
    are cleared.
-4. Post the `euthymia/reviewed-head` commit status on the reviewed SHA, linking
-   to the recorded evidence. Apply `mergify-ready`, then request the queue
-   manually as `rmems` with `@mergifyio queue`.
+4. Verify the trusted App's review evidence check for this PR, head and base.
+   Apply `mergify-ready`, then request the queue manually as `rmems` with
+   `@mergifyio queue`.
 
 A push or a change to the base invalidates qualification. Cancel any pending
 queue request and remove `mergify-ready` before repeating the checks and making
-a fresh request. Keep Test Engine in collection-only mode.
+a fresh request.
 
 ## CodeFactor
 

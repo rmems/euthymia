@@ -9,6 +9,12 @@ it never reads credentials or opens a network connection.
 Run commands from the repository root. The pinned Rust workspace resolves input
 paths relative to that root.
 
+Taxonomy v2 (`taxonomy/v2/`) and schema v3 (`schemas/sft_record.v3.json`) are
+foundation artifacts for the expanded 19-family taxonomy and review metadata;
+this generation infrastructure still reads the v1 taxonomy paths configured in
+`taxonomy.coverage_path` / `taxonomy.difficulty_path` and emits schema v2 rows.
+See [taxonomy-v2-migration.md](taxonomy-v2-migration.md).
+
 ## Trust boundaries
 
 - Rows under `data/raw/` or a smoke output directory are candidates only. They

@@ -10,8 +10,10 @@
 pub mod enums;
 pub mod records;
 pub mod schema;
+pub mod taxonomy_v2;
 pub mod validate;
 mod validate_v2;
+mod validate_v3;
 pub mod validator;
 
 pub use enums::*;

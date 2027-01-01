@@ -269,15 +269,19 @@ fn canonical_content_error(record: &SftRecordV2) -> Option<String> {
         })
 }
 
-fn procedural_surface_errors(record: &SftRecordV2) -> Vec<String> {
+fn procedural_surface_errors(
+    generator_kind: GeneratorKind,
+    seed: Option<u64>,
+    teacher: Option<&TeacherProvenanceV2>,
+) -> Vec<String> {
     let mut errors = Vec::new();
-    if record.provenance.generator_kind != GeneratorKind::Procedural {
+    if generator_kind != GeneratorKind::Procedural {
         errors.push("procedural surface requires generator_kind procedural".to_string());
     }
-    if record.provenance.seed.is_none() {
+    if seed.is_none() {
         errors.push("procedural surface requires a seed".to_string());
     }
-    if record.provenance.teacher.is_some() {
+    if teacher.is_some() {
         errors.push("procedural surface requires teacher to be null".to_string());
     }
     errors
@@ -293,15 +297,19 @@ fn expected_teacher_channel(surface: GenerationSurface) -> Option<TeacherChannel
     }
 }
 
-fn teacher_surface_errors(record: &SftRecordV2, surface: GenerationSurface) -> Vec<String> {
+fn teacher_surface_errors(
+    generator_kind: GeneratorKind,
+    teacher: Option<&TeacherProvenanceV2>,
+    surface: GenerationSurface,
+) -> Vec<String> {
     let mut errors = Vec::new();
-    if record.provenance.generator_kind != GeneratorKind::Teacher {
+    if generator_kind != GeneratorKind::Teacher {
         errors.push("teacher generation surface requires generator_kind teacher".to_string());
     }
     let Some(expected_channel) = expected_teacher_channel(surface) else {
         return errors;
     };
-    let Some(teacher) = record.provenance.teacher.as_ref() else {
+    let Some(teacher) = teacher else {
         errors.push("teacher generation surface requires teacher provenance".to_string());
         return errors;
     };
@@ -325,9 +333,24 @@ fn teacher_surface_errors(record: &SftRecordV2, surface: GenerationSurface) -> V
 }
 
 fn generation_surface_errors(record: &SftRecordV2) -> Vec<String> {
-    match record.provenance.generation_surface {
-        GenerationSurface::Procedural => procedural_surface_errors(record),
-        surface => teacher_surface_errors(record, surface),
+    surface_errors(
+        record.provenance.generator_kind,
+        record.provenance.seed,
+        record.provenance.generation_surface,
+        record.provenance.teacher.as_ref(),
+    )
+}
+
+/// Surface/teacher rules shared by schema v2 and v3 rows.
+pub(crate) fn surface_errors(
+    generator_kind: GeneratorKind,
+    seed: Option<u64>,
+    generation_surface: GenerationSurface,
+    teacher: Option<&TeacherProvenanceV2>,
+) -> Vec<String> {
+    match generation_surface {
+        GenerationSurface::Procedural => procedural_surface_errors(generator_kind, seed, teacher),
+        surface => teacher_surface_errors(generator_kind, teacher, surface),
     }
 }
 

@@ -29,7 +29,8 @@ sustainable recovery and repair patterns over short-term relief.
 ```
 contract/    Operational rules in contract/V0.1.0.md
              Prospective offline review in contract/BEHAVIORAL_CONTRACT.md
-taxonomy/    Scenario taxonomy and coverage matrix
+taxonomy/    Scenario taxonomy and coverage matrix — v1 seven-family
+             calibration files plus v2/ expanded 19-family taxonomy
 data/        Dataset artifacts
 data/gold/       Contract calibration exemplar rows (gold seed set; human
                  review pending): sft_gold.jsonl, sft_gold_negative.jsonl,
@@ -55,6 +56,14 @@ cargo run -p euthymia-schema --bin euthymia-validate -- sft data/gold/sft_gold.j
 
 This validator command checks schema and structural consistency only; it does
 not complete human review or behaviorally approve the responses.
+
+## Taxonomy v2 and schema v3
+
+The expanded 19-family taxonomy (`taxonomy/v2/`) and additive SFT schema v3
+(`schemas/sft_record.v3.json`) are foundation artifacts described in
+[docs/taxonomy-v2-migration.md](docs/taxonomy-v2-migration.md) and
+[taxonomy/v2/coverage-matrix.md](taxonomy/v2/coverage-matrix.md). The original
+seven-family v1 taxonomy, v1/v2 schemas, and gold fixtures remain unchanged.
 
 ## Generation
 

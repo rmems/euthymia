@@ -53,6 +53,12 @@ fn valid_sft_fixtures_pass() {
 }
 
 #[test]
+fn valid_sft_v3_fixtures_pass() {
+    assert_passes("sft", "valid_sft_v3.jsonl");
+    assert_passes("sft", "valid_sft_v3_longitudinal.jsonl");
+}
+
+#[test]
 fn valid_dpo_fixtures_pass() {
     assert_passes("dpo", "valid_dpo.jsonl");
 }
@@ -75,7 +81,21 @@ invalid_fixture!(secondary_equals_primary: "sft", "invalid_sft_secondary_equals_
 invalid_fixture!(missing_provenance: "sft", "invalid_sft_missing_provenance.jsonl", "\"provenance\" is a required property");
 invalid_fixture!(negative_without_expected_rejection: "sft", "invalid_sft_negative_without_expected_rejection.jsonl", "negative fixture must carry expected_rejection");
 invalid_fixture!(unrecognized_expected_rejection: "sft", "invalid_sft_unrecognized_expected_rejection.jsonl", "not one of the four exact §3 citations");
-invalid_fixture!(wrong_schema_version: "sft", "invalid_sft_wrong_schema_version.jsonl", "unsupported SFT schema_version 3");
+invalid_fixture!(wrong_schema_version: "sft", "invalid_sft_wrong_schema_version.jsonl", "unsupported SFT schema_version 99");
+invalid_fixture!(v3_unsupported_schema_version: "sft", "invalid_sft_v3_unsupported_schema_version.jsonl", "unsupported SFT schema_version 4");
+invalid_fixture!(v3_unsupported_interpretation_observed: "sft", "invalid_sft_v3_unsupported_interpretation_observed.jsonl", "cannot be labeled observed");
+invalid_fixture!(v3_unsupported_observed_claim: "sft", "invalid_sft_v3_unsupported_observed_claim.jsonl", "not supported by what the fictional user said");
+invalid_fixture!(v3_unknown_not_explicit: "sft", "invalid_sft_v3_unknown_not_explicit.jsonl", "must carry the literal text");
+invalid_fixture!(v3_taxonomy_hash_mismatch: "sft", "invalid_sft_v3_taxonomy_hash_mismatch.jsonl", "does not match the checked-in taxonomy v2 inputs");
+invalid_fixture!(v3_taxonomy_version: "sft", "invalid_sft_v3_taxonomy_version.jsonl", "\"v2\" was expected");
+invalid_fixture!(v3_family_code_mismatch: "sft", "invalid_sft_v3_family_code_mismatch.jsonl", "does not match family");
+invalid_fixture!(v3_memory_unsupported: "sft", "invalid_sft_v3_memory_unsupported.jsonl", "cannot add unknown claim");
+invalid_fixture!(v3_memory_contradiction_invalid: "sft", "invalid_sft_v3_memory_contradiction_invalid.jsonl", "identical text");
+invalid_fixture!(v3_memory_revoked_readd: "sft", "invalid_sft_v3_memory_revoked_readd.jsonl", "cannot re-add retired claim");
+invalid_fixture!(v3_memory_irrelevant_not_active: "sft", "invalid_sft_v3_memory_irrelevant_not_active.jsonl", "is not active in memory");
+invalid_fixture!(v3_events_out_of_order: "sft", "invalid_sft_v3_events_out_of_order.jsonl", "strictly ordered by event id");
+invalid_fixture!(v3_split_group_mismatch: "sft", "invalid_sft_v3_split_group_mismatch.jsonl", "must equal lineage_id");
+invalid_fixture!(v3_duplicate_claim_id: "sft", "invalid_sft_v3_duplicate_claim_id.jsonl", "duplicate review claim id");
 invalid_fixture!(secondary_duplicate: "sft", "invalid_sft_secondary_duplicate.jsonl", "secondary_competencies must be unique");
 invalid_fixture!(too_many_secondaries: "sft", "invalid_sft_too_many_secondaries.jsonl", "has more than 2 items");
 invalid_fixture!(negative_admitted: "sft", "invalid_sft_negative_admitted.jsonl", "must never have verification.status = admitted");

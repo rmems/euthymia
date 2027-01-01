@@ -10,7 +10,8 @@ model_id, revision, config_path = sys.argv[1:]
 torch.manual_seed(0)
 base = GPT2Config(
     vocab_size=16, n_positions=16, n_embd=8, n_layer=1, n_head=2,
-    bos_token_id=0, eos_token_id=1, name_or_path=model_id,
+    bos_token_id=0, eos_token_id=1, name_or_path=model_id, return_dict=False,
+    auto_map={"AutoModelForCausalLM": "legacy.GPT2LMHeadModel"},
 )
 base.to_json_file(config_path)
 adapter = LoraConfig(

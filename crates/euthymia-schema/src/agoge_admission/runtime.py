@@ -1,6 +1,7 @@
 """CPU loader invoked by the parent verifier on its private, verified snapshot."""
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -32,8 +33,27 @@ def explicit_targets(targets):
     return all(isinstance(name, str) and name.strip() for name in targets)
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "duplicate adapter configuration field")
+    return fields
+
+
+def finite_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def check_lora_options(raw):
+    for key in {"inference_mode", "fan_in_fan_out", "use_rslora"} & raw.keys():
+        require(isinstance(raw[key], bool), "LoRA flags require JSON booleans")
+    require(finite_number(raw.get("lora_alpha", 8)), "LoRA alpha must be finite and numeric")
+    dropout = raw.get("lora_dropout", 0)
+    require(finite_number(dropout) and 0 <= dropout <= 1, "LoRA dropout must be a probability")
+
+
 def plain_lora_config(directory):
-    raw = json.loads((directory / "adapter_config.json").read_bytes())
+    raw = json.loads((directory / "adapter_config.json").read_bytes(), object_pairs_hook=unique_fields)
+    check_lora_options(raw)
     # PEFT exports its defaults as well. Only forward explicitly supported fields.
     defaults = LoraConfig().to_dict()
     for key in raw.keys() - SUPPORTED_LORA_FIELDS:
@@ -46,8 +66,10 @@ def build_base(directory):
     config = AutoConfig.from_pretrained(
         directory / "base", local_files_only=True, trust_remote_code=False
     )
-    if getattr(config, "quantization_config", None) or getattr(config, "auto_map", None):
+    if getattr(config, "quantization_config", None) is not None:
         raise VerificationError("runtime requires a built-in, unquantized base architecture")
+    # Some causal LMs read the config default again in their nested backbone.
+    config.return_dict = True
     with torch.device("cpu"):
         return AutoModelForCausalLM.from_config(
             config, trust_remote_code=False, attn_implementation="eager", dtype=torch.float32
@@ -89,7 +111,7 @@ def check_weights(model, directory):
 
 
 def check_forward_pass(model):
-    logits = model(input_ids=torch.tensor([[0, 0]], device="cpu"), use_cache=False).logits
+    logits = model(input_ids=torch.tensor([[0, 0]], device="cpu"), use_cache=False, return_dict=True).logits
     require(logits.device.type == "cpu", "forward pass ran outside CPU memory")
     require(logits.shape[:2] == (1, 2), "unexpected CPU forward pass output")
     require(torch.isfinite(logits).all(), "CPU forward pass did not produce finite logits")

@@ -349,13 +349,18 @@ production artifacts remain release requirements.
 
 Use `schema_version: "euthymia.agoge-dpo-parent.v2"` in the reviewed parent
 binding and add `base_config_sha256`, the SHA-256 of the base model's original
-`config.json` at the named immutable revision. The release reviewer establishes
+`config.json` at the named immutable revision. The verifier accepts base
+configs up to 1 MiB. The release reviewer establishes
 that association. Pass `--base-config /path/to/config.json` at the end of the
 parent command above. A v2 binding requires this runtime check. V1 retains its
 existing structural check.
 
 Set `EUTHYMIA_RUNTIME_PYTHON` to a trusted local Python executable with CPU
 PyTorch, Transformers, PEFT and safetensors installed. It defaults to `python`.
+The tested environment uses PyTorch 2.12.0+cpu, Transformers 5.12.1,
+PEFT 0.19.1 and safetensors 0.7.0. For a local Windows virtual environment
+in PowerShell, set `$env:EUTHYMIA_RUNTIME_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path`.
+Install the packages inside that environment so Python's isolated mode can find them.
 The check needs RAM for one FP32 base model and temporary disk space for the
 adapter. It creates a private snapshot of the base config, adapter config and
 weights, verifies those bytes, and gives the loader only that snapshot. Hub

@@ -11,9 +11,27 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
-use crate::benchmark::{PinnedFile, open_regular, read_pinned_artifact};
+use crate::benchmark::{PinnedFile, check_digest, open_regular};
+
+const MAX_BASE_CONFIG_BYTES: u64 = 1024 * 1024;
+
+fn read_base_config(pin: PinnedFile<'_>) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_regular(pin.path)
+        .context("open base model config")?
+        .take(MAX_BASE_CONFIG_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("read base model config")?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BASE_CONFIG_BYTES,
+        "base model config exceeds 1 MiB"
+    );
+    check_digest("base model config", pin.sha256, &Sha256::digest(&bytes))?;
+    Ok(bytes)
+}
 
 fn create_private(path: &Path) -> io::Result<File> {
     let mut options = File::options();
@@ -56,7 +74,7 @@ pub(super) fn snapshot(
         .context("create private runtime snapshot")?;
     let base_dir = dir.path().join("base");
     fs::create_dir(&base_dir)?;
-    let config = read_pinned_artifact("base model config", base)?;
+    let config = read_base_config(base)?;
     create_private(&base_dir.join("config.json"))?.write_all(&config)?;
     // The parent verifier checks the resulting copies against the reviewed index.
     for (name, size) in files {
@@ -85,6 +103,12 @@ fn wait_for_runtime(child: &mut Child, timeout: Duration) -> Result<ExitStatus> 
             result => break result,
         }
     };
+    stop_and_reap(child)?;
+    last_poll.context("poll CPU adapter runtime")?;
+    anyhow::bail!("CPU adapter runtime timed out");
+}
+
+fn stop_and_reap(child: &mut Child) -> Result<()> {
     // The child may have exited between the last poll and the kill.
     if let Err(error) = child.kill()
         && child.try_wait()?.is_none()
@@ -92,8 +116,7 @@ fn wait_for_runtime(child: &mut Child, timeout: Duration) -> Result<ExitStatus> 
         return Err(error).context("stop CPU adapter runtime");
     }
     child.wait().context("reap CPU adapter runtime")?;
-    last_poll.context("poll CPU adapter runtime")?;
-    anyhow::bail!("CPU adapter runtime timed out");
+    Ok(())
 }
 
 pub(super) fn load(dir: &Path) -> Result<()> {

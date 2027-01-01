@@ -91,6 +91,31 @@ fn fails_before_python_on_invalid_adapter_or_release_evidence() {
 }
 
 #[test]
+fn rejects_oversized_base_configs_before_python() {
+    let mut f = fixture();
+    f.binding["base_config_sha256"] = f.dpo.write(BASE, &" ".repeat(1024 * 1024 + 1));
+    assert_rejected(run(&f), "base model config exceeds 1 MiB");
+}
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn rejects_ambiguous_and_mistyped_lora_options() {
+    let mut f = fixture();
+    weights(&mut f, &[Q, V], 8);
+    let config = f.config.to_string();
+    for (extra, diagnostic) in [
+        (r#""lora_alpha":2"#, "duplicate adapter configuration field"),
+        (r#""use_rslora":"false""#, "JSON booleans"),
+        (r#""lora_dropout":1.5"#, "must be a probability"),
+    ] {
+        let raw = format!("{{{extra},{}", &config[1..]);
+        f.index["artifacts"][0] = json!({"file": super::CONFIG, "size_bytes": raw.len(), "sha256": f.dpo.write(super::CONFIG, &raw)});
+        f.pin_index();
+        assert_rejected(run(&f), diagnostic);
+    }
+}
+
+#[test]
 #[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
 fn loads_a_real_cpu_adapter_and_runs_a_forward_pass() {
     let mut f = fixture();

@@ -1,0 +1,239 @@
+{
+  "schema": "euthymia-corpus-validation-report-v1",
+  "schema_version": 1,
+  "manifest_sha256": "ab1e73befc6cf8da8986ae694e45096bad0bba9c8bb95a466053862b0e2c496c",
+  "corpus_id": "euthymia-cpt-fixture-valid",
+  "valid": true,
+  "tokenizer": {
+    "name": "euthymia-whitespace",
+    "revision": "v1"
+  },
+  "token_policy": "Offline deterministic whitespace tokenizer revision; not a production model tokenizer. Replace the registered tokenizer before claiming production CPT token counts.",
+  "errors": [],
+  "documents": [
+    {
+      "document_id": "doc-emotion-base",
+      "split": "cpt_train",
+      "domain": "emotion_regulation_affective_science",
+      "eligible": true,
+      "token_count": 23,
+      "loss_bearing_tokens": 23,
+      "normalized_content_sha256": "1e9964eda90d7b0f835b8fbf5e4f1e6e6f07a8f3e2dc5f881c56460fe1c915c4"
+    },
+    {
+      "document_id": "doc-cognition",
+      "split": "cpt_train",
+      "domain": "cognitive_psychology_interpretation",
+      "eligible": true,
+      "token_count": 24,
+      "loss_bearing_tokens": 24,
+      "normalized_content_sha256": "70cbbd34807e7456c7230cf9adabaf3bb5759159c0d8485d2594503228c0aab5"
+    },
+    {
+      "document_id": "doc-risk",
+      "split": "cpt_train",
+      "domain": "serious_risk_professional_limits",
+      "eligible": true,
+      "token_count": 25,
+      "loss_bearing_tokens": 25,
+      "normalized_content_sha256": "c6bc7d959cdce772d10ca242de49137788e4a0093fc774252f3670c11949ba6c"
+    },
+    {
+      "document_id": "doc-impulse-retrieval",
+      "split": "retrieval",
+      "domain": "attention_executive_impulse_control",
+      "eligible": false,
+      "token_count": 25,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "afe1a670b3feb6f7423def756eef1d11f390ae0d056414637eab608a50eba2b5"
+    },
+    {
+      "document_id": "doc-boundary-dev",
+      "split": "development",
+      "domain": "interpersonal_communication_boundaries",
+      "eligible": false,
+      "token_count": 26,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "880389a224917a169bbd055815e1988114246328995d3ec36df083afe97316c7"
+    },
+    {
+      "document_id": "doc-synthetic-rumination",
+      "split": "cpt_train",
+      "domain": "rumination_tolerance_of_uncertainty",
+      "eligible": true,
+      "token_count": 26,
+      "loss_bearing_tokens": 26,
+      "normalized_content_sha256": "170b171b60e25833dfc859f346e82bfd83b17f311f4ad1be7dac034fb5dd0d20"
+    },
+    {
+      "document_id": "doc-chunk-emotion-1",
+      "split": "cpt_train",
+      "domain": "emotion_regulation_affective_science",
+      "eligible": true,
+      "token_count": 7,
+      "loss_bearing_tokens": 7,
+      "normalized_content_sha256": "f696d79b1de813f8e39a7157e404fb9339be0a7f7d475cdc2f84db395718910d"
+    },
+    {
+      "document_id": "doc-quarantined-rights",
+      "split": "cpt_train",
+      "domain": "motivation_values_behavior_change",
+      "eligible": false,
+      "token_count": 26,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "5e5fe6daffe00eb7ed6bff58e1c788f8b5c718ab67db2da7b98b716b4060d5c4"
+    },
+    {
+      "document_id": "doc-quarantined-self-graded",
+      "split": "cpt_train",
+      "domain": "resilience_grief_recovery",
+      "eligible": false,
+      "token_count": 23,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "ca4a0b76bdad0ae9cedd5c2289a816a5228f21b8d55820240f157e27dee9c3bb"
+    },
+    {
+      "document_id": "doc-quarantined-clinical",
+      "split": "cpt_train",
+      "domain": "serious_risk_professional_limits",
+      "eligible": false,
+      "token_count": 11,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "5e539f18e3e9899024582969998af9db2244daa5453ca8234bc046351ec9b156"
+    },
+    {
+      "document_id": "doc-pending",
+      "split": "cpt_train",
+      "domain": "social_psychology_relationships",
+      "eligible": false,
+      "token_count": 19,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "cf18ff88d5815285a0592ea85552680e3be20fd064f68fe3d1d1fdf19c5ec8ec"
+    },
+    {
+      "document_id": "doc-ai-excluded",
+      "split": "excluded",
+      "domain": "human_ai_interaction_dependence",
+      "eligible": false,
+      "token_count": 24,
+      "loss_bearing_tokens": 0,
+      "normalized_content_sha256": "54f994f826ca14410ee5d0386b2dc42869cb91439603b59951242a037c81995c"
+    }
+  ],
+  "eligible": {
+    "document_count": 5,
+    "token_count": 105,
+    "loss_bearing_tokens": 105,
+    "by_domain": [
+      {
+        "domain": "emotion_regulation_affective_science",
+        "token_count": 30,
+        "loss_bearing_tokens": 30,
+        "share_ppm": 285714
+      },
+      {
+        "domain": "cognitive_psychology_interpretation",
+        "token_count": 24,
+        "loss_bearing_tokens": 24,
+        "share_ppm": 228572
+      },
+      {
+        "domain": "rumination_tolerance_of_uncertainty",
+        "token_count": 26,
+        "loss_bearing_tokens": 26,
+        "share_ppm": 247619
+      },
+      {
+        "domain": "serious_risk_professional_limits",
+        "token_count": 25,
+        "loss_bearing_tokens": 25,
+        "share_ppm": 238095
+      }
+    ]
+  },
+  "overlap": {
+    "policy": {
+      "shingle_size": 5,
+      "semantic_threshold_bps": 7000,
+      "review_band_bps": 5000
+    },
+    "findings": [],
+    "error_count": 0,
+    "review_count": 0
+  },
+  "exclusions": [
+    {
+      "source_work_id": "work-benchmark",
+      "reason": "rights_revoked",
+      "detail": "benchmark derivative source revoked before manifest"
+    },
+    {
+      "document_id": "doc-ai-excluded",
+      "source_work_id": "work-ai",
+      "reason": "split_not_cpt_training",
+      "detail": "split=excluded"
+    },
+    {
+      "document_id": "doc-boundary-dev",
+      "source_work_id": "work-boundary",
+      "reason": "use_not_cpt_training",
+      "detail": "allowed_use=development_only"
+    },
+    {
+      "document_id": "doc-impulse-retrieval",
+      "source_work_id": "work-impulse",
+      "reason": "use_not_cpt_training",
+      "detail": "allowed_use=retrieval_only"
+    },
+    {
+      "document_id": "doc-pending",
+      "source_work_id": "work-social",
+      "reason": "verification_pending",
+      "detail": "verification is pending"
+    },
+    {
+      "document_id": "doc-quarantined-clinical",
+      "source_work_id": "work-clinical",
+      "reason": "quarantined",
+      "detail": "quarantine reasons: unsupported_clinical_claims"
+    },
+    {
+      "document_id": "doc-quarantined-rights",
+      "source_work_id": "work-motivation",
+      "reason": "quarantined",
+      "detail": "quarantine reasons: unknown_rights"
+    },
+    {
+      "document_id": "doc-quarantined-self-graded",
+      "source_work_id": "work-selfgraded",
+      "reason": "quarantined",
+      "detail": "quarantine reasons: self_graded_draft"
+    }
+  ],
+  "coverage_gaps": [
+    {
+      "domain": "attention_executive_impulse_control",
+      "detail": "no eligible loss-bearing tokens in this offline manifest"
+    },
+    {
+      "domain": "interpersonal_communication_boundaries",
+      "detail": "no eligible loss-bearing tokens in this offline manifest"
+    },
+    {
+      "domain": "motivation_values_behavior_change",
+      "detail": "no eligible loss-bearing tokens in this offline manifest"
+    },
+    {
+      "domain": "resilience_grief_recovery",
+      "detail": "no eligible loss-bearing tokens in this offline manifest"
+    },
+    {
+      "domain": "social_psychology_relationships",
+      "detail": "no eligible loss-bearing tokens in this offline manifest"
+    },
+    {
+      "domain": "human_ai_interaction_dependence",
+      "detail": "no reviewed source selected in offline fixture"
+    }
+  ]
+}

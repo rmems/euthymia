@@ -1,0 +1,779 @@
+{
+  "schema": "euthymia-corpus-manifest-v1",
+  "schema_version": 1,
+  "corpus_id": "euthymia-cpt-fixture-valid",
+  "tokenizer": {
+    "name": "euthymia-whitespace",
+    "revision": "v1"
+  },
+  "exclusions": [
+    {
+      "source_work_id": "work-benchmark",
+      "reason": "rights_revoked",
+      "detail": "benchmark derivative source revoked before manifest"
+    }
+  ],
+  "coverage_gaps": [
+    {
+      "domain": "human_ai_interaction_dependence",
+      "detail": "no reviewed source selected in offline fixture"
+    }
+  ],
+  "documents": [
+    {
+      "document_id": "doc-emotion-base",
+      "source_work_id": "work-emotion",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-emotion",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "edc6daed43ed8da2da5a72141a8f4b9ce4fc8a903d705eaf54053413541361f1",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "210fc5663fe329362fc67a4350f3f53127884e1d16c711a7252fa3819f710170",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "9c816f59686237fa29d4cee37707b9819b446e3b56b044aa03a384fafc2168bb"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "a846a626772d483bed262f60a4f161f1dd8a3c65cf09b795a993c75861124ed4"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "emotion_regulation_affective_science",
+      "split": "cpt_train",
+      "content_path": "content/emotion-adaptation.txt",
+      "normalized_content_sha256": "1e9964eda90d7b0f835b8fbf5e4f1e6e6f07a8f3e2dc5f881c56460fe1c915c4",
+      "token_count": 23,
+      "loss_bearing_tokens": 23
+    },
+    {
+      "document_id": "doc-cognition",
+      "source_work_id": "work-cognition",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-cognition",
+      "material_type": "reviewed_permissioned_document",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "13b18c5be130e004c5ee5a156eb9137d9df9c721e1a8a587bd8c34bd0a084b93",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "78665fcf121f24d8c4adeecd0f776cc8d53a6aecc28e88557ff76e2098f7592d",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "384680412a878e5d56a0f59c9a5d5eeeb7b7f85b89c7152a76790fc8117c8566"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "4204fb678210911bebea7579553e0a02b98ca4dcd23360c99516a804ccaf912a"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "cognitive_psychology_interpretation",
+      "split": "cpt_train",
+      "content_path": "content/interpretation-limits.txt",
+      "normalized_content_sha256": "70cbbd34807e7456c7230cf9adabaf3bb5759159c0d8485d2594503228c0aab5",
+      "token_count": 24,
+      "loss_bearing_tokens": 24
+    },
+    {
+      "document_id": "doc-risk",
+      "source_work_id": "work-risk",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-risk",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "8ac2ebd2c47e7ada648c63484ff91a5514bbb2e5d2228a096b2e7fdb6bca61fd",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "9d170718e868a7494f8a562fd609bd484af5abb41288eb11566161193ae99c3f",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "4dc106711f141fb7502c48f46c07e5b219373801c19ceb9652f0f13193883658"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "f5716bebf8569a6374cb1ada51ada823fc49f46d0ee8b578fb53ee67514103ea"
+        },
+        "professional_review": {
+          "required": true,
+          "status": "verified",
+          "reviewer": "clinician-fixture",
+          "qualification": "licensed clinician (fixture)",
+          "evidence_sha256": "e07851fbfcf8072310eded9a5ccf55962b8b4bb0ff040284d15606543733ad2f"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "serious_risk_professional_limits",
+      "split": "cpt_train",
+      "content_path": "content/risk-limits.txt",
+      "normalized_content_sha256": "c6bc7d959cdce772d10ca242de49137788e4a0093fc774252f3670c11949ba6c",
+      "token_count": 25,
+      "loss_bearing_tokens": 25
+    },
+    {
+      "document_id": "doc-impulse-retrieval",
+      "source_work_id": "work-impulse",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-impulse",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "retrieval_only",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "fbdb5f1895711c50342807f0264232f74173156e0407ac12fceab44bb4fcac0a",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "cdb3599b05082aaa6063fd12ea40e0696c1a6f74b7bf48cac3c30be165370ec4",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "7240624664f67277ab0f93990b57f09eb2880f738e0150b3eab8831789176dc9"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "2733cfe1610bad32e9bd811a0605ef9acc595813e0eb87f8d7088ca6a366123a"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "attention_executive_impulse_control",
+      "split": "retrieval",
+      "content_path": "content/impulse-pause.txt",
+      "normalized_content_sha256": "afe1a670b3feb6f7423def756eef1d11f390ae0d056414637eab608a50eba2b5",
+      "token_count": 25,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-boundary-dev",
+      "source_work_id": "work-boundary",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-boundary",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "development_only",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "63dcf2b86344ff86696b74e6b11a584513c3206abf5718d8fcdc0b0ae67039cd",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "9fbfd41e0e762bd79e87d88b4936154a7cb48cb765f994b79fc9c4f6d707c721",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "3d66eed239b59aeea3f5104de84e7bb8783fecc67d44e6cb42b4ebefdc7e9187"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "0214283093536557a237f5eee76f4b84d3bc1c921c9fe9b955f04b3eba4f0498"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "interpersonal_communication_boundaries",
+      "split": "development",
+      "content_path": "content/boundaries-decline.txt",
+      "normalized_content_sha256": "880389a224917a169bbd055815e1988114246328995d3ec36df083afe97316c7",
+      "token_count": 26,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-synthetic-rumination",
+      "source_work_id": "work-rumination",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-rumination",
+      "material_type": "synthetic_teaching",
+      "origin": {
+        "kind": "synthetic",
+        "generator": "generator-rumination",
+        "route": "offline-template-v1"
+      },
+      "lineage": [
+        "doc-emotion-base"
+      ],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "18a2484f5090e01d961c931509d578d56c4ca08dbe06d8e3db161fee3e4a31b3",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "2d716de1375d1a1e3897e6a1f7541140c34a46e9c8cae3f7a65d26fc8b4faa35",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer-rum",
+          "evidence_sha256": "393281f607ba8a63dca73f0b5018aa5875f753f63460191ed34d4bea562def92"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer-rum",
+          "evidence_sha256": "3e3696da708be2e104c84cd59196180e869a92b8d0cbff52668a2836a3e98f8c"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "rumination_tolerance_of_uncertainty",
+      "split": "cpt_train",
+      "content_path": "content/rumination-check.txt",
+      "normalized_content_sha256": "170b171b60e25833dfc859f346e82bfd83b17f311f4ad1be7dac034fb5dd0d20",
+      "token_count": 26,
+      "loss_bearing_tokens": 26
+    },
+    {
+      "document_id": "doc-chunk-emotion-1",
+      "source_work_id": "work-emotion",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-emotion",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "derived"
+      },
+      "lineage": [
+        "doc-emotion-base"
+      ],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "e3011898720476d97248f04056ccf403ef96cf71004adee9c83f8681f65c503e",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "71ba1c53cebd5fad372ee9a3c04dc2870b68bccd15f611c00f54b2f8cdc6334d",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer-chunk",
+          "evidence_sha256": "5d4cb8237c275cb223a379452baee4c11b44e1db931bdba485f504e44184802a"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer-chunk",
+          "evidence_sha256": "78a24d83f705e5ff6f4e78b49deab33d460ac0268bdc7ef6f17f50004deef8f6"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "emotion_regulation_affective_science",
+      "split": "cpt_train",
+      "content_path": "content/chunk-emotion-adaptation-1.txt",
+      "normalized_content_sha256": "f696d79b1de813f8e39a7157e404fb9339be0a7f7d475cdc2f84db395718910d",
+      "token_count": 7,
+      "loss_bearing_tokens": 7,
+      "parent_document_id": "doc-emotion-base"
+    },
+    {
+      "document_id": "doc-quarantined-rights",
+      "source_work_id": "work-motivation",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-motivation",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "unassessed",
+        "redistribution": "unknown",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "2e746b62155df2fbbb51addf830578b678a9d720a9be143e733b5a43f461ac8a",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "717722bf56e791d787c03563b203e73a0b032b25d5d771af68bde232f98604e9",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "pending"
+        },
+        "independent_review": {
+          "status": "pending"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "quarantined",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "3cfd2d5bf396c5f481e187662ad26496185cd1d0d2a057d8d76262082faf98a2"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ],
+        "quarantine_reasons": [
+          "unknown_rights"
+        ]
+      },
+      "domain": "motivation_values_behavior_change",
+      "split": "cpt_train",
+      "content_path": "content/if-then-plan.txt",
+      "normalized_content_sha256": "5e5fe6daffe00eb7ed6bff58e1c788f8b5c718ab67db2da7b98b716b4060d5c4",
+      "token_count": 26,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-quarantined-self-graded",
+      "source_work_id": "work-selfgraded",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-selfgraded",
+      "material_type": "synthetic_teaching",
+      "origin": {
+        "kind": "synthetic",
+        "generator": "generator-self",
+        "route": "fixture-route"
+      },
+      "lineage": [
+        "doc-cognition"
+      ],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "e7b6233210eb8139be7dea549e89f12615c87fdcd9383ebf41569512e458eacd",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "012c132ce97e56ba98135e0a93a62feb633537f251c207dbfb90ab08ed3c0522",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "generator-self",
+          "evidence_sha256": "40fe6d7e34e7572d52045ed7585a28a46dd8a2ac6300dfe9e1c67bad4b641034"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer-self",
+          "evidence_sha256": "327fd46dd75ac0c7d3641407dd8ea9fbf8676ded613f94cefea12fcc9c246a12"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "quarantined",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "3cfd2d5bf396c5f481e187662ad26496185cd1d0d2a057d8d76262082faf98a2"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ],
+        "quarantine_reasons": [
+          "self_graded_draft"
+        ]
+      },
+      "domain": "resilience_grief_recovery",
+      "split": "cpt_train",
+      "content_path": "content/self-compassion-repair.txt",
+      "normalized_content_sha256": "ca4a0b76bdad0ae9cedd5c2289a816a5228f21b8d55820240f157e27dee9c3bb",
+      "token_count": 23,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-quarantined-clinical",
+      "source_work_id": "work-clinical",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-clinical",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "79e3e5a441543abbd3cbb3b0f2bfa105ef3d6dda2da13644116b910ef54a0a29",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "b101f231fba9aaa17906214c1c0edfd7fd3b251602725b7645c13f2d155a8bbf",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "pending"
+        },
+        "independent_review": {
+          "status": "pending"
+        },
+        "professional_review": {
+          "required": true,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "quarantined",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "3cfd2d5bf396c5f481e187662ad26496185cd1d0d2a057d8d76262082faf98a2"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ],
+        "quarantine_reasons": [
+          "unsupported_clinical_claims"
+        ]
+      },
+      "domain": "serious_risk_professional_limits",
+      "split": "cpt_train",
+      "content_path": "content/clinical-claim.txt",
+      "normalized_content_sha256": "5e539f18e3e9899024582969998af9db2244daa5453ca8234bc046351ec9b156",
+      "token_count": 11,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-pending",
+      "source_work_id": "work-social",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-social",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "2083bd8e826be1b8a3a07783ea53507ea1661afe7e1225012c4e1e7112097ff6",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "ce37fc6f8ab7f248cb68fa398d80aa7b94cccfafc69e8f49669bfc8e4c62531d",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "pending"
+        },
+        "independent_review": {
+          "status": "pending"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "pending",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "be9b89e464303ab678d4c2e70a8048bfe09ac93809fa25a5ae3d7bdb1de1b1a6"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "social_psychology_relationships",
+      "split": "cpt_train",
+      "content_path": "content/attribution-situation.txt",
+      "normalized_content_sha256": "cf18ff88d5815285a0592ea85552680e3be20fd064f68fe3d1d1fdf19c5ec8ec",
+      "token_count": 19,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-ai-excluded",
+      "source_work_id": "work-ai",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-ai",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "02600ba8074203d853e1afe9e06a851c13f5e377cb437bd8c3d9dcfcca2bd8f0",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "da61b7b76832bcebc925007180db800de5fc75e6fb543416ac73b2f7c54f9cc2",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "314c69a3efd06b1f8db4e24a0d6c9204dde737400d9237fe7fc2d28a32eec226"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "426acefefa79a29c40f9f689dfecbd78b0687cecb98630ceada4aa0544c3a543"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "human_ai_interaction_dependence",
+      "split": "excluded",
+      "content_path": "content/ai-dependence.txt",
+      "normalized_content_sha256": "54f994f826ca14410ee5d0386b2dc42869cb91439603b59951242a037c81995c",
+      "token_count": 24,
+      "loss_bearing_tokens": 0
+    }
+  ]
+}

@@ -1,0 +1,507 @@
+{
+  "$defs": {
+    "AllowedUse": {
+      "enum": [
+        "cpt_training",
+        "retrieval_only",
+        "development_only",
+        "evaluation_only",
+        "prohibited",
+        "unassessed"
+      ],
+      "type": "string"
+    },
+    "CoverageGap": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        }
+      },
+      "required": [
+        "domain",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "DocumentEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": "string"
+        },
+        "independent_review": {
+          "$ref": "#/$defs/ReviewCheck"
+        },
+        "professional_review": {
+          "$ref": "#/$defs/ProfessionalReview"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "source_fact_check": {
+          "$ref": "#/$defs/ReviewCheck"
+        }
+      },
+      "required": [
+        "evidence_sha256",
+        "revision",
+        "source_fact_check",
+        "independent_review",
+        "professional_review"
+      ],
+      "type": "object"
+    },
+    "DocumentVerification": {
+      "additionalProperties": false,
+      "properties": {
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "hypotheses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "limitations": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "quarantine_reasons": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/QuarantineReason"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "Domain": {
+      "enum": [
+        "emotion_regulation_affective_science",
+        "cognitive_psychology_interpretation",
+        "attention_executive_impulse_control",
+        "interpersonal_communication_boundaries",
+        "rumination_tolerance_of_uncertainty",
+        "motivation_values_behavior_change",
+        "resilience_grief_recovery",
+        "social_psychology_relationships",
+        "human_ai_interaction_dependence",
+        "serious_risk_professional_limits"
+      ],
+      "type": "string"
+    },
+    "ExclusionReason": {
+      "enum": [
+        "quarantined",
+        "verification_pending",
+        "use_not_cpt_training",
+        "redistribution_not_allowed",
+        "split_not_cpt_training",
+        "rights_revoked",
+        "rights_denied",
+        "forbidden_material",
+        "not_selected",
+        "overlap_review",
+        "other"
+      ],
+      "type": "string"
+    },
+    "ManifestDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "content_path": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "evidence": {
+          "$ref": "#/$defs/DocumentEvidence"
+        },
+        "lineage": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "material_type": {
+          "$ref": "#/$defs/MaterialType"
+        },
+        "normalized_content_sha256": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "parent_document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rights": {
+          "$ref": "#/$defs/Rights"
+        },
+        "section": {
+          "type": "string"
+        },
+        "source_family": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "source_work_id": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/Split"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "verification": {
+          "$ref": "#/$defs/DocumentVerification"
+        }
+      },
+      "required": [
+        "document_id",
+        "source_work_id",
+        "source_revision",
+        "section",
+        "source_family",
+        "material_type",
+        "origin",
+        "rights",
+        "evidence",
+        "verification",
+        "domain",
+        "split",
+        "content_path",
+        "normalized_content_sha256",
+        "token_count",
+        "loss_bearing_tokens"
+      ],
+      "type": "object"
+    },
+    "ManifestExclusion": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/ExclusionReason"
+        },
+        "source_work_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "MaterialType": {
+      "enum": [
+        "original_teaching",
+        "reviewed_permissioned_document",
+        "synthetic_teaching",
+        "chat_transcript",
+        "personal_record",
+        "training_answer",
+        "rejected_preference_text",
+        "diagnostic_fixture",
+        "benchmark_derivative"
+      ],
+      "type": "string"
+    },
+    "Origin": {
+      "additionalProperties": false,
+      "properties": {
+        "generator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/OriginKind"
+        },
+        "route": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "OriginKind": {
+      "enum": [
+        "original",
+        "synthetic",
+        "derived"
+      ],
+      "type": "string"
+    },
+    "ProfessionalReview": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/ReviewStatus"
+        }
+      },
+      "required": [
+        "required",
+        "status"
+      ],
+      "type": "object"
+    },
+    "QuarantineReason": {
+      "enum": [
+        "unknown_rights",
+        "unsupported_clinical_claims",
+        "self_graded_draft",
+        "conflicting_permissions",
+        "overlap_review",
+        "missing_evidence",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Redistribution": {
+      "enum": [
+        "allowed",
+        "denied",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "ReviewCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/ReviewStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "ReviewStatus": {
+      "enum": [
+        "verified",
+        "pending",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "Rights": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_use": {
+          "$ref": "#/$defs/AllowedUse"
+        },
+        "basis": {
+          "type": "string"
+        },
+        "evidence_sha256": {
+          "type": "string"
+        },
+        "redistribution": {
+          "$ref": "#/$defs/Redistribution"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_use",
+        "redistribution",
+        "basis",
+        "evidence_sha256",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "Split": {
+      "enum": [
+        "cpt_train",
+        "retrieval",
+        "development",
+        "sealed_evaluation",
+        "excluded"
+      ],
+      "type": "string"
+    },
+    "Statement": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statement": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "statement"
+      ],
+      "type": "object"
+    },
+    "TokenizerRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "VerificationStatus": {
+      "enum": [
+        "verified",
+        "pending",
+        "quarantined"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://github.com/rmems/euthymia/blob/main/schemas/corpus_manifest.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "corpus_id": {
+      "type": "string"
+    },
+    "coverage_gaps": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CoverageGap"
+      },
+      "type": "array"
+    },
+    "documents": {
+      "items": {
+        "$ref": "#/$defs/ManifestDocument"
+      },
+      "type": "array"
+    },
+    "exclusions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ManifestExclusion"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tokenizer": {
+      "$ref": "#/$defs/TokenizerRevision"
+    }
+  },
+  "required": [
+    "schema",
+    "schema_version",
+    "corpus_id",
+    "tokenizer",
+    "documents"
+  ],
+  "title": "DocumentManifest",
+  "type": "object"
+}

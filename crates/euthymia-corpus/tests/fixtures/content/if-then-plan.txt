@@ -1,0 +1,1 @@
+Turn a chosen goal into an optional if-then plan: if this situation appears, then I will try this specific step. Keep the plan open to revision.

@@ -230,26 +230,7 @@ impl GenerationConfig {
     }
 
     fn validate_teacher(&self) -> Result<()> {
-        ensure!(
-            self.teacher.channel == "hyperagent"
-                && self.teacher.provider == "hyperagent"
-                && self.teacher.harness == "hyperagent",
-            "direct generation requires hyperagent channel, provider and harness"
-        );
-        ensure!(
-            HYPERAGENT_MODELS.contains(&self.teacher.model_identity.as_str()),
-            "unknown Hyperagent model_identity"
-        );
-        if let Some(revision) = self.teacher.model_revision.as_deref() {
-            ensure!(
-                !revision.trim().is_empty() && revision == revision.trim(),
-                "teacher.model_revision must be nonempty without surrounding whitespace"
-            );
-        }
-        if let Some(token_bound) = self.teacher.token_bound_per_task {
-            ensure!(token_bound > 0, "token_bound_per_task must be positive");
-        }
-        Ok(())
+        validate_teacher_config(&self.teacher)
     }
 
     fn validate_campaign(&self) -> Result<()> {
@@ -323,6 +304,29 @@ impl GenerationConfig {
         }
         Ok(())
     }
+}
+
+pub(crate) fn validate_teacher_config(teacher: &TeacherConfig) -> Result<()> {
+    ensure!(
+        teacher.channel == "hyperagent"
+            && teacher.provider == "hyperagent"
+            && teacher.harness == "hyperagent",
+        "direct generation requires hyperagent channel, provider and harness"
+    );
+    ensure!(
+        HYPERAGENT_MODELS.contains(&teacher.model_identity.as_str()),
+        "unknown Hyperagent model_identity"
+    );
+    if let Some(revision) = teacher.model_revision.as_deref() {
+        ensure!(
+            !revision.trim().is_empty() && revision == revision.trim(),
+            "teacher.model_revision must be nonempty without surrounding whitespace"
+        );
+    }
+    if let Some(token_bound) = teacher.token_bound_per_task {
+        ensure!(token_bound > 0, "token_bound_per_task must be positive");
+    }
+    Ok(())
 }
 
 fn is_safe_relative_path(value: &str) -> bool {

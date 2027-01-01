@@ -412,7 +412,13 @@ batch; do not edit checkpoints or artifacts by hand.
 ## Calibration and expansion policy
 
 The 250-row configuration is a calibration pilot shape only. Larger target
-examples are capacity demonstrations, not authorization. A real campaign should
+examples are capacity demonstrations, not authorization. For the owner-operated
+expanded campaign across single-turn SFT, multi-turn SFT, DPO preference pairs,
+and independent evaluation candidates, see the offline
+[expanded campaign planner and reporting runbook](expanded-campaign.md); its
+`expanded-plan` and `expanded-report` commands add blocking-gate readiness,
+separate written owner authorization, calibration-first gating, and
+post-campaign yield/gap/go-no-go evidence without live generation. A real campaign should
 be owner-initiated only after review of quality, rights, revision evidence,
 cost, evaluation evidence, and downstream admission results. Staged expansion
 sizes, credit allocation, timing, and whether to run at all remain owner

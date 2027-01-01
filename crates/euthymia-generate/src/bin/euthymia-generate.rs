@@ -27,6 +27,8 @@ use euthymia_schema::validate::canonical_json_string;
 use serde::Serialize;
 use serde_json::json;
 
+#[path = "euthymia-generate/expanded_ops.rs"]
+mod expanded_ops;
 #[path = "euthymia-generate/export_hyperagent.rs"]
 mod export_hyperagent;
 #[path = "euthymia-generate/ingest_hyperagent.rs"]
@@ -153,6 +155,30 @@ struct ReconcileUsageArgs {
 }
 
 #[derive(Args)]
+struct ExpandedPlanArgs {
+    #[arg(long)]
+    config: PathBuf,
+    #[arg(long)]
+    state_dir: PathBuf,
+    #[arg(long)]
+    authorization: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ExpandedReportArgs {
+    #[arg(long)]
+    config: PathBuf,
+    #[arg(long)]
+    state_dir: PathBuf,
+    #[arg(long)]
+    authorization: Option<PathBuf>,
+    #[arg(long)]
+    measurements: PathBuf,
+    #[arg(long)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Args)]
 struct ReportArgs {
     #[arg(long)]
     config: PathBuf,
@@ -180,6 +206,10 @@ enum Command {
     ReconcileUsage(ReconcileUsageArgs),
     /// Write machine-readable campaign quality, quota, and ledger telemetry
     Report(ReportArgs),
+    /// Plan the owner-operated expanded campaign and evaluate blocking gates offline
+    ExpandedPlan(ExpandedPlanArgs),
+    /// Write post-campaign expanded measurement, yield, gap, and go/no-go evidence offline
+    ExpandedReport(ExpandedReportArgs),
     /// Live teacher execution is intentionally absent; this command documents the fail-closed boundary
     LiveTeacher {},
 }
@@ -311,6 +341,8 @@ fn acquire_campaign_lock(command: &Command) -> Result<Option<CampaignLock>> {
         Command::RecordUsage(args) => Some(&args.common.state_dir),
         Command::ReconcileUsage(args) => Some(&args.common.state_dir),
         Command::Report(args) => Some(&args.state_dir),
+        Command::ExpandedPlan(args) => Some(&args.state_dir),
+        Command::ExpandedReport(args) => Some(&args.state_dir),
         _ => None,
     };
     state_dir.map(|path| lock_campaign(path)).transpose()
@@ -325,6 +357,8 @@ fn main() -> Result<()> {
             export_hyperagent::export_hyperagent_tasks_command(args)
         }
         Command::IngestHyperagent(args) => ingest_hyperagent::ingest_hyperagent_command(args),
+        Command::ExpandedPlan(args) => expanded_ops::expanded_plan_command(args),
+        Command::ExpandedReport(args) => expanded_ops::expanded_report_command(args),
         command => dispatch_offline_command(command),
     }
 }

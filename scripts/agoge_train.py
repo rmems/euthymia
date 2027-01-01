@@ -66,9 +66,14 @@ def require_unbundled_destination(path: Path) -> None:
 
 
 def training_directories(cfg) -> tuple[Path, Path]:
-    out = (Path(cfg.output_dir) / cfg.run_name).resolve()
-    metadata = (Path("runs") / cfg.run_name).resolve()
-    if out.is_relative_to(metadata) or metadata.is_relative_to(out):
+    name = Path(cfg.run_name)
+    if not name.name or name.name != cfg.run_name or name.name == "..":
+        raise ValueError("A guarded run name must be a single directory name")
+    metadata_root = Path("runs").resolve()
+    # Keep the leaf unresolved: even a dangling metadata symlink must block mkdir.
+    metadata = metadata_root / name
+    out = (Path(cfg.output_dir) / name).resolve()
+    if out.is_relative_to(metadata_root) or metadata_root.is_relative_to(out):
         raise ValueError("Adapter and run metadata directories must be disjoint")
     require_unbundled_destination(out)
     require_unbundled_destination(metadata)

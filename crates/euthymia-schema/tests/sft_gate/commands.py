@@ -127,6 +127,8 @@ def check_output_paths():
         ("runs", "trial"),
         ("run-alias", "trial"),
         ("runs/trial/nested", "trial"),
+        ("runs/first", "telemetry"),
+        ("run-alias/first", "telemetry"),
         (".", "runs"),
     ]:
         try:
@@ -137,6 +139,15 @@ def check_output_paths():
             assert "must be disjoint" in str(error)
         else:
             raise AssertionError("adapter output overlaps native run metadata")
+    for name in ("../sibling", "first/telemetry", "/absolute", ".", "..", ""):
+        try:
+            agoge_train.training_directories(
+                SimpleNamespace(output_dir="adapters", run_name=name)
+            )
+        except ValueError as error:
+            assert "single directory name" in str(error)
+        else:
+            raise AssertionError("run name escaped its reserved metadata directory")
     assert not list(Path("runs").iterdir())
     bundle = Path("existing-adapter")
     bundle.mkdir()

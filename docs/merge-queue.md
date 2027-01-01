@@ -6,20 +6,29 @@ evidence gate before anyone provisions or applies `mergify-ready`.
 
 ## Activation requirements
 
-- Verify an active GitHub ruleset or branch protection for `main` that restricts
-  updates to the guarded Mergify path. Verify that direct pushes, native GitHub
-  merges and other integrations cannot update `main` outside that path, and
-  that Mergify can squash a fully qualified PR. A successful configuration check
-  alone does not establish either property.
-- Use a dedicated, trusted GitHub App for the review evidence check. At queue
-  entry and merge, require a publisher-qualified check that verifies the
-  repository, PR number, head SHA, base ref and base SHA. Prove that a check
-  accepted for one PR cannot qualify another PR sharing its head and that
-  retargeting, a new head or an advancing base invalidates old evidence. Missing,
-  stale or wrong-publisher evidence must hold the queue. Keep the hold until
-  these cases and a qualified case have been verified.
-- Keep Test Engine in collection-only mode. Verify that Mergify is applying the
-  expected conditions on `main` before provisioning the opt-in label.
+1. Prepare and review a replacement for the hold. Require a check from a
+   dedicated, trusted GitHub App at queue entry and merge. The gate must verify
+   the repository, PR number, head SHA, base ref and base SHA. Accept Rust CI
+   evidence only from the approved workflow definition for that head. If a PR
+   changes the workflow, review and approve the new definition before trusting
+   its result. Run a cutover rehearsal on an isolated target with equivalent
+   GitHub protections. Verify
+   that Mergify can squash a qualified PR and that direct pushes and native
+   merges are denied. Verify that missing, stale and wrong-publisher evidence
+   holds the queue, and that a check for one PR cannot qualify another PR
+   sharing its head. Retargeting, a new head or an advancing base must require
+   fresh evidence.
+2. Keep the production queue on hold until the rehearsal passes and `main` has
+   an authorized, independently protected PR merge path. Use that path to
+   land the reviewed activation change before making Mergify the only merge
+   path. If no such path exists, stop with the hold in place. Preserve all
+   existing protections, hold ordinary merges, and keep `mergify-ready` unused
+   during the cutover.
+3. Confirm Mergify has loaded the tested policy from `main`, then verify the
+   active GitHub rules for `main` restrict updates to the guarded Mergify path.
+   Confirm direct pushes, native GitHub merges and other integrations cannot
+   update `main` outside that path before provisioning the opt-in label.
+   Keep Test Engine in collection-only mode.
 
 ## Qualifying a pull request after activation
 

@@ -3,7 +3,7 @@
 use std::{
     env,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::Path,
     process::Command,
 };
@@ -12,6 +12,30 @@ use anyhow::{Context, Result, ensure};
 use tempfile::TempDir;
 
 use crate::benchmark::{PinnedFile, open_regular, read_pinned_artifact};
+
+fn create_private(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+fn copy_adapter_file(source_dir: &Path, dest_dir: &Path, name: &str, size: u64) -> Result<()> {
+    let source = open_regular(&source_dir.join(name))
+        .with_context(|| format!("open runtime input {name}"))?;
+    ensure!(
+        source.metadata()?.len() == size,
+        "{name} differs from its indexed size"
+    );
+    let mut dest = create_private(&dest_dir.join(name))?;
+    let copied = io::copy(&mut source.take(size.saturating_add(1)), &mut dest)?;
+    ensure!(copied == size, "{name} changed size while staging");
+    Ok(())
+}
 
 pub(super) fn snapshot(
     base: PinnedFile<'_>,
@@ -30,21 +54,11 @@ pub(super) fn snapshot(
         .context("create private runtime snapshot")?;
     let base_dir = dir.path().join("base");
     fs::create_dir(&base_dir)?;
-    fs::write(
-        base_dir.join("config.json"),
-        read_pinned_artifact("base model config", base)?,
-    )?;
+    let config = read_pinned_artifact("base model config", base)?;
+    create_private(&base_dir.join("config.json"))?.write_all(&config)?;
     // The parent verifier checks the resulting copies against the reviewed index.
     for (name, size) in files {
-        let source = open_regular(&adapter_dir.join(name))
-            .with_context(|| format!("open runtime input {name}"))?;
-        ensure!(
-            source.metadata()?.len() == size,
-            "{name} differs from its indexed size"
-        );
-        let mut dest = File::create_new(dir.path().join(name))?;
-        let copied = io::copy(&mut source.take(size.saturating_add(1)), &mut dest)?;
-        ensure!(copied == size, "{name} changed size while staging");
+        copy_adapter_file(adapter_dir, dir.path(), name, size)?;
     }
     Ok(dir)
 }

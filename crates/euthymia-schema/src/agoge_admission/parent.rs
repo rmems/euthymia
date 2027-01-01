@@ -205,12 +205,7 @@ impl Binding {
         Ok(())
     }
 
-    fn verify_adapter(
-        &self,
-        adapter_dir: &Path,
-        train_sha256: &str,
-        runtime: Option<PinnedFile<'_>>,
-    ) -> Result<()> {
+    fn verified_index(&self, adapter_dir: &Path, train_sha256: &str) -> Result<ArtifactIndex> {
         let bytes = read_pinned_artifact(
             "Agoge adapter artifact index",
             pinned(
@@ -222,30 +217,37 @@ impl Binding {
             json_object(&bytes).context("invalid Agoge adapter artifact index")?;
         self.verify_provenance(&index.producer_provenance, train_sha256)?;
         index.check_layout()?;
+        Ok(index)
+    }
+
+    fn verify_adapter(
+        &self,
+        adapter_dir: &Path,
+        train_sha256: &str,
+        runtime: Option<PinnedFile<'_>>,
+    ) -> Result<()> {
+        let index = self.verified_index(adapter_dir, train_sha256)?;
         let config = index.required(CONFIG)?;
         let weights = index.required(WEIGHTS)?;
-        let snapshot = runtime
-            .map(|base| {
-                super::runtime::snapshot(
-                    base,
-                    adapter_dir,
-                    [(CONFIG, config.size_bytes), (WEIGHTS, weights.size_bytes)],
-                )
-            })
-            .transpose()?;
-        let dir = snapshot
-            .as_ref()
-            .map_or(adapter_dir, |snapshot| snapshot.path());
+        let Some(base) = runtime else {
+            return self.verify_files(adapter_dir, config, weights);
+        };
+        let snapshot = super::runtime::snapshot(
+            base,
+            adapter_dir,
+            [(CONFIG, config.size_bytes), (WEIGHTS, weights.size_bytes)],
+        )?;
+        self.verify_files(snapshot.path(), config, weights)?;
+        super::runtime::load(snapshot.path())
+    }
+
+    fn verify_files(&self, dir: &Path, config: &Artifact, weights: &Artifact) -> Result<()> {
         let rank = self.verify_config(dir, config)?;
         super::tensors::verify_weights(
             pinned(&dir.join(WEIGHTS), &weights.sha256),
             weights.size_bytes,
             rank,
-        )?;
-        if let Some(snapshot) = snapshot {
-            super::runtime::load(snapshot.path())?;
-        }
-        Ok(())
+        )
     }
 
     fn verify_provenance(&self, producer: &ProducerProvenance, train_sha256: &str) -> Result<()> {

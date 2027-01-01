@@ -106,3 +106,18 @@ fn rejects_a_declared_target_that_peft_would_skip() {
     weights(&mut f, &[Q], 8);
     assert_rejected(run(&f), "declared LoRA target is absent");
 }
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn reports_nonfinite_weights_before_comparing_tensors() {
+    let mut f = fixture();
+    weights(&mut f, &[Q, V], 8);
+    let mut bytes = std::fs::read(f.dpo.dir.path().join(super::WEIGHTS)).unwrap();
+    bytes
+        .last_chunk_mut::<4>()
+        .unwrap()
+        .copy_from_slice(&f32::NAN.to_le_bytes());
+    f.index["artifacts"][1] = f.weight_entry(&bytes);
+    f.pin_index();
+    assert_rejected(run(&f), "adapter contains nonfinite weights");
+}

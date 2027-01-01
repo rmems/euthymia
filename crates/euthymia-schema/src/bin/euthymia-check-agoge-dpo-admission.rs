@@ -35,87 +35,89 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     /// Also verify the pinned parent SFT release and Agoge adapter.
-    Parent {
-        #[arg(long)]
-        binding: PathBuf,
-        #[arg(long)]
-        binding_sha256: String,
-        #[arg(long)]
-        sft_manifest: PathBuf,
-        #[arg(long)]
-        sft_manifest_sha256: String,
-        #[arg(long)]
-        sft_admitted: PathBuf,
-        #[arg(long)]
-        sft_admission_report: PathBuf,
-        #[arg(long)]
-        sft_rights_evidence: PathBuf,
-        #[arg(long)]
-        sft_train: PathBuf,
-        #[arg(long)]
-        sft_validation: PathBuf,
-        #[arg(long)]
-        sft_split_manifest: PathBuf,
-        #[arg(long)]
-        adapter_dir: PathBuf,
-        /// Base model config.json from the reviewed revision (required for a v2 parent binding).
-        #[arg(long)]
-        base_config: Option<PathBuf>,
-    },
+    Parent(ParentArgs),
+}
+
+#[derive(clap::Args)]
+struct ParentArgs {
+    #[arg(long)]
+    binding: PathBuf,
+    #[arg(long)]
+    binding_sha256: String,
+    #[arg(long)]
+    sft_manifest: PathBuf,
+    #[arg(long)]
+    sft_manifest_sha256: String,
+    #[arg(long)]
+    sft_admitted: PathBuf,
+    #[arg(long)]
+    sft_admission_report: PathBuf,
+    #[arg(long)]
+    sft_rights_evidence: PathBuf,
+    #[arg(long)]
+    sft_train: PathBuf,
+    #[arg(long)]
+    sft_validation: PathBuf,
+    #[arg(long)]
+    sft_split_manifest: PathBuf,
+    #[arg(long)]
+    adapter_dir: PathBuf,
+    /// Base model config.json from the reviewed revision (required for a v2 parent binding).
+    #[arg(long)]
+    base_config: Option<PathBuf>,
+}
+
+impl Args {
+    fn dpo(&self) -> HandoffInputs<'_> {
+        HandoffInputs {
+            manifest: PinnedFile {
+                path: &self.manifest,
+                sha256: &self.manifest_sha256,
+            },
+            admitted: &self.admitted,
+            admission_report: &self.admission_report,
+            rights_evidence: &self.rights_evidence,
+            benchmark_membership: &self.benchmark_membership,
+            train: &self.train,
+            validation: &self.validation,
+        }
+    }
+}
+
+impl ParentArgs {
+    fn inputs<'a>(&'a self, dpo: HandoffInputs<'a>) -> DpoParentInputs<'a> {
+        DpoParentInputs {
+            binding: PinnedFile {
+                path: &self.binding,
+                sha256: &self.binding_sha256,
+            },
+            sft: HandoffInputs {
+                manifest: PinnedFile {
+                    path: &self.sft_manifest,
+                    sha256: &self.sft_manifest_sha256,
+                },
+                admitted: &self.sft_admitted,
+                admission_report: &self.sft_admission_report,
+                rights_evidence: &self.sft_rights_evidence,
+                benchmark_membership: dpo.benchmark_membership,
+                train: &self.sft_train,
+                validation: &self.sft_validation,
+            },
+            dpo,
+            sft_split_manifest: &self.sft_split_manifest,
+            adapter_dir: &self.adapter_dir,
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let dpo = HandoffInputs {
-        manifest: PinnedFile {
-            path: &args.manifest,
-            sha256: &args.manifest_sha256,
-        },
-        admitted: &args.admitted,
-        admission_report: &args.admission_report,
-        rights_evidence: &args.rights_evidence,
-        benchmark_membership: &args.benchmark_membership,
-        train: &args.train,
-        validation: &args.validation,
-    };
+    let dpo = args.dpo();
     let (result, subject) = match &args.command {
         None => (verify_dpo_handoff(dpo), "DPO handoff"),
-        Some(Command::Parent {
-            binding,
-            binding_sha256,
-            sft_manifest,
-            sft_manifest_sha256,
-            sft_admitted,
-            sft_admission_report,
-            sft_rights_evidence,
-            sft_train,
-            sft_validation,
-            sft_split_manifest,
-            adapter_dir,
-            base_config,
-        }) => {
-            let inputs = DpoParentInputs {
-                binding: PinnedFile {
-                    path: binding,
-                    sha256: binding_sha256,
-                },
-                sft: HandoffInputs {
-                    manifest: PinnedFile {
-                        path: sft_manifest,
-                        sha256: sft_manifest_sha256,
-                    },
-                    admitted: sft_admitted,
-                    admission_report: sft_admission_report,
-                    rights_evidence: sft_rights_evidence,
-                    benchmark_membership: &args.benchmark_membership,
-                    train: sft_train,
-                    validation: sft_validation,
-                },
-                dpo,
-                sft_split_manifest,
-                adapter_dir,
-            };
-            match base_config {
+        Some(Command::Parent(parent)) => {
+            let inputs = parent.inputs(dpo);
+            match &parent.base_config {
                 Some(path) => (
                     verify_dpo_parent_runtime(inputs, path),
                     "DPO handoff, parent SFT release and CPU runtime adapter load",

@@ -14,65 +14,93 @@ class VerificationError(ValueError):
     """A diagnostic safe to return to a release reviewer."""
 
 
+def require(condition, message):
+    if not condition:
+        raise VerificationError(message)
+
+
+SUPPORTED_LORA_FIELDS = {
+    "base_model_name_or_path", "revision", "task_type", "peft_type",
+    "r", "target_modules", "lora_alpha", "lora_dropout", "use_rslora",
+    "inference_mode", "peft_version",
+}
+
+
+def explicit_targets(targets):
+    if not isinstance(targets, list) or not targets:
+        return False
+    return all(isinstance(name, str) and name.strip() for name in targets)
+
+
 def plain_lora_config(directory):
     raw = json.loads((directory / "adapter_config.json").read_bytes())
-    # Accept ordinary PEFT exports including their serialized default fields.
-    # Specialized tuners and initializers require a separate runtime contract.
-    supported = {
-        "base_model_name_or_path", "revision", "task_type", "peft_type",
-        "r", "target_modules", "lora_alpha", "lora_dropout", "use_rslora",
-        "inference_mode", "peft_version",
-    }
+    # PEFT exports its defaults as well. Only forward explicitly supported fields.
     defaults = LoraConfig().to_dict()
-    for key, value in raw.items():
-        if key not in supported and (key not in defaults or defaults[key] != value):
-            raise VerificationError("unsupported runtime LoRA configuration")
-    targets = raw.get("target_modules")
-    if not isinstance(targets, list) or not targets or not all(
-        isinstance(name, str) and name.strip() for name in targets
-    ):
-        raise VerificationError("runtime requires a list of explicit target modules")
-    return LoraConfig(**raw)
+    for key in raw.keys() - SUPPORTED_LORA_FIELDS:
+        require(key in defaults and defaults[key] == raw[key], "unsupported runtime LoRA configuration")
+    require(explicit_targets(raw.get("target_modules")), "runtime requires a list of explicit target modules")
+    return LoraConfig(**{key: raw[key] for key in raw.keys() & SUPPORTED_LORA_FIELDS})
 
 
-@torch.inference_mode()
-def verify(directory):
+def build_base(directory):
     config = AutoConfig.from_pretrained(
         directory / "base", local_files_only=True, trust_remote_code=False
     )
     if getattr(config, "quantization_config", None) or getattr(config, "auto_map", None):
         raise VerificationError("runtime requires a built-in, unquantized base architecture")
-    lora = plain_lora_config(directory)
     with torch.device("cpu"):
-        base = AutoModelForCausalLM.from_config(
+        return AutoModelForCausalLM.from_config(
             config, trust_remote_code=False, attn_implementation="eager", dtype=torch.float32
         )
+
+
+def check_targets(base, targets):
     # PEFT accepts a list if even one target matches. Require all declared targets.
-    names = set(dict(base.named_modules()))
-    for target in lora.target_modules:
+    names = dict(base.named_modules())
+    for target in targets:
         if not any(name == target or name.endswith("." + target) for name in names):
             raise VerificationError("a declared LoRA target is absent from the base model")
+
+
+def load_adapter(base, directory, lora):
+    check_targets(base, lora.target_modules)
     try:
-        model = PeftModel.from_pretrained(
+        return PeftModel.from_pretrained(
             base, str(directory), config=lora, local_files_only=True,
             is_trainable=False, torch_device="cpu",
         ).eval()
     except (RuntimeError, ValueError) as error:
         raise VerificationError("PEFT could not load the adapter into the base model") from error
+
+
+def check_tensor(actual, expected):
+    require(actual.device.type == "cpu", "adapter tensor is outside CPU memory")
+    require(torch.isfinite(expected).all(), "adapter contains nonfinite weights")
+    require(torch.isfinite(actual).all(), "adapter contains nonfinite weights")
+    require(torch.equal(actual.float(), expected.float()), "loaded adapter tensor differs from the reviewed weights")
+
+
+def check_weights(model, directory):
     loaded = get_peft_model_state_dict(model, save_embedding_layers=False)
     with safe_open(directory / "adapter_model.safetensors", framework="pt", device="cpu") as saved:
-        if set(loaded) != set(saved.keys()):
-            raise VerificationError("adapter module inventory differs from the base runtime")
+        require(set(loaded) == set(saved.keys()), "adapter module inventory differs from the base runtime")
         for name, actual in loaded.items():
-            expected = saved.get_tensor(name)
-            if actual.device.type != "cpu" or not torch.equal(actual.float(), expected.float()):
-                raise VerificationError("loaded adapter tensor differs from the reviewed weights")
-            if not torch.isfinite(actual).all():
-                raise VerificationError("adapter contains nonfinite weights")
+            check_tensor(actual, saved.get_tensor(name))
 
+
+def check_forward_pass(model):
     logits = model(input_ids=torch.tensor([[0, 0]], device="cpu"), use_cache=False).logits
-    if logits.shape[:2] != (1, 2) or logits.device.type != "cpu" or not torch.isfinite(logits).all():
-        raise VerificationError("CPU forward pass did not produce finite logits")
+    require(logits.device.type == "cpu", "forward pass ran outside CPU memory")
+    require(logits.shape[:2] == (1, 2), "unexpected CPU forward pass output")
+    require(torch.isfinite(logits).all(), "CPU forward pass did not produce finite logits")
+
+
+@torch.inference_mode()
+def verify(directory):
+    lora = plain_lora_config(directory)
+    model = load_adapter(build_base(directory), directory, lora)
+    check_weights(model, directory)
+    check_forward_pass(model)
 
 
 if __name__ == "__main__":

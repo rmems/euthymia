@@ -1,10 +1,14 @@
 """Run both guarded commands to Agoge's real provenance boundary, offline."""
 
 import hashlib
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
+from agoge_forger.artifacts.safetensors_io import write_artifact_index
 from agoge_forger.data.split_contract import materialize_split
 from agoge_forger.data.split_schema import (
     SplitMaterializationSpec,
@@ -75,6 +79,21 @@ def check_command(command, manifest, args):
         )
         assert producer_provenance.training_split_name == "train"
         assert producer_provenance.revision == "a" * 40
+        out = Path(config.output_dir) / config.run_name
+        metadata = out / "euthymia_handoff.json"
+        assert json.loads(metadata.read_bytes()) == {
+            "objective": "sft",
+            "manifest_sha256": args[args.index("--manifest-sha256") + 1],
+            "split_manifest_sha256": digest(originals[2]),
+        }
+        index = json.loads(
+            Path(write_artifact_index(str(out), producer_provenance)).read_bytes()
+        )
+        assert any(
+            entry["file"] == metadata.name
+            and entry["sha256"] == digest(metadata.read_bytes())
+            for entry in index["artifacts"]
+        )
 
     backend = "lora" if command == "train-lora" else "qlora"
     try:
@@ -103,9 +122,50 @@ def check_command(command, manifest, args):
 if __name__ == "__main__":
     manifest = build_freeze()
     membership = Path("membership.json").read_bytes()
-    Path("run.yaml").write_text(
+    config = (
         "model_id: fixture\nrevision: '" + "a" * 40 + "'\ndataset_path: train.jsonl\n"
     )
+    split_args = [
+        "--split-manifest",
+        str(manifest),
+        "--split-manifest-sha256",
+        digest(manifest.read_bytes()),
+    ]
+    for option in (
+        "resume_from_latest_checkpoint: true",
+        "resume_checkpoint_path: other",
+    ):
+        Path("run.yaml").write_text(config + option + "\n")
+        try:
+            agoge_train.main(
+                ["train-lora", "--config", "run.yaml", *sys.argv[1:], *split_args]
+            )
+        except ValueError as error:
+            assert "without checkpoint resume" in str(error)
+        else:
+            raise AssertionError("unbound resume reached Agoge")
+    assert not Path("adapters").exists()
     for command in ("train-lora", "train-qlora"):
+        Path("run.yaml").write_text(config + f"run_name: {command}\n")
         check_command(command, manifest, sys.argv[1:])
         assert Path("membership.json").read_bytes() == membership
+    # Run the real CLI with a bounded wait to catch a blocking FIFO open.
+    internal = manifest.parent / "splits/held_out.jsonl"
+    internal.unlink()
+    os.mkfifo(internal)
+    refused = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(Path(agoge_train.__file__)),
+            "train-lora",
+            "--config",
+            "run.yaml",
+            *sys.argv[1:],
+            *split_args,
+        ],
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert refused.returncode and b"regular file" in refused.stderr, refused.stderr

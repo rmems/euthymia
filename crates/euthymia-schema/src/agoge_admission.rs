@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::{
-    SftRecordV2, VerificationResult, VerificationStatus,
+    GenerationSurface, SftRecordV2, VerificationResult, VerificationStatus,
     benchmark::{
         PinnedFile, TrainingRow, read_pinned, scan_pinned_rows, training_text_sha256,
         verify_disjoint,
@@ -323,6 +323,11 @@ fn load_admitted(
         ensure!(
             validator.validate_line(line).is_empty(),
             "invalid SFT v2 record"
+        );
+        // The v1 handoff has no evidence for model-specific rights or independent teacher review.
+        ensure!(
+            row.provenance.generation_surface == GenerationSurface::Procedural,
+            "teacher-origin SFT requires model-specific rights and independent review evidence"
         );
         verify_admission(&row, report)?;
         let text = format!("User: {}\nAssistant: {}", row.user_message, row.response);

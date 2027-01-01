@@ -220,7 +220,8 @@ python scripts/agoge_train.py train-lora --config "$AGOGE_YAML" \
 ```
 
 Select `train-qlora` for Agoge’s QLoRA runner. Both commands launch real
-training after verification. Use the config-only gate above for a dry run.
+training after verification. The config-only gate above checks the handoff and YAML. Only the training
+launcher verifies the frozen split and its internal holdout.
 The training launcher verifies the SFT release before opening the YAML and
 checks Agoge’s internal holdout against #19’s hash-only membership before
 staging the freeze. Keep that internal shard separate from the external #19
@@ -229,6 +230,12 @@ and all three Agoge partitions into a private temporary directory, rechecks
 each digest during the copy, and keeps the snapshot alive until the native
 runner returns. Agoge validates its full membership audit there, computes
 producer provenance from the frozen manifest, and trains on the train partition.
+Use a fresh adapter output directory and disable checkpoint resume. The launcher
+writes the SFT objective and both reviewed manifest digests to
+`euthymia_handoff.json` there before dispatch. Agoge includes that file in the
+completed adapter index. A sidecar alone records authorization to start a run.
+The current SFT handoff supports procedural rows. Teacher-origin rows require
+separate, model-specific distillation rights and independent review evidence.
 
 `train-dpo` accepts the same handoff and config arguments with a pair release,
 omitting both split-manifest arguments. It runs the DPO verifier and exits
@@ -247,7 +254,14 @@ set `EUTHYMIA_AGOGE_PYTHON` to a local Agoge interpreter with its
 JSONL loaders.
 
 ```sh
-cargo test --locked --offline -p euthymia-schema --test agoge_admission sft_gate -- --include-ignored
+cargo test --locked --offline -p euthymia-schema --test agoge_admission loads_real_agoge_config -- --include-ignored
+```
+
+On Linux or WSL, use an Agoge interpreter with the full training dependencies
+to exercise native frozen-split validation and both SFT runners on CPU.
+
+```sh
+cargo test --locked --offline -p euthymia-schema --test agoge_admission native_lora_and_qlora -- --include-ignored
 ```
 
 ## Offline DPO admission preflight (RM-875)

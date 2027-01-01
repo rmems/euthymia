@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess  # nosec B404 - invokes the operator's trusted verifier without a shell
 import sys
 from collections.abc import Iterator
@@ -52,7 +53,10 @@ class Handoff:
     def partition_pins(
         self, verifier: str | Path, extra: tuple[str, ...] = ()
     ) -> dict[str, str]:
-        return _partition_pins(self.verify(verifier, ("--print-partition-pins", *extra)), native=bool(extra))
+        return _partition_pins(
+            self.verify(verifier, ("--print-partition-pins", *extra)),
+            native=bool(extra),
+        )
 
 
 # Keep the SFT-only API introduced with the config gate.
@@ -98,7 +102,15 @@ class AdmittedSftInputs:
 
 def copy_pinned_file(source: Path, target: Path, expected_digest: str) -> None:
     digest = hashlib.sha256()
-    with source.open("rb") as reader, target.open("xb") as writer:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    with os.fdopen(os.open(source, flags), "rb") as reader, target.open("xb") as writer:
+        if not stat.S_ISREG(os.fstat(reader.fileno()).st_mode):
+            raise ValueError(f"{target.stem} requires a regular file")
         while chunk := reader.read(1024 * 1024):
             digest.update(chunk)
             writer.write(chunk)

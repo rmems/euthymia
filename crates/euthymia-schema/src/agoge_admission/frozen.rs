@@ -80,6 +80,23 @@ struct NativeHoldout {
     record_count: usize,
 }
 
+impl NativeSplits {
+    fn validated_holdout(self, sft: &Manifest<SftRights>) -> Result<NativeHoldout> {
+        ensure!(
+            self.train.path == "splits/train.jsonl"
+                && self.validation.path == "splits/validation.jsonl"
+                && self.held_out.path == "splits/held_out.jsonl",
+            "training requires the canonical Agoge frozen split layout"
+        );
+        ensure!(
+            self.held_out.sha256 != sft.benchmark_sha256
+                && self.held_out.sha256 != sft.benchmark_membership_sha256,
+            "Agoge internal held_out must be separate from the Euthymia benchmark"
+        );
+        Ok(self.held_out)
+    }
+}
+
 pub(super) fn internal_holdout_pin(
     pin: PinnedFile<'_>,
     sft: &Manifest<SftRights>,
@@ -87,18 +104,7 @@ pub(super) fn internal_holdout_pin(
 ) -> Result<String> {
     let bytes = verified_manifest(pin, sft)?;
     let layout: NativeLayout = json_object(&bytes).context("missing native Agoge split layout")?;
-    let held_out = layout.splits.held_out;
-    ensure!(
-        layout.splits.train.path == "splits/train.jsonl"
-            && layout.splits.validation.path == "splits/validation.jsonl"
-            && held_out.path == "splits/held_out.jsonl",
-        "training requires the canonical Agoge frozen split layout"
-    );
-    ensure!(
-        held_out.sha256 != sft.benchmark_sha256
-            && held_out.sha256 != sft.benchmark_membership_sha256,
-        "Agoge internal held_out must be separate from the Euthymia benchmark"
-    );
+    let held_out = layout.splits.validated_holdout(sft)?;
     let benchmark = load_benchmark_manifest(
         pinned(membership, &sft.benchmark_membership_sha256),
         &sft.benchmark_sha256,
@@ -110,6 +116,7 @@ pub(super) fn internal_holdout_pin(
         pinned(&internal, &held_out.sha256),
         &benchmark.index()?,
         &mut overlaps,
+        super::agoge_blank_line,
     )?;
     ensure!(
         overlaps.is_empty(),

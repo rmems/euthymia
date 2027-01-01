@@ -67,8 +67,12 @@ pub fn verify_disjoint(
     let index = manifest.index()?;
 
     let mut overlaps = Vec::new();
-    check_partition("train", train, &index, &mut overlaps)?;
-    check_partition("validation", validation, &index, &mut overlaps)?;
+    check_partition("train", train, &index, &mut overlaps, |line| {
+        line.trim().is_empty()
+    })?;
+    check_partition("validation", validation, &index, &mut overlaps, |line| {
+        line.trim().is_empty()
+    })?;
     ensure!(
         overlaps.is_empty(),
         "held-out benchmark overlap:\n{}",
@@ -135,13 +139,11 @@ pub(crate) fn check_partition(
     pinned: PinnedFile<'_>,
     index: &Index<'_>,
     overlaps: &mut Vec<String>,
+    is_blank: impl Fn(&str) -> bool,
 ) -> Result<usize> {
-    let row_count = scan_pinned_rows(
-        partition,
-        pinned,
-        |line| line.trim().is_empty(),
-        |line| check_row(line, index, overlaps),
-    )?;
+    let row_count = scan_pinned_rows(partition, pinned, is_blank, |line| {
+        check_row(line, index, overlaps)
+    })?;
     ensure!(row_count > 0, "{partition} membership contains no rows");
     Ok(row_count)
 }
@@ -189,7 +191,7 @@ pub(crate) fn scan_pinned_rows(
     mut check_row: impl FnMut(&str) -> Result<()>,
 ) -> Result<usize> {
     require_digest(label, pinned.sha256)?;
-    let file = File::open(pinned.path).with_context(|| format!("open {label}"))?;
+    let file = open_regular(pinned.path).with_context(|| format!("open {label}"))?;
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
     let mut line = String::new();

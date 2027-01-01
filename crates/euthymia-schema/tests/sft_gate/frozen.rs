@@ -44,6 +44,10 @@ fn requires_the_reviewed_native_split_and_checks_its_internal_holdout() {
     let membership = fs::read(root.join("membership.json")).unwrap();
     assert_rejected(run(&split, Some(&"0".repeat(64))), "SHA-256");
     assert_rejected(run(&split, None), "shares canonical_id");
+    let malformed = format!("{row}\n\u{a0}\n");
+    fs::write(root.join("splits/held_out.jsonl"), &malformed).unwrap();
+    split["splits"]["held_out"]["sha256"] = json!(sha(malformed.as_bytes()));
+    assert_rejected(run(&split, None), "Agoge internal held_out line 2");
     split["splits"]["held_out"]["path"] = json!("../membership.json");
     assert_rejected(run(&split, None), "canonical Agoge frozen split layout");
     split["splits"]["validation"]["sha256"] = json!("1".repeat(64));

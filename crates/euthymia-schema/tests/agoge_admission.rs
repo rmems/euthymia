@@ -99,6 +99,36 @@ fn rejects_mismatched_scorer_evidence() {
 }
 
 #[test]
+fn rejects_teacher_rows_covered_only_by_generic_sft_permission() {
+    let mut fixture = Fixture::new();
+    let row = &mut fixture.sources[0];
+    let provenance = row["provenance"].as_object_mut().unwrap();
+    provenance.remove("seed");
+    provenance.insert("generator_kind".into(), json!("teacher"));
+    provenance.insert("generation_surface".into(), json!("hyperagent"));
+    provenance.insert(
+        "teacher".into(),
+        json!({
+            "channel": "hyperagent",
+            "task_sha256": "c".repeat(64),
+            "task_pack_sha256": "d".repeat(64),
+            "records_artifact_sha256": "e".repeat(64),
+            "manifest_sha256": "f".repeat(64),
+            "thread_id": "fictional-thread",
+            "generated_at_timestamp": "2026-12-07T00:00:00Z",
+            "model_identity": "DeepSeek V4.1 Flash",
+            "rights_evidence_sha256": "2".repeat(64),
+            "rights_evidence_source": "fixture-only"
+        }),
+    );
+    sft_admission_fixture::update_content_hash(row);
+    fixture.write_pinned_inputs();
+    fixture.rejects(
+        "teacher-origin SFT requires model-specific rights and independent review evidence",
+    );
+}
+
+#[test]
 fn rejects_projection_changes_and_unexpected_row_fields() {
     let mut fixture = Fixture::new();
     fixture.partitions[1]["text"] = json!("Substituted assistant target");

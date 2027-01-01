@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,10 +44,35 @@ class FrozenSplit:
         return splits / "train.jsonl"
 
 
+def record_training_handoff(cfg, handoff: Handoff, split: FrozenSplit) -> None:
+    if (
+        cfg.training.resume_checkpoint_path is not None
+        or cfg.training.resume_from_latest_checkpoint
+    ):
+        raise ValueError(
+            "Euthymia training requires a fresh run without checkpoint resume"
+        )
+    # Reserve a fresh adapter directory so existing weights cannot acquire new provenance.
+    out = Path(cfg.output_dir) / cfg.run_name
+    out.mkdir(parents=True, exist_ok=False)
+    with (out / "euthymia_handoff.json").open("x", encoding="utf-8") as target:
+        json.dump(
+            {
+                "objective": "sft",
+                "manifest_sha256": handoff.manifest_sha256,
+                "split_manifest_sha256": split.sha256,
+            },
+            target,
+            indent=2,
+        )
+        target.write("\n")
+
+
 def train_sft(command: str, config: Path, handoff: Handoff, split: FrozenSplit):
     with TemporaryDirectory(prefix="euthymia-agoge-") as directory:
         train = split.stage(handoff, Path(directory))
         cfg = load_admitted_config(config, handoff.train, train)
+        record_training_handoff(cfg, handoff, split)
         if command == "train-lora":
             from agoge_forger.train.lora import train_lora
 

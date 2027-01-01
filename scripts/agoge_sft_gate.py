@@ -47,15 +47,16 @@ class SftHandoff:
         return _partition_pins(result.stdout)
 
 
+def _command_path(command: str) -> Path:
+    found = shutil.which(command)
+    if found is None:
+        raise FileNotFoundError(f"Verifier executable not found: {command}")
+    return Path(found)
+
+
 def _verifier_executable(verifier: str | Path) -> Path:
-    if isinstance(verifier, str) and not os.path.dirname(verifier):
-        found = shutil.which(verifier)
-        if found is None:
-            raise FileNotFoundError(f"Verifier executable not found: {verifier}")
-        verifier = found
-    executable = Path(verifier).resolve(strict=True)
-    if not executable.is_file() or not os.access(executable, os.X_OK):
-        raise ValueError("Verifier must be an executable file")
+    path = _command_path(verifier) if isinstance(verifier, str) else verifier
+    executable = path.resolve(strict=True)
     if os.name == "nt" and executable.suffix.lower() != ".exe":
         raise ValueError("Select a native verifier .exe on Windows")
     return executable
@@ -66,12 +67,11 @@ def _partition_pins(output: bytes) -> dict[str, str]:
         pins = json.loads(output)
     except (UnicodeError, ValueError):
         raise ValueError("Verifier returned invalid partition pins JSON") from None
-    if not isinstance(pins, dict) or not all(
-        isinstance(pins.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", pins[key])
-        for key in ("train", "validation")
-    ):
-        raise ValueError("Verifier must return train and validation SHA-256 pins")
-    return pins
+    match pins:
+        case {"train": str(train), "validation": str(validation)}:
+            if all(re.fullmatch(r"[0-9a-f]{64}", pin) for pin in (train, validation)):
+                return {"train": train, "validation": validation}
+    raise ValueError("Verifier must return train and validation SHA-256 pins")
 
 
 @dataclass(frozen=True)
@@ -108,25 +108,29 @@ def admitted_sft_inputs(
         _copy_partition(handoff.train, train, pins["train"])
         _copy_partition(handoff.validation, validation, pins["validation"])
 
-        # Importing Agoge and opening its YAML are both downstream of admission.
-        from agoge_forger.config import load_config
-        from yaml import YAMLError
-
-        try:
-            config = load_config(str(config_path))
-        except (OSError, ValueError, TypeError, YAMLError):
-            raise ValueError("Agoge could not load the SFT configuration") from None
-        if Path(config.dataset_path) != handoff.train.resolve(strict=True):
-            raise ValueError(
-                "Agoge dataset_path must select the admitted train partition"
-            )
-        if config.dataset_text_field != "text":
-            raise ValueError("Agoge dataset_text_field must select the admitted text")
-        config.dataset_path = str(train)
+        config = _load_admitted_config(config_path, handoff.train, train)
         yield AdmittedSftInputs(config, validation)
 
 
-def main() -> None:
+def _load_admitted_config(
+    config_path: Path, source: Path, snapshot: Path
+) -> ExperimentConfig:
+    from agoge_forger.config import load_config
+    from yaml import YAMLError
+
+    try:
+        config = load_config(str(config_path))
+    except (OSError, ValueError, TypeError, YAMLError):
+        raise ValueError("Agoge could not load the SFT configuration") from None
+    if Path(config.dataset_path) != source.resolve(strict=True):
+        raise ValueError("Agoge dataset_path must select the admitted train partition")
+    if config.dataset_text_field != "text":
+        raise ValueError("Agoge dataset_text_field must select the admitted text")
+    config.dataset_path = str(snapshot)
+    return config
+
+
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--verifier", default="euthymia-check-agoge-admission")
@@ -135,7 +139,11 @@ def main() -> None:
         parser.add_argument(
             "--" + field.name.replace("_", "-"), type=kind, required=True
         )
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = _parse_args()
     handoff = SftHandoff(
         **{field.name: getattr(args, field.name) for field in fields(SftHandoff)}
     )

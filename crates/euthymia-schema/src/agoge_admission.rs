@@ -22,11 +22,15 @@ use crate::{
     validator::{RecordKind, RecordValidator},
 };
 
+mod dpo;
+
+pub use dpo::verify_dpo_handoff;
+
 const VERSION: &str = "euthymia.agoge-admission.v1";
 
 /// Local inputs. The manifest pin must come from reviewed release metadata.
 /// Every other pin is read from that exact manifest.
-pub struct SftHandoff<'a> {
+pub struct HandoffInputs<'a> {
     pub manifest: PinnedFile<'a>,
     pub admitted: &'a Path,
     pub admission_report: &'a Path,
@@ -36,9 +40,11 @@ pub struct SftHandoff<'a> {
     pub validation: &'a Path,
 }
 
+pub use HandoffInputs as SftHandoff;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
+struct Manifest<R, P = Partition> {
     schema_version: String,
     objective: String,
     dataset_id: String,
@@ -49,14 +55,14 @@ struct Manifest {
     admission_report_sha256: String,
     benchmark_sha256: String,
     benchmark_membership_sha256: String,
-    rights: Rights,
-    train: Partition,
-    validation: Partition,
+    rights: R,
+    train: P,
+    validation: P,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Rights {
+struct SftRights {
     source_kind: String,
     source_license: String,
     sft_training_permitted: bool,
@@ -170,11 +176,10 @@ impl AdmittedRow {
 /// data loader to the same bytes.
 pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
-    let rights_evidence = read_pinned(
-        "rights evidence",
-        pinned(inputs.rights_evidence, &manifest.rights.evidence_sha256),
-    )?;
-    ensure!(!rights_evidence.is_empty(), "rights evidence is empty");
+    verify_rights_evidence(pinned(
+        inputs.rights_evidence,
+        &manifest.rights.evidence_sha256,
+    ))?;
     let report = load_admission_report(
         pinned(inputs.admission_report, &manifest.admission_report_sha256),
         &manifest.admitted_sha256,
@@ -199,13 +204,20 @@ pub fn verify_sft_handoff(inputs: SftHandoff<'_>) -> Result<()> {
     )
 }
 
+fn verify_rights_evidence(pin: PinnedFile<'_>) -> Result<()> {
+    let evidence = read_pinned("rights evidence", pin)?;
+    ensure!(!evidence.is_empty(), "rights evidence is empty");
+    Ok(())
+}
+
 fn pinned<'a>(path: &'a Path, sha256: &'a str) -> PinnedFile<'a> {
     PinnedFile { path, sha256 }
 }
 
-fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest> {
+fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<SftRights>> {
     let bytes = read_pinned("SFT handoff manifest", pin)?;
-    let manifest: Manifest = json_object(&bytes).context("invalid SFT handoff manifest")?;
+    let manifest: Manifest<SftRights> =
+        json_object(&bytes).context("invalid SFT handoff manifest")?;
     ensure!(
         manifest.schema_version == VERSION,
         "unsupported handoff schema version"
@@ -260,7 +272,7 @@ fn load_admission_report(pin: PinnedFile<'_>, admitted_sha256: &str) -> Result<A
     Ok(report)
 }
 
-fn json_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+fn json_object<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T> {
     ensure!(
         bytes
             .iter()

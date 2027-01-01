@@ -29,7 +29,7 @@ pub struct PinnedFile<'a> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BenchmarkManifest {
+pub(crate) struct BenchmarkManifest {
     schema_version: String,
     benchmark_sha256: String,
     members: Vec<JsonObject<BenchmarkMember>>,
@@ -62,11 +62,11 @@ fn present_group_id<'de, D: Deserializer<'de>>(
 }
 
 type Key<'a> = (&'static str, &'a str);
-type Index<'a> = HashMap<Key<'a>, Vec<&'a str>>;
+pub(crate) type Index<'a> = HashMap<Key<'a>, Vec<&'a str>>;
 
 // Serde's derived struct decoder also accepts positional arrays. Require JSON objects
 // and pass the original map to the struct decoder so duplicate fields still fail.
-struct JsonObject<T>(T);
+pub(crate) struct JsonObject<T>(pub(crate) T);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -93,12 +93,17 @@ const MAX_REPORTED_HELD_OUT_IDS: usize = 4;
 const MAX_REPORTED_ID_CHARS: usize = 96;
 
 #[derive(Default)]
-struct Overlaps {
+pub(crate) struct Overlaps {
     count: usize,
     examples: Vec<String>,
 }
 
 impl Overlaps {
+    pub(crate) fn require_disjoint(&self) -> Result<()> {
+        ensure!(self.count == 0, "{self}");
+        Ok(())
+    }
+
     fn record(&mut self, canonical_id: &str, (field, value): Key<'_>, held_out_ids: &[&str]) {
         self.count += 1;
         if self.examples.len() == MAX_REPORTED_MATCHES {
@@ -157,16 +162,15 @@ pub fn verify_disjoint(
     require_digest("train", train.sha256)?;
     require_digest("validation", validation.sha256)?;
     let manifest = load_benchmark_manifest(benchmark_membership, benchmark_sha256)?;
-    let index = benchmark_index(&manifest.members)?;
+    let index = manifest.index()?;
 
     let mut overlaps = Overlaps::default();
     check_partition("train", train, &index, &mut overlaps)?;
     check_partition("validation", validation, &index, &mut overlaps)?;
-    ensure!(overlaps.count == 0, "{overlaps}");
-    Ok(())
+    overlaps.require_disjoint()
 }
 
-fn load_benchmark_manifest(
+pub(crate) fn load_benchmark_manifest(
     pinned: PinnedFile<'_>,
     benchmark_sha256: &str,
 ) -> Result<BenchmarkManifest> {
@@ -183,6 +187,12 @@ fn load_benchmark_manifest(
         "benchmark membership references a different benchmark SHA-256"
     );
     Ok(manifest)
+}
+
+impl BenchmarkManifest {
+    pub(crate) fn index(&self) -> Result<Index<'_>> {
+        benchmark_index(&self.members)
+    }
 }
 
 fn benchmark_index(members: &[JsonObject<BenchmarkMember>]) -> Result<Index<'_>> {
@@ -304,14 +314,23 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<(
         &content_sha256,
     );
     check_keys(keys)?;
+    append_overlaps(index, &row.canonical_id, keys, overlaps);
+    Ok(())
+}
+
+pub(crate) fn append_overlaps<const N: usize>(
+    index: &Index<'_>,
+    canonical_id: &str,
+    keys: [Option<Key<'_>>; N],
+    overlaps: &mut Overlaps,
+) {
     // Any identity path between the two sets must have at least one edge
     // crossing the boundary. Checking every shared key finds that edge.
     for key in keys.into_iter().flatten() {
         if let Some(held_out_ids) = index.get(&key) {
-            overlaps.record(&row.canonical_id, key, held_out_ids);
+            overlaps.record(canonical_id, key, held_out_ids);
         }
     }
-    Ok(())
 }
 
 pub(crate) fn training_text_sha256(text: &str) -> Result<String> {
@@ -333,7 +352,7 @@ fn member_keys<'a>(
     ]
 }
 
-fn check_keys(keys: [Option<Key<'_>>; 4]) -> Result<()> {
+pub(crate) fn check_keys<const N: usize>(keys: [Option<Key<'_>>; N]) -> Result<()> {
     for (field, value) in keys.into_iter().flatten() {
         ensure!(
             !value.is_empty() && value == value.trim() && !value.chars().any(char::is_control),

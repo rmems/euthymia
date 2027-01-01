@@ -41,6 +41,11 @@ uses `messages` for chat consumers. This check accepts only the pre-rendered
 partitions that Agoge will consume by the same pins. Use the same identity
 namespaces and text projection on the benchmark and training sides.
 
+A pass for these pre-rendered SFT partitions covers the supplied text. The
+preference handoff in #26 requires membership evidence for both the chosen
+and rejected completions with their prompt. An extra text field on a
+preference row does not establish that evidence.
+
 ```sh
 cargo run --offline --locked -p euthymia-schema --bin euthymia-check-held-out -- \
   --benchmark-membership "$MEMBERSHIP_JSON" \

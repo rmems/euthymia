@@ -5,7 +5,9 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::Path,
-    process::Command,
+    process::{Child, Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -63,9 +65,43 @@ pub(super) fn snapshot(
     Ok(dir)
 }
 
+fn runtime_timeout() -> Result<Duration> {
+    let Some(value) = env::var_os("EUTHYMIA_RUNTIME_TIMEOUT_SECS") else {
+        return Ok(Duration::from_secs(600));
+    };
+    let secs = value
+        .to_string_lossy()
+        .parse::<std::num::NonZeroU64>()
+        .context("EUTHYMIA_RUNTIME_TIMEOUT_SECS must be a positive integer")?;
+    Ok(Duration::from_secs(secs.get()))
+}
+
+fn wait_for_runtime(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
+    let started = Instant::now();
+    let last_poll = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(25)),
+            result => break result,
+        }
+    };
+    // The child may have exited between the last poll and the kill.
+    if let Err(error) = child.kill()
+        && child.try_wait()?.is_none()
+    {
+        return Err(error).context("stop CPU adapter runtime");
+    }
+    child.wait().context("reap CPU adapter runtime")?;
+    last_poll.context("poll CPU adapter runtime")?;
+    anyhow::bail!("CPU adapter runtime timed out");
+}
+
 pub(super) fn load(dir: &Path) -> Result<()> {
+    let timeout = runtime_timeout()?;
+    let verdict_path = dir.join("runtime-verdict.txt");
+    create_private(&verdict_path)?;
     let python = env::var_os("EUTHYMIA_RUNTIME_PYTHON").unwrap_or_else(|| "python".into());
-    let output = Command::new(python)
+    let mut child = Command::new(python)
         .args(["-I", "-B", "-c", include_str!("runtime.py")])
         .arg(dir)
         .env("HF_HUB_OFFLINE", "1")
@@ -74,21 +110,56 @@ pub(super) fn load(dir: &Path) -> Result<()> {
         .env("HF_HUB_DISABLE_TELEMETRY", "1")
         .env("CUDA_VISIBLE_DEVICES", "-1")
         .env("ACCELERATE_USE_CPU", "true")
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .context("start offline CPU runtime (EUTHYMIA_RUNTIME_PYTHON)")?;
-    if !output.status.success() {
-        // Third-party tracebacks and warnings can contain release metadata.
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let diagnostic = stderr
-            .lines()
-            .last()
-            .and_then(|line| line.strip_prefix("Euthymia: "))
-            .unwrap_or("check the local CPU Python dependencies and available memory");
-        anyhow::bail!("CPU adapter runtime failed: {diagnostic}");
+    let status = wait_for_runtime(&mut child, timeout)?;
+    check_verdict(status, &verdict_path)
+}
+
+// Only the helper's verdict crosses the process boundary. Library logs are discarded.
+fn check_verdict(status: ExitStatus, path: &Path) -> Result<()> {
+    let mut verdict = String::new();
+    open_regular(path)?
+        .take(1025)
+        .read_to_string(&mut verdict)?;
+    ensure!(verdict.len() <= 1024, "invalid CPU runtime verdict");
+    if !status.success() {
+        ensure!(
+            !verdict.is_empty(),
+            "CPU runtime failed; check Python dependencies and available memory"
+        );
+        anyhow::bail!("CPU adapter runtime failed: {verdict}");
     }
     ensure!(
-        output.stdout.trim_ascii() == b"adapter verified",
+        verdict == "adapter verified",
         "CPU runtime did not confirm the adapter load"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kills_and_reaps_a_stalled_runtime() {
+        #[cfg(windows)]
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 30",
+            ])
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let error = wait_for_runtime(&mut child, Duration::from_millis(100)).unwrap_err();
+        assert!(error.to_string().contains("timed out"));
+        assert!(child.try_wait().unwrap().is_some());
+    }
 }

@@ -361,6 +361,11 @@ adapter. It creates a private snapshot of the base config, adapter config and
 weights, verifies those bytes, and gives the loader only that snapshot. Hub
 access and remote model code are disabled.
 
+The verifier waits up to 600 seconds for the Python process. Set
+`EUTHYMIA_RUNTIME_TIMEOUT_SECS` to a positive integer for a different deadline.
+On timeout it stops and reaps the launched process. The helper returns a short
+verdict through the private snapshot. Third-party stdout and stderr are discarded.
+
 The probe instantiates a causal LM from config with seeded, untrained base
 weights. It loads the reviewed adapter through PEFT, checks that every declared
 target exists, compares the full set of loaded adapter tensors and their values

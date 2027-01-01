@@ -1,4 +1,7 @@
-use std::process::Output;
+use std::{
+    env, fs,
+    process::{Command, Output},
+};
 
 use safetensors::tensor::{Dtype, TensorView, serialize};
 use serde_json::json;
@@ -94,6 +97,34 @@ fn loads_a_real_cpu_adapter_and_runs_a_forward_pass() {
     weights(&mut f, &[Q, V], 8);
     // Sibling files in the supplied directory cannot influence PEFT's selection.
     f.dpo.write("config.json", "unrelated");
+    assert_passed(run(&f));
+}
+
+#[test]
+#[ignore = "requires local CPU PyTorch, Transformers and PEFT"]
+fn loads_a_peft_export_with_gpt2_conv1d_orientation() {
+    let mut f = fixture();
+    let dir = f.dpo.dir.path();
+    let python = env::var_os("EUTHYMIA_RUNTIME_PYTHON").unwrap_or_else(|| "python".into());
+    let export = Command::new(python)
+        .args(["-I", "-B", "-c", include_str!("export_gpt2.py")])
+        .args([super::MODEL, super::REVISION, BASE])
+        .current_dir(dir)
+        .env("HF_HUB_OFFLINE", "1")
+        .env("CUDA_VISIBLE_DEVICES", "-1")
+        .output()
+        .unwrap();
+    assert_passed(export);
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join(super::CONFIG)).unwrap()).unwrap();
+    assert_eq!(config["fan_in_fan_out"], true);
+    f.binding["base_config_sha256"] = json!(super::sha(&fs::read(dir.join(BASE)).unwrap()));
+    for (index, name) in [super::CONFIG, super::WEIGHTS].iter().enumerate() {
+        let bytes = fs::read(dir.join(name)).unwrap();
+        f.index["artifacts"][index] =
+            json!({"file": name, "size_bytes": bytes.len(), "sha256": super::sha(&bytes)});
+    }
+    f.pin_index();
     assert_passed(run(&f));
 }
 

@@ -22,7 +22,7 @@ def require(condition, message):
 SUPPORTED_LORA_FIELDS = {
     "base_model_name_or_path", "revision", "task_type", "peft_type",
     "r", "target_modules", "lora_alpha", "lora_dropout", "use_rslora",
-    "inference_mode", "peft_version",
+    "inference_mode", "peft_version", "fan_in_fan_out",
 }
 
 
@@ -104,11 +104,15 @@ def verify(directory):
 
 
 if __name__ == "__main__":
+    directory = Path(sys.argv[1])
+    verdict = directory / "runtime-verdict.txt"
     torch.manual_seed(0)
     try:
-        verify(Path(sys.argv[1]))
+        verify(directory)
     except VerificationError as error:
-        sys.exit(f"Euthymia: {error}")
+        verdict.write_text(str(error), encoding="utf-8")
+        sys.exit(1)
     except Exception as error:
-        sys.exit(f"Euthymia: could not verify the supplied configuration ({type(error).__name__})")
-    print("adapter verified")
+        verdict.write_text(f"could not verify the supplied configuration ({type(error).__name__})", encoding="utf-8")
+        sys.exit(1)
+    verdict.write_text("adapter verified", encoding="utf-8")

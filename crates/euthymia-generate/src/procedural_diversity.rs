@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::plan::SlotBlueprint;
 use crate::procedural::{prompt_variation, response_variation};
 
-fn unique_exact_stats(values: impl Iterator<Item = String>, total: usize) -> Value {
+pub(crate) fn unique_exact_stats(values: impl Iterator<Item = String>, total: usize) -> Value {
     let mut counts = BTreeMap::<String, usize>::new();
     for value in values {
         *counts.entry(value).or_insert(0) += 1;
@@ -26,7 +26,7 @@ fn long_clauses(text: &str) -> impl Iterator<Item = &str> {
         .filter(|phrase| phrase.len() >= 40)
 }
 
-fn repeated_phrase_report(records: &[SftRecordV2]) -> Value {
+pub(crate) fn repeated_phrase_report(records: &[SftRecordV2]) -> Value {
     let mut counts = BTreeMap::<String, usize>::new();
     let mut total = 0usize;
     for record in records {

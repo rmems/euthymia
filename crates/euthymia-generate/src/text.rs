@@ -123,14 +123,14 @@ fn plural(value: usize, singular: &'static str, plural: &'static str) -> &'stati
 }
 
 const PATTERN_COUNTS: [&str; 5] = ["second", "third", "fourth", "fifth", "sixth"];
-const PATTERN_IMPACTS: [&str; 5] = [
+pub(crate) const PATTERN_IMPACTS: [&str; 5] = [
     "my sleep",
     "my concentration",
     "my appetite",
     "my patience",
     "my ability to work",
 ];
-const PATTERN_COPING: [&str; 7] = [
+pub(crate) const PATTERN_COPING: [&str; 7] = [
     "replaying it",
     "avoiding it",
     "looking for distraction",
@@ -139,7 +139,7 @@ const PATTERN_COPING: [&str; 7] = [
     "mentally arguing with it",
     "pulling away from people",
 ];
-const PATTERN_FOCUS: [&str; 11] = [
+pub(crate) const PATTERN_FOCUS: [&str; 11] = [
     "how quickly it takes over my attention",
     "how hard it is to slow down",
     "how strongly I want immediate relief",
@@ -152,7 +152,7 @@ const PATTERN_FOCUS: [&str; 11] = [
     "how persistent the urge feels",
     "how hard it is to think about anything else",
 ];
-const PATTERN_EMOTIONS: [&str; 13] = [
+pub(crate) const PATTERN_EMOTIONS: [&str; 13] = [
     "leaving me embarrassed",
     "leaving me tense",
     "leaving me discouraged",
@@ -168,7 +168,7 @@ const PATTERN_EMOTIONS: [&str; 13] = [
     "leaving me on edge",
 ];
 
-fn duration_description(total_days: usize) -> String {
+pub(crate) fn duration_description(total_days: usize) -> String {
     let weeks = total_days / 7;
     let days = total_days % 7;
     if weeks == 0 {
@@ -194,7 +194,7 @@ pub struct PatternFacts {
     pub emotion_index: usize,
 }
 
-fn natural_pattern_detail(pattern: PatternFacts) -> String {
+pub(crate) fn natural_pattern_detail(pattern: PatternFacts) -> String {
     format!(
         "This has been building for {}, and it is the {} time in that stretch it has disrupted {}. I have mostly been {}, and the hardest part is {}, {}.",
         duration_description(pattern.duration_days),
@@ -217,7 +217,9 @@ pub struct UserMessageFacts {
     pub pattern: PatternFacts,
 }
 
-pub fn user_message(facts: UserMessageFacts) -> String {
+/// Prompt body shared by every template set. The caller appends the request
+/// ending (for v1, the fixed advice question) so existing v1 bytes stay intact.
+pub fn user_message_body(facts: UserMessageFacts) -> String {
     let angle_clause = match facts.angle % 4 {
         0 => "I do not want to make it worse",
         1 => "I keep going back and forth about what to do",
@@ -225,13 +227,17 @@ pub fn user_message(facts: UserMessageFacts) -> String {
         _ => "I am having trouble separating the feeling from the facts",
     };
     format!(
-        "{}. {}, and {}. {}. {} What should I do?",
+        "{}. {}, and {}. {}. {}",
         trigger(facts.family, facts.trigger_index),
         situation_clause(facts.context, facts.setting),
         difficulty_clause(facts.difficulty),
         angle_clause,
         natural_pattern_detail(facts.pattern)
     )
+}
+
+pub fn user_message(facts: UserMessageFacts) -> String {
+    format!("{} What should I do?", user_message_body(facts))
 }
 
 const COMPETENCY_GUIDANCE: [[&str; 2]; 6] = [

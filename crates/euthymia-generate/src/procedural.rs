@@ -20,9 +20,9 @@ use crate::plan::SlotBlueprint;
 
 pub use crate::procedural_diversity::diversity_report;
 use crate::taxonomy::{Taxonomy, family_order};
-use crate::{GenerationConfig, text};
+use crate::{GenerationConfig, TemplateVersion, template_v2, text};
 
-fn slot_rng(seed: u64, slot_index: usize) -> Pcg64 {
+pub(crate) fn slot_rng(seed: u64, slot_index: usize) -> Pcg64 {
     Pcg64::seed_from_u64(seed ^ (slot_index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
 }
 
@@ -219,13 +219,18 @@ pub fn render_record(
     run_id: &str,
 ) -> Result<SftRecordV2> {
     let mut rng = slot_rng(config.seed, slot.index);
-    let user_message = slot_user_message(slot, config.seed);
-    let response = text::response(
-        slot.family,
-        slot.primary,
-        slot.difficulty,
-        response_variation(slot, config.seed),
-    );
+    let (user_message, response) = match config.template_version()? {
+        TemplateVersion::V1 => (
+            slot_user_message(slot, config.seed),
+            text::response(
+                slot.family,
+                slot.primary,
+                slot.difficulty,
+                response_variation(slot, config.seed),
+            ),
+        ),
+        TemplateVersion::V2 => template_v2::render(slot, config.seed),
+    };
     ensure_response_bounds(&response, config)?;
     let mut record = SftRecordV2 {
         schema_version: SchemaVersionV2,

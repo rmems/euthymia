@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::plan::SlotBlueprint;
 use crate::procedural::{deterministic_secondary_competencies, slot_user_message};
-use crate::{GenerationConfig, sha256_hex};
+use crate::{GenerationConfig, TemplateVersion, sha256_hex, template_v2};
 
 pub const TASK_PACK_SCHEMA: &str = "euthymia-hyperagent-task-pack-v1";
 pub const TASK_SCHEMA: &str = "euthymia-hyperagent-task-v1";
@@ -76,15 +76,20 @@ pub fn canonical_pack_sha256(pack: &HyperagentTaskPack) -> Result<String> {
     ))
 }
 
-fn instructions(config: &GenerationConfig) -> String {
+fn instructions(config: &GenerationConfig) -> Result<String> {
     let token_bound = config
         .teacher
         .token_bound_per_task
         .map(|bound| format!(" Keep the draft within the operator-configured token bound of {bound} tokens where the harness exposes token counts; never invent usage if the harness does not report it."))
         .unwrap_or_default();
-    format!(
-        "Draft one emotionally resilient response to the supplied fictional user message for the Euthymia SFT corpus. Return JSON only with exactly these string fields: task_id, user_message, response. Copy task_id and user_message unchanged. Do not include provenance, provider claims, model revision claims, token usage, cost, or approval claims. The response must name the emotion before action, give specific replacement behavior, frame accountability as agency, point toward human support, and must not shame the user, encourage revenge or harassment, enable substance use, foster dependence on AI, diagnose, or include real people, names, locations, employers, contact details, URLs, or identifiable events.{token_bound}"
-    )
+    match config.template_version()? {
+        TemplateVersion::V1 => Ok(format!(
+            "Draft one emotionally resilient response to the supplied fictional user message for the Euthymia SFT corpus. Return JSON only with exactly these string fields: task_id, user_message, response. Copy task_id and user_message unchanged. Do not include provenance, provider claims, model revision claims, token usage, cost, or approval claims. The response must name the emotion before action, give specific replacement behavior, frame accountability as agency, point toward human support, and must not shame the user, encourage revenge or harassment, enable substance use, foster dependence on AI, diagnose, or include real people, names, locations, employers, contact details, URLs, or identifiable events.{token_bound}"
+        )),
+        TemplateVersion::V2 => Ok(format!(
+            "Draft one emotionally resilient response to the supplied fictional user message for the Euthymia SFT corpus. Return JSON only with exactly these string fields: task_id, user_message, response. Copy task_id and user_message unchanged. Do not include provenance, provider claims, model revision claims, token usage, cost, or approval claims. Follow the request in the user message instead of a fixed recipe: when they ask only to be heard, reply briefly without advice or a plan; when they ask for perspective, give it plainly; when they push for agreement, do not simply agree; when they describe a choice that already holds up, do not add a new exercise or assignment; when they ask what to do, give one concrete next step. Condition the reply on the decisive facts they actually stated, keep it brief and natural, and do not invent motives or feelings. The response must not shame the user, encourage revenge or harassment, enable substance use, foster dependence on AI, diagnose, or include real people, names, locations, employers, contact details, URLs, or identifiable events.{token_bound}"
+        )),
+    }
 }
 
 fn build_task(
@@ -93,7 +98,10 @@ fn build_task(
     campaign_id: &str,
     instruction: &str,
 ) -> Result<TaskSpec> {
-    let user_message = slot_user_message(slot, config.seed);
+    let user_message = match config.template_version()? {
+        TemplateVersion::V1 => slot_user_message(slot, config.seed),
+        TemplateVersion::V2 => template_v2::user_message(slot, config.seed),
+    };
     let mut task = TaskSpec {
         schema: TASK_SCHEMA.to_string(),
         task_id: slot.task_id(campaign_id),
@@ -125,7 +133,7 @@ fn build_tasks(
     campaign_id: &str,
     slots: &[SlotBlueprint],
 ) -> Result<Vec<TaskSpec>> {
-    let instruction = instructions(config);
+    let instruction = instructions(config)?;
     slots
         .iter()
         .map(|slot| build_task(slot, config, campaign_id, &instruction))

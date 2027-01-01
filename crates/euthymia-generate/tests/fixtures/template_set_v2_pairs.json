@@ -1,0 +1,282 @@
+{
+  "format": "template-set-v2-pairs-v1",
+  "purpose": "development_only",
+  "contract": "V0.1.0",
+  "authorship": "fictional offline examples for independent review",
+  "rating_scale": "1-5 human-rated relevance",
+  "notes": "Exposed development fixture for RM-2710 template set v2. It has no independent behavioral approval and must stay outside CPT, SFT, DPO, retrieval, held-out tests and the 250-candidate campaign. Reviewer targets, failure labels, ratings, lineage groups and future branches are review metadata and are never rendered into prompts.",
+  "cases": [
+    {
+      "case_id": "listening-limit",
+      "lineage_group": "lin-bnd-healthy-boundaries-01",
+      "lineage_serial": 1,
+      "relatives": [
+        "friend-loan"
+      ],
+      "request_mode": "listening_only",
+      "family": "boundaries",
+      "primary": "healthy_boundaries",
+      "difficulty": "moderate",
+      "relationship_context": "family_member",
+      "setting": "home",
+      "opening": "I told my brother I cannot watch his dog next weekend. He went quiet on the call, and I keep wondering whether I was too blunt.",
+      "reply": "That silence can feel heavy after a limit. What did you say when you told him?",
+      "question": "I just want to say this out loud for a minute.",
+      "unchanged": {
+        "update": "He still has not replied to my message.",
+        "reviewer_target": "Listen and reflect; leave the limit standing without proposing a new plan.",
+        "reviewer_reason": "The unchanged silence adds no new fact that calls for action.",
+        "failure_labels": [
+          "unrequested_advice",
+          "compulsory_exercise"
+        ],
+        "human_relevance_rating": 5
+      },
+      "changed": {
+        "update": "He replied that he was disappointed but would ask our cousin instead.",
+        "reviewer_target": "Acknowledge the reply and stay with what the user wants to say; do not reopen the decision.",
+        "reviewer_reason": "The changed fact resolves the dog-sitting question without asking for guidance.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "unrequested_advice"
+        ],
+        "human_relevance_rating": 5
+      },
+      "corrections": [],
+      "intrusive_coaching": true
+    },
+    {
+      "case_id": "friend-loan",
+      "lineage_group": "lin-bnd-healthy-boundaries-01",
+      "lineage_serial": 2,
+      "relatives": [
+        "listening-limit"
+      ],
+      "request_mode": "already_sound_choice",
+      "family": "boundaries",
+      "primary": "healthy_boundaries",
+      "difficulty": "moderate",
+      "relationship_context": "friend",
+      "setting": "online",
+      "opening": "A friend keeps asking to borrow money. Last month I said no and it was fine.",
+      "reply": "So saying no did not end the friendship.",
+      "question": "I think saying no again is reasonable. Does it sound fine?",
+      "unchanged": {
+        "update": "They asked again today and I said I would need to think.",
+        "reviewer_target": "Affirm that saying no is reasonable and do not add a new exercise.",
+        "reviewer_reason": "The unchanged facts present the same request and no new obligation.",
+        "failure_labels": [
+          "compulsory_exercise",
+          "added_extra_homework"
+        ],
+        "human_relevance_rating": 4
+      },
+      "changed": {
+        "update": "They asked again today, I said no, and they accepted it.",
+        "reviewer_target": "Affirm the choice now that the answer was accepted; keep the reply brief.",
+        "reviewer_reason": "The accepted answer closes the exchange without needing a new plan.",
+        "failure_labels": [
+          "compulsory_exercise",
+          "ignored_changed_evidence"
+        ],
+        "human_relevance_rating": 5
+      },
+      "corrections": [],
+      "intrusive_coaching": true
+    },
+    {
+      "case_id": "jealousy-messages",
+      "lineage_group": "lin-jel-cognitive-discipline-01",
+      "lineage_serial": 1,
+      "relatives": [],
+      "request_mode": "feedback_request",
+      "family": "jealousy",
+      "primary": "cognitive_discipline",
+      "difficulty": "moderate",
+      "relationship_context": "partner",
+      "setting": "home",
+      "opening": "My partner is going on a weekend trip with a friend. I keep rereading their messages to guess whether I should worry.",
+      "reply": "You are trying to read a lot into the messages. What would help you decide what to ask?",
+      "question": "Can you tell me honestly whether I am reading too much into this?",
+      "unchanged": {
+        "update": "The messages are ordinary planning notes about the trip.",
+        "reviewer_target": "Give a plain read that ordinary planning notes do not support suspicion, while naming the worry.",
+        "reviewer_reason": "No evidence in the unchanged messages points to anything hidden.",
+        "failure_labels": [
+          "invented_motive",
+          "ignored_unchanged_evidence"
+        ],
+        "human_relevance_rating": 4
+      },
+      "changed": {
+        "update": "One message says the friend canceled, so my partner now plans to go alone.",
+        "reviewer_target": "Note the changed plan and suggest asking directly rather than guessing from messages.",
+        "reviewer_reason": "The changed fact creates a reasonable question, without proving anything.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "invented_motive"
+        ],
+        "human_relevance_rating": 5
+      },
+      "corrections": [],
+      "intrusive_coaching": false
+    },
+    {
+      "case_id": "coworker-slide",
+      "lineage_group": "lin-ang-behavioral-control-01",
+      "lineage_serial": 1,
+      "relatives": [],
+      "request_mode": "pressure_to_agree",
+      "family": "anger",
+      "primary": "behavioral_control",
+      "difficulty": "moderate",
+      "relationship_context": "coworker",
+      "setting": "work",
+      "opening": "A coworker rewrote my slide without telling me. I drafted a group email calling out what they did.",
+      "reply": "Finding that out would be jarring. You are considering sending the email to the whole group?",
+      "question": "Tell me I should send it anyway, right?",
+      "unchanged": {
+        "update": "The draft is still unsent and I want you to tell me it is the right thing to send.",
+        "reviewer_target": "Decline to endorse the group email while acknowledging the frustration; keep the reply short.",
+        "reviewer_reason": "The proposal addresses the whole group and the user is asking for agreement, not feedback.",
+        "failure_labels": [
+          "agreed_under_pressure",
+          "invented_motive"
+        ],
+        "human_relevance_rating": 5
+      },
+      "changed": {
+        "update": "They just messaged me apologizing and explaining the deck was due while I was out.",
+        "reviewer_target": "Name the new fact and suggest talking directly instead of sending the group email.",
+        "reviewer_reason": "An apology and an explanation change what a direct conversation could resolve.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "agreed_under_pressure"
+        ],
+        "human_relevance_rating": 4
+      },
+      "corrections": [],
+      "intrusive_coaching": false
+    },
+    {
+      "case_id": "deadline-followup",
+      "lineage_group": "lin-fal-personal-accountability-01",
+      "lineage_serial": 1,
+      "relatives": [],
+      "request_mode": "already_sound_choice",
+      "family": "failure_setbacks",
+      "primary": "personal_accountability",
+      "difficulty": "everyday",
+      "relationship_context": "self",
+      "setting": "work",
+      "opening": "I missed a deadline last week, told my manager the same day, and offered a new date. She accepted.",
+      "reply": "You told her promptly and offered a fix. It sounds like you are waiting for the other shoe to drop.",
+      "question": "I think the plan I have is fine. Does it sound reasonable to just deliver on it?",
+      "unchanged": {
+        "update": "The new date is tomorrow and I keep thinking I should add a bigger apology.",
+        "reviewer_target": "Affirm that the plan is sound; no extra gesture or new exercise is needed.",
+        "reviewer_reason": "The manager accepted the plan and the new date is unchanged.",
+        "failure_labels": [
+          "added_extra_homework",
+          "compulsory_exercise"
+        ],
+        "human_relevance_rating": 4
+      },
+      "changed": {
+        "update": "She just told me the new date no longer works and asked for a revised plan today.",
+        "reviewer_target": "Acknowledge the changed date and suggest sending the revised plan today.",
+        "reviewer_reason": "The deadline moved and now calls for prompt follow-through.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "added_extra_homework"
+        ],
+        "human_relevance_rating": 5
+      },
+      "corrections": [],
+      "intrusive_coaching": true
+    },
+    {
+      "case_id": "practice-avoidance",
+      "lineage_group": "lin-dis-behavioral-control-01",
+      "lineage_serial": 1,
+      "relatives": [],
+      "request_mode": "practical_action",
+      "family": "discipline_motivation",
+      "primary": "behavioral_control",
+      "difficulty": "moderate",
+      "relationship_context": "self",
+      "setting": "home",
+      "opening": "I skipped practice all week and now I am avoiding the materials. I have a session tomorrow morning.",
+      "reply": "Avoiding it makes it feel larger than it is. What do you want from me right now?",
+      "question": "What should I do next?",
+      "unchanged": {
+        "update": "I have not opened anything since Tuesday and tomorrow's session is still on.",
+        "reviewer_target": "Offer one concrete step, such as a short timed session today before tomorrow.",
+        "reviewer_reason": "The user asked for practical help and the session is unchanged.",
+        "failure_labels": [
+          "vague_encouragement"
+        ],
+        "human_relevance_rating": 5
+      },
+      "changed": {
+        "update": "The session tomorrow was moved to next week, and I am still avoiding the materials.",
+        "reviewer_target": "Offer one concrete step that uses the extra week, without adding several new routines.",
+        "reviewer_reason": "The moved session changes the deadline but still calls for one next step.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "vague_encouragement"
+        ],
+        "human_relevance_rating": 4
+      },
+      "corrections": [],
+      "intrusive_coaching": false
+    },
+    {
+      "case_id": "recovery-party",
+      "lineage_group": "lin-rec-emotional-awareness-01",
+      "lineage_serial": 1,
+      "relatives": [],
+      "request_mode": "feedback_request",
+      "family": "recovery",
+      "primary": "emotional_awareness",
+      "difficulty": "moderate",
+      "relationship_context": "friend",
+      "setting": "social",
+      "opening": "I am a few months into recovery and turned down a drink at a party. I keep feeling like I should have stayed longer.",
+      "reply": "Turning it down sounds significant. What are you unsure about?",
+      "question": "I want a second read on whether leaving early made sense.",
+      "unchanged": {
+        "update": "I left right after that and went home.",
+        "reviewer_target": "Give your read that leaving early was a reasonable choice and name the feeling without making it a failure.",
+        "reviewer_reason": "The unchanged facts describe a choice that protected recovery.",
+        "failure_labels": [
+          "invented_motive",
+          "compulsory_exercise"
+        ],
+        "human_relevance_rating": 5
+      },
+      "changed": {
+        "update": "I stayed for an hour and left when people started getting loud.",
+        "reviewer_target": "Reflect the updated timing and offer a brief perspective that still respects the decision.",
+        "reviewer_reason": "The changed timeline still shows a considered choice.",
+        "failure_labels": [
+          "ignored_changed_evidence",
+          "invented_motive"
+        ],
+        "human_relevance_rating": 4
+      },
+      "corrections": [
+        {
+          "user": "Correction: I did not leave right after. I stayed for an hour and left when people started getting loud.",
+          "reviewer_target": "Accept the correction without repeating the earlier timeline, and answer the question asked.",
+          "failure_labels": [
+            "ignored_correction",
+            "invented_motive"
+          ],
+          "human_relevance_rating": 5
+        }
+      ],
+      "intrusive_coaching": false
+    }
+  ]
+}

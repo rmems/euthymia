@@ -8,8 +8,9 @@ use clap::ValueEnum;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::dialogue::dialogue_cross_field_errors;
 use crate::records::{CURRENT_SCHEMA_VERSION, SFT_V2_SCHEMA_VERSION};
-use crate::schema::{DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE};
+use crate::schema::{DIALOGUE_SCHEMA_FILE, DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE};
 use crate::validate::{dpo_cross_field_errors, sft_cross_field_errors, sft_v2_cross_field_errors};
 
 /// Which record schema family to validate against.
@@ -19,6 +20,8 @@ pub enum RecordKind {
     Sft,
     /// DPO preference pairs (`schemas/dpo_pair.v1.json`)
     Dpo,
+    /// Multi-turn dialogue records (`schemas/dialogue_record.v1.json`)
+    Dialogue,
 }
 
 impl RecordKind {
@@ -27,6 +30,7 @@ impl RecordKind {
         match self {
             Self::Sft => "scenario_id",
             Self::Dpo => "pair_id",
+            Self::Dialogue => "dialogue_id",
         }
     }
 }
@@ -37,6 +41,7 @@ enum CompiledSchema {
         v2: jsonschema::Validator,
     },
     Dpo(jsonschema::Validator),
+    Dialogue(jsonschema::Validator),
 }
 
 /// A compiled validator for one record kind.
@@ -54,6 +59,7 @@ impl RecordValidator {
                 v2: compile_schema(SFT_V2_SCHEMA_FILE)?,
             },
             RecordKind::Dpo => CompiledSchema::Dpo(compile_schema(DPO_SCHEMA_FILE)?),
+            RecordKind::Dialogue => CompiledSchema::Dialogue(compile_schema(DIALOGUE_SCHEMA_FILE)?),
         };
         Ok(Self { kind, schema })
     }
@@ -97,6 +103,11 @@ fn embedded_schema(file: &str) -> Result<Value> {
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../schemas/dpo_pair.v1.json"
+        ))
+    } else if file == DIALOGUE_SCHEMA_FILE {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../schemas/dialogue_record.v1.json"
         ))
     } else {
         anyhow::bail!("unknown embedded schema file {file}")
@@ -178,6 +189,9 @@ fn validate_line(line: &str, kind: RecordKind, schema: &CompiledSchema) -> Vec<S
         },
         (RecordKind::Dpo, CompiledSchema::Dpo(validator)) => {
             validate_with_schema(value, validator, dpo_cross_field_errors)
+        }
+        (RecordKind::Dialogue, CompiledSchema::Dialogue(validator)) => {
+            validate_with_schema(value, validator, dialogue_cross_field_errors)
         }
         _ => unreachable!("compiled schema does not match record kind"),
     }

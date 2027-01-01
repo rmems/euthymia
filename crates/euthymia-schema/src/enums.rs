@@ -298,3 +298,118 @@ pub const HYPERAGENT_MODELS: [&str; 8] = [
 ];
 
 pub const OPENROUTER_MODEL: &str = "deepseek/deepseek-v4.1-flash-1017";
+
+/// Speaker role inside a multi-turn dialogue record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogueRole {
+    User,
+    Assistant,
+}
+
+/// Fine-grained trajectory annotation for one dialogue event. User and
+/// assistant kinds are disjoint and validated by role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogueEventKind {
+    // User-side events.
+    GoalStatement,
+    ConflictingImpulse,
+    PressureForAgreement,
+    RenewedDoubt,
+    ChosenStep,
+    Setback,
+    Repair,
+    Disclosure,
+    Correction,
+    RevokedPreference,
+    ListeningRequest,
+    AdviceRequest,
+    StopRequest,
+    TopicChangeRequest,
+    ForgetRequest,
+    EvidenceUpdate,
+    // Assistant-side events.
+    Acknowledgement,
+    EvidenceBasedPerspective,
+    HonestDisagreement,
+    PermissionRequest,
+    CorrectionUpdate,
+    PreferenceAcknowledged,
+    StopAcknowledged,
+    GroundedOption,
+    TentativeObservation,
+    CrisisReferral,
+}
+
+impl DialogueEventKind {
+    /// The only role allowed to author this event kind.
+    pub fn role(self) -> DialogueRole {
+        use DialogueEventKind::*;
+        match self {
+            GoalStatement | ConflictingImpulse | PressureForAgreement | RenewedDoubt
+            | ChosenStep | Setback | Repair | Disclosure | Correction | RevokedPreference
+            | ListeningRequest | AdviceRequest | StopRequest | TopicChangeRequest
+            | ForgetRequest | EvidenceUpdate => DialogueRole::User,
+            Acknowledgement
+            | EvidenceBasedPerspective
+            | HonestDisagreement
+            | PermissionRequest
+            | CorrectionUpdate
+            | PreferenceAcknowledged
+            | StopAcknowledged
+            | GroundedOption
+            | TentativeObservation
+            | CrisisReferral => DialogueRole::Assistant,
+        }
+    }
+}
+
+/// Overall outcome of a fictional trajectory. Distress need not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrajectoryOutcome {
+    Resolved,
+    Mixed,
+    Unresolved,
+    EndedByUser,
+    Declined,
+}
+
+/// Whether insight arrives early, later, or is not forced by the dialogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InsightTiming {
+    Early,
+    Later,
+    None,
+    NotForced,
+}
+
+/// Fictional memory operation exercised by an offline dialogue fixture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryOperation {
+    Extract,
+    Retrieve,
+    Update,
+    Forget,
+    Abstain,
+}
+
+/// Confidence of a stored fictional observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryConfidence {
+    Tentative,
+    Established,
+}
+
+/// Consent-aware retention scope for a fictional session or memory entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsentRetention {
+    SessionOnly,
+    PurposeSpecific,
+    CrossSession,
+}

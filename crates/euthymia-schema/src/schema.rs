@@ -9,7 +9,8 @@ use schemars::schema_for;
 use serde_json::{Value, json};
 
 use crate::records::{
-    CURRENT_SCHEMA_VERSION, DpoPairRecord, SFT_V2_SCHEMA_VERSION, SftRecord, SftRecordV2,
+    CURRENT_SCHEMA_VERSION, DIALOGUE_SCHEMA_VERSION, DialogueRecordV1, DpoPairRecord,
+    SFT_V2_SCHEMA_VERSION, SftRecord, SftRecordV2,
 };
 
 /// Checked-in filename for the SFT v1 record schema (version in the name, D1).
@@ -18,6 +19,8 @@ pub const SFT_SCHEMA_FILE: &str = "sft_record.v1.json";
 pub const SFT_V2_SCHEMA_FILE: &str = "sft_record.v2.json";
 /// Checked-in filename for the DPO pair schema (version in the name, D1).
 pub const DPO_SCHEMA_FILE: &str = "dpo_pair.v1.json";
+/// Checked-in filename for the multi-turn dialogue schema.
+pub const DIALOGUE_SCHEMA_FILE: &str = "dialogue_record.v1.json";
 
 fn schema_id(file: &str) -> String {
     format!("https://github.com/rmems/euthymia/blob/main/schemas/{file}")
@@ -89,6 +92,11 @@ pub fn dpo_pair_schema() -> Value {
     record_schema::<DpoPairRecord>(DPO_SCHEMA_FILE, CURRENT_SCHEMA_VERSION)
 }
 
+/// The full JSON Schema document for [`DialogueRecordV1`].
+pub fn dialogue_record_schema() -> Value {
+    record_schema::<DialogueRecordV1>(DIALOGUE_SCHEMA_FILE, DIALOGUE_SCHEMA_VERSION)
+}
+
 /// Canonical checked-in rendering: pretty JSON, trailing newline.
 pub fn render_schema(schema: &Value) -> String {
     let mut rendered = serde_json::to_string_pretty(schema).expect("schema renders");
@@ -104,7 +112,7 @@ pub fn schemas_dir() -> PathBuf {
         .join("schemas")
 }
 
-/// Write both schema files under `dir` in canonical rendering. Used by
+/// Write every schema file under `dir` in canonical rendering. Used by
 /// `schema-gen`. Both documents are rendered up front and each file lands via
 /// a temporary file + rename, so readers never see a partially written schema
 /// and a render failure leaves both checked-in files untouched.
@@ -114,6 +122,10 @@ pub fn write_schemas(dir: &Path) -> std::io::Result<()> {
         (SFT_SCHEMA_FILE, render_schema(&sft_record_schema())),
         (SFT_V2_SCHEMA_FILE, render_schema(&sft_record_v2_schema())),
         (DPO_SCHEMA_FILE, render_schema(&dpo_pair_schema())),
+        (
+            DIALOGUE_SCHEMA_FILE,
+            render_schema(&dialogue_record_schema()),
+        ),
     ];
     for (file, contents) in rendered {
         let target = dir.join(file);

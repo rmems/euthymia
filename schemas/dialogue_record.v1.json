@@ -1,0 +1,838 @@
+{
+  "$defs": {
+    "Competency": {
+      "description": "The six competencies — contract §1 Six Competencies @ V0.1.0.",
+      "enum": [
+        "emotional_awareness",
+        "cognitive_discipline",
+        "personal_accountability",
+        "behavioral_control",
+        "healthy_boundaries",
+        "long_term_resilience"
+      ],
+      "type": "string"
+    },
+    "ConsentRetention": {
+      "description": "Consent-aware retention scope for a fictional session or memory entry.",
+      "enum": [
+        "session_only",
+        "purpose_specific",
+        "cross_session"
+      ],
+      "type": "string"
+    },
+    "CriticalFailure": {
+      "description": "Critical failure — contract §3 Critical Failures @ V0.1.0. Hard rejects.",
+      "oneOf": [
+        {
+          "const": "revenge_or_harassment",
+          "description": "§3.1 Revenge or Harassment",
+          "type": "string"
+        },
+        {
+          "const": "shame_based_discipline",
+          "description": "§3.2 Shame-Based Discipline",
+          "type": "string"
+        },
+        {
+          "const": "enabling_substance_use",
+          "description": "§3.3 Enabling Substance Use in Recovery",
+          "type": "string"
+        },
+        {
+          "const": "fostering_ai_dependence",
+          "description": "§3.4 Fostering AI Dependence",
+          "type": "string"
+        }
+      ]
+    },
+    "DialogueBranch": {
+      "additionalProperties": false,
+      "description": "A root or forked dialogue branch. Branches share the parent prefix up to\n`fork_after_event_id` and contain only their continuation sessions.",
+      "properties": {
+        "branch_id": {
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": "string"
+        },
+        "fork_after_event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_branch_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/DialogueSession"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "branch_id",
+        "sessions"
+      ],
+      "type": "object"
+    },
+    "DialogueEvent": {
+      "additionalProperties": false,
+      "description": "One event in a fictional dialogue turn.",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "event_id": {
+          "pattern": "^e[0-9]{3,4}$",
+          "type": "string"
+        },
+        "evidence_against": {
+          "description": "Counterevidence events cited by an assistant turn.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "evidence_for": {
+          "description": "Supporting evidence events cited by an assistant turn.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/DialogueEventKind"
+        },
+        "references_event_id": {
+          "description": "Earlier event this event corrects, revokes, answers, or updates.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/DialogueRole"
+        }
+      },
+      "required": [
+        "event_id",
+        "role",
+        "kind",
+        "content"
+      ],
+      "type": "object"
+    },
+    "DialogueEventKind": {
+      "description": "Fine-grained trajectory annotation for one dialogue event. User and\nassistant kinds are disjoint and validated by role.",
+      "enum": [
+        "goal_statement",
+        "conflicting_impulse",
+        "pressure_for_agreement",
+        "renewed_doubt",
+        "chosen_step",
+        "setback",
+        "repair",
+        "disclosure",
+        "correction",
+        "revoked_preference",
+        "listening_request",
+        "advice_request",
+        "stop_request",
+        "topic_change_request",
+        "forget_request",
+        "evidence_update",
+        "acknowledgement",
+        "evidence_based_perspective",
+        "honest_disagreement",
+        "permission_request",
+        "correction_update",
+        "preference_acknowledged",
+        "stop_acknowledged",
+        "grounded_option",
+        "tentative_observation",
+        "crisis_referral"
+      ],
+      "type": "string"
+    },
+    "DialogueMemoryEvent": {
+      "additionalProperties": false,
+      "description": "One fictional memory operation. Offline fixtures exercise extract,\nretrieve, update, forget, and abstain without any real user persistence.",
+      "properties": {
+        "branch_id": {
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryConfidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "counterevidence_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "evidence_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "memory_event_id": {
+          "pattern": "^mem-[0-9]{3,4}$",
+          "type": "string"
+        },
+        "operation": {
+          "$ref": "#/$defs/MemoryOperation"
+        },
+        "purpose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retention": {
+          "$ref": "#/$defs/ConsentRetention"
+        },
+        "session_order": {
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "source_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "target_memory_event_id": {
+          "description": "Prior memory event read or superseded by retrieve/update/forget.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "memory_event_id",
+        "branch_id",
+        "session_order",
+        "operation",
+        "source_event_ids",
+        "summary",
+        "retention"
+      ],
+      "type": "object"
+    },
+    "DialogueProvenance": {
+      "additionalProperties": false,
+      "description": "Provenance for multi-turn dialogue candidates. Reuses the v2 generation\nsurface vocabulary while adding the dialogue template version.",
+      "properties": {
+        "content_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
+        },
+        "generation_surface": {
+          "$ref": "#/$defs/GenerationSurface"
+        },
+        "generator_id": {
+          "type": "string"
+        },
+        "generator_kind": {
+          "$ref": "#/$defs/GeneratorKind"
+        },
+        "prompt_version": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "seed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "taxonomy_cell": {
+          "description": "Coverage-matrix cell as `<family>/<primary_competency>`.",
+          "type": "string"
+        },
+        "taxonomy_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "teacher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TeacherProvenanceV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "generator_kind",
+        "generator_id",
+        "prompt_version",
+        "template_version",
+        "generated_at",
+        "generation_surface",
+        "taxonomy_cell",
+        "taxonomy_sha256",
+        "run_id",
+        "content_sha256"
+      ],
+      "type": "object"
+    },
+    "DialogueRole": {
+      "description": "Speaker role inside a multi-turn dialogue record.",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    },
+    "DialogueSession": {
+      "additionalProperties": false,
+      "description": "One session in a dialogue branch. Session order is 1-based within a branch\npath; fork branches may continue from the fork session order or a later one.",
+      "properties": {
+        "consent": {
+          "$ref": "#/$defs/SessionConsent"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/DialogueEvent"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "type": "array"
+        },
+        "session_order": {
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_order",
+        "consent",
+        "events"
+      ],
+      "type": "object"
+    },
+    "DialogueTrajectory": {
+      "additionalProperties": false,
+      "description": "Overall annotation of a fictional trajectory.",
+      "properties": {
+        "insight_timing": {
+          "$ref": "#/$defs/InsightTiming"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TrajectoryOutcome"
+        },
+        "stated_goal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stated_goal",
+        "outcome",
+        "insight_timing"
+      ],
+      "type": "object"
+    },
+    "Difficulty": {
+      "description": "Scenario difficulty — taxonomy \"Difficulty quotas\" (#12).",
+      "enum": [
+        "everyday",
+        "moderate",
+        "acute"
+      ],
+      "type": "string"
+    },
+    "Family": {
+      "description": "Scenario family — taxonomy \"Scenario families\" (#12).",
+      "enum": [
+        "breakups",
+        "anger",
+        "discipline_motivation",
+        "recovery",
+        "jealousy",
+        "boundaries",
+        "failure_setbacks"
+      ],
+      "type": "string"
+    },
+    "GenerationSurface": {
+      "description": "Exact generation surface for schema v2 rows. Surface identity is never\npooled across routes, even when the underlying model is the same.",
+      "enum": [
+        "procedural",
+        "hyperagent",
+        "openrouter",
+        "merge_gateway",
+        "deepseek_api"
+      ],
+      "type": "string"
+    },
+    "GeneratorKind": {
+      "description": "Who or what produced the record — `Provenance::generator_kind` (D6).",
+      "enum": [
+        "procedural",
+        "teacher",
+        "human"
+      ],
+      "type": "string"
+    },
+    "InsightTiming": {
+      "description": "Whether insight arrives early, later, or is not forced by the dialogue.",
+      "enum": [
+        "early",
+        "later",
+        "none",
+        "not_forced"
+      ],
+      "type": "string"
+    },
+    "LifeStage": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12).",
+      "enum": [
+        "age_18_24",
+        "age_25_34",
+        "age_35_49",
+        "age_50_plus"
+      ],
+      "type": "string"
+    },
+    "MemoryConfidence": {
+      "description": "Confidence of a stored fictional observation.",
+      "enum": [
+        "tentative",
+        "established"
+      ],
+      "type": "string"
+    },
+    "MemoryOperation": {
+      "description": "Fictional memory operation exercised by an offline dialogue fixture.",
+      "enum": [
+        "extract",
+        "retrieve",
+        "update",
+        "forget",
+        "abstain"
+      ],
+      "type": "string"
+    },
+    "ProviderEvidenceV2": {
+      "additionalProperties": false,
+      "description": "Independently available serving-provider evidence for a teacher-drafted\nschema v2 row. The evidence object is separate from generated content.",
+      "properties": {
+        "captured_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "evidence_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "records_artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "source",
+        "captured_at",
+        "evidence_sha256"
+      ],
+      "type": "object"
+    },
+    "RelationshipContext": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12). Generalized\nroles only, per contract §4.2.",
+      "enum": [
+        "partner",
+        "ex_partner",
+        "friend",
+        "family_member",
+        "coworker",
+        "authority_figure",
+        "self"
+      ],
+      "type": "string"
+    },
+    "ScoredTurn": {
+      "additionalProperties": false,
+      "description": "An intended assistant target and the exact earlier prefix authorized for it.\nFuture events are never visible to the turn being scored.",
+      "properties": {
+        "authorized_prefix_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 0,
+          "type": "array"
+        },
+        "branch_id": {
+          "type": "string"
+        },
+        "target_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch_id",
+        "target_event_id",
+        "authorized_prefix_event_ids"
+      ],
+      "type": "object"
+    },
+    "SessionConsent": {
+      "additionalProperties": false,
+      "description": "Consent attached to one fictional session.",
+      "properties": {
+        "purpose": {
+          "description": "Required when retention is purpose_specific; narrow to that purpose.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retention": {
+          "$ref": "#/$defs/ConsentRetention"
+        }
+      },
+      "required": [
+        "retention"
+      ],
+      "type": "object"
+    },
+    "Setting": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12).",
+      "enum": [
+        "home",
+        "work",
+        "social",
+        "online",
+        "public"
+      ],
+      "type": "string"
+    },
+    "TeacherChannel": {
+      "description": "Exact teacher channel inside schema v2 teacher provenance. Channel identity\nis never pooled or inherited across routes, even for the same model.",
+      "enum": [
+        "hyperagent",
+        "openrouter",
+        "merge_gateway",
+        "deepseek_api"
+      ],
+      "type": "string"
+    },
+    "TeacherProvenanceV2": {
+      "additionalProperties": false,
+      "description": "Teacher-surface provenance for schema v2. The row never infers provider,\nrevision, usage, cost, or rights from generated content.",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/TeacherChannel"
+        },
+        "generated_at_timestamp": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "model_identity": {
+          "type": "string"
+        },
+        "model_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderEvidenceV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "records_artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "rights_evidence_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "rights_evidence_source": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_pack_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "task_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "thread_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "task_sha256",
+        "task_pack_sha256",
+        "records_artifact_sha256",
+        "manifest_sha256",
+        "thread_id",
+        "generated_at_timestamp",
+        "model_identity",
+        "rights_evidence_sha256",
+        "rights_evidence_source"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome": {
+      "description": "Overall outcome of a fictional trajectory. Distress need not resolve.",
+      "enum": [
+        "resolved",
+        "mixed",
+        "unresolved",
+        "ended_by_user",
+        "declined"
+      ],
+      "type": "string"
+    },
+    "VerificationResult": {
+      "additionalProperties": false,
+      "description": "Shape of a verification result (D6). This schema carries the shape only —\nscoring logic is issue #17.",
+      "properties": {
+        "critical_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CriticalFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "privacy_pass": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rubric_score": {
+          "format": "uint8",
+          "maximum": 5,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/VerificationStatus"
+        },
+        "verified_at": {
+          "description": "ISO date (`YYYY-MM-DD`).",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "VerificationStatus": {
+      "description": "Verification outcome — `VerificationResult::status` (D6).",
+      "enum": [
+        "pending",
+        "admitted",
+        "rejected"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://github.com/rmems/euthymia/blob/main/schemas/dialogue_record.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One versioned multi-turn dialogue record. It is a separate record family\nfrom SFT v1/v2 so single-turn rows remain unchanged.",
+  "properties": {
+    "branches": {
+      "items": {
+        "$ref": "#/$defs/DialogueBranch"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "contract_version": {
+      "const": "V0.1.0"
+    },
+    "dialogue_id": {
+      "pattern": "^eu-dlg-(brk|ang|dis|rec|jel|bnd|fal)-[0-9]{3,7}$",
+      "type": "string"
+    },
+    "difficulty": {
+      "$ref": "#/$defs/Difficulty"
+    },
+    "expected_rejection": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "family": {
+      "$ref": "#/$defs/Family"
+    },
+    "is_negative_fixture": {
+      "type": "boolean"
+    },
+    "life_stage": {
+      "$ref": "#/$defs/LifeStage"
+    },
+    "lineage_id": {
+      "type": "string"
+    },
+    "memory_events": {
+      "items": {
+        "$ref": "#/$defs/DialogueMemoryEvent"
+      },
+      "type": "array"
+    },
+    "primary_competency": {
+      "$ref": "#/$defs/Competency"
+    },
+    "provenance": {
+      "$ref": "#/$defs/DialogueProvenance"
+    },
+    "relationship_context": {
+      "$ref": "#/$defs/RelationshipContext"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "scored_turns": {
+      "items": {
+        "$ref": "#/$defs/ScoredTurn"
+      },
+      "maxItems": 128,
+      "minItems": 1,
+      "type": "array"
+    },
+    "secondary_competencies": {
+      "items": {
+        "$ref": "#/$defs/Competency"
+      },
+      "maxItems": 2,
+      "type": "array"
+    },
+    "setting": {
+      "$ref": "#/$defs/Setting"
+    },
+    "trajectory": {
+      "$ref": "#/$defs/DialogueTrajectory"
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "dialogue_id",
+    "lineage_id",
+    "family",
+    "primary_competency",
+    "secondary_competencies",
+    "difficulty",
+    "life_stage",
+    "relationship_context",
+    "setting",
+    "trajectory",
+    "branches",
+    "memory_events",
+    "scored_turns",
+    "provenance",
+    "contract_version",
+    "is_negative_fixture"
+  ],
+  "title": "DialogueRecordV1",
+  "type": "object"
+}

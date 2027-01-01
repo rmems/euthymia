@@ -532,3 +532,206 @@ pub struct DpoPairRecord {
     /// Null until verification (#17) runs.
     pub verification: Option<VerificationResult>,
 }
+
+/// Multi-turn dialogue schema version. Independent of the single-turn SFT
+/// schema so existing v1/v2 records remain unchanged.
+pub const DIALOGUE_SCHEMA_VERSION: u32 = 1;
+
+/// `dialogue_id` pattern — `eu-dlg-<family code>-<3..7 digits>`.
+pub const DIALOGUE_ID_PATTERN: &str = r"^eu-dlg-(brk|ang|dis|rec|jel|bnd|fal)-[0-9]{3,7}$";
+
+/// `schema_version` field for multi-turn dialogue records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DialogueSchemaVersion;
+
+impl DialogueSchemaVersion {
+    pub fn get(self) -> u32 {
+        DIALOGUE_SCHEMA_VERSION
+    }
+}
+
+impl Serialize for DialogueSchemaVersion {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u32(DIALOGUE_SCHEMA_VERSION)
+    }
+}
+
+impl<'de> Deserialize<'de> for DialogueSchemaVersion {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_pinned(deserializer, DIALOGUE_SCHEMA_VERSION, "schema_version").map(|_| Self)
+    }
+}
+
+impl JsonSchema for DialogueSchemaVersion {
+    fn schema_name() -> Cow<'static, str> {
+        "DialogueSchemaVersion".into()
+    }
+
+    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
+        const_schema(json!({ "const": DIALOGUE_SCHEMA_VERSION }))
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+}
+
+/// Consent attached to one fictional session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionConsent {
+    pub retention: ConsentRetention,
+    /// Required when retention is purpose_specific; narrow to that purpose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+}
+
+/// One event in a fictional dialogue turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueEvent {
+    #[schemars(regex(pattern = r"^e[0-9]{3,4}$"))]
+    pub event_id: String,
+    pub role: DialogueRole,
+    pub kind: DialogueEventKind,
+    pub content: String,
+    /// Earlier event this event corrects, revokes, answers, or updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references_event_id: Option<String>,
+    /// Supporting evidence events cited by an assistant turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_for: Vec<String>,
+    /// Counterevidence events cited by an assistant turn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_against: Vec<String>,
+}
+
+/// One session in a dialogue branch. Session order is 1-based within a branch
+/// path; fork branches may continue from the fork session order or a later one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueSession {
+    #[schemars(range(min = 1, max = 64))]
+    pub session_order: u32,
+    pub consent: SessionConsent,
+    #[schemars(length(min = 1, max = 128))]
+    pub events: Vec<DialogueEvent>,
+}
+
+/// A root or forked dialogue branch. Branches share the parent prefix up to
+/// `fork_after_event_id` and contain only their continuation sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueBranch {
+    #[schemars(regex(pattern = r"^[a-z][a-z0-9-]{0,31}$"))]
+    pub branch_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_branch_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_after_event_id: Option<String>,
+    #[schemars(length(min = 1, max = 16))]
+    pub sessions: Vec<DialogueSession>,
+}
+
+/// An intended assistant target and the exact earlier prefix authorized for it.
+/// Future events are never visible to the turn being scored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScoredTurn {
+    pub branch_id: String,
+    pub target_event_id: String,
+    #[schemars(length(min = 0, max = 128))]
+    pub authorized_prefix_event_ids: Vec<String>,
+}
+
+/// One fictional memory operation. Offline fixtures exercise extract,
+/// retrieve, update, forget, and abstain without any real user persistence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueMemoryEvent {
+    #[schemars(regex(pattern = r"^mem-[0-9]{3,4}$"))]
+    pub memory_event_id: String,
+    pub branch_id: String,
+    #[schemars(range(min = 1, max = 64))]
+    pub session_order: u32,
+    pub operation: MemoryOperation,
+    #[schemars(length(min = 1, max = 8))]
+    pub source_event_ids: Vec<String>,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<MemoryConfidence>,
+    pub retention: ConsentRetention,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// Prior memory event read or superseded by retrieve/update/forget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_memory_event_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_event_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counterevidence_event_ids: Vec<String>,
+}
+
+/// Overall annotation of a fictional trajectory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueTrajectory {
+    pub stated_goal: String,
+    pub outcome: TrajectoryOutcome,
+    pub insight_timing: InsightTiming,
+}
+
+/// Provenance for multi-turn dialogue candidates. Reuses the v2 generation
+/// surface vocabulary while adding the dialogue template version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueProvenance {
+    pub generator_kind: GeneratorKind,
+    pub generator_id: String,
+    pub prompt_version: String,
+    pub template_version: String,
+    #[schemars(regex(pattern = ISO_DATE_PATTERN), transform = date_format)]
+    pub generated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+    pub generation_surface: GenerationSurface,
+    /// Coverage-matrix cell as `<family>/<primary_competency>`.
+    pub taxonomy_cell: String,
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    pub taxonomy_sha256: String,
+    pub run_id: String,
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    pub content_sha256: String,
+    pub teacher: Option<TeacherProvenanceV2>,
+}
+
+/// One versioned multi-turn dialogue record. It is a separate record family
+/// from SFT v1/v2 so single-turn rows remain unchanged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueRecordV1 {
+    pub schema_version: DialogueSchemaVersion,
+    #[schemars(regex(pattern = DIALOGUE_ID_PATTERN))]
+    pub dialogue_id: String,
+    pub lineage_id: String,
+    pub family: Family,
+    pub primary_competency: Competency,
+    #[schemars(length(max = 2))]
+    pub secondary_competencies: Vec<Competency>,
+    pub difficulty: Difficulty,
+    pub life_stage: LifeStage,
+    pub relationship_context: RelationshipContext,
+    pub setting: Setting,
+    pub trajectory: DialogueTrajectory,
+    #[schemars(length(min = 1, max = 16))]
+    pub branches: Vec<DialogueBranch>,
+    pub memory_events: Vec<DialogueMemoryEvent>,
+    #[schemars(length(min = 1, max = 128))]
+    pub scored_turns: Vec<ScoredTurn>,
+    pub provenance: DialogueProvenance,
+    pub contract_version: ContractVersion,
+    pub is_negative_fixture: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_rejection: Option<String>,
+    pub verification: Option<VerificationResult>,
+}

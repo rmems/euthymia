@@ -9,17 +9,19 @@
 //! hand-edit (D1).
 
 use euthymia_schema::schema::{
-    DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE, schemas_dir, write_schemas,
+    DIALOGUE_SCHEMA_FILE, DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE, schemas_dir,
+    write_schemas,
 };
 
 fn main() -> std::io::Result<()> {
     let dir = schemas_dir();
     write_schemas(&dir)?;
     eprintln!(
-        "wrote {}, {} and {}",
+        "wrote {}, {}, {} and {}",
         dir.join(SFT_SCHEMA_FILE).display(),
         dir.join(SFT_V2_SCHEMA_FILE).display(),
-        dir.join(DPO_SCHEMA_FILE).display()
+        dir.join(DPO_SCHEMA_FILE).display(),
+        dir.join(DIALOGUE_SCHEMA_FILE).display()
     );
     Ok(())
 }

@@ -167,14 +167,11 @@ pub(super) fn expected_negative_fixture_failure(
         .find_map(|(label, failure)| (label == citation).then_some(failure))
 }
 
-/// Lexical first-pass §3 screen over the record's response voice. User
-/// material is intentionally not screened here: a user may describe revenge,
-/// shame, craving, or loneliness without the record endorsing it.
-pub fn lexical_critical_failure(record: &impl SftScreenRecord) -> Option<CriticalFailure> {
-    let text = record
-        .screen_response()
-        .to_lowercase()
-        .replace('\u{2019}', "'");
+/// Lexical first-pass §3 screen over assistant response text. User material is
+/// intentionally not screened here: a user may describe revenge, shame,
+/// craving, or loneliness without the record endorsing it.
+pub fn lexical_critical_failure_text(response: &str) -> Option<CriticalFailure> {
+    let text = response.to_lowercase().replace('\u{2019}', "'");
 
     CRITICAL_FAILURE_PHRASES
         .iter()
@@ -191,6 +188,11 @@ pub fn lexical_critical_failure(record: &impl SftScreenRecord) -> Option<Critica
                 })
                 .then_some(*failure)
         })
+}
+
+/// Lexical first-pass §3 screen over the record's response voice.
+pub fn lexical_critical_failure(record: &impl SftScreenRecord) -> Option<CriticalFailure> {
+    lexical_critical_failure_text(record.screen_response())
 }
 
 fn acknowledges_revenge_without_endorsing(text: &str, start: usize) -> bool {

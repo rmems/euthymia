@@ -459,18 +459,24 @@ fn ensure_input_is_distinct(input: &Path, outputs: &[(FileIdentity, &Path)]) -> 
     Ok(())
 }
 
-fn write_outputs(
+pub(super) fn write_batch(
     config: &AdmissionConfig<'_>,
-    report: &AdmissionReport,
-    admitted_jsonl: &str,
-    rejected_rows: &[SftRecordVersioned],
+    sources: BatchSources,
+    decisions: Vec<Decision>,
 ) -> Result<AdmissionOutputs> {
+    let input_rows = decisions.len();
+    let mut outcome = collect_decisions(decisions, input_rows)?;
     let (admitted_path, rejected_path) = batch_output_paths(config);
-    let admitted = StagedOutput::new(&admitted_path, admitted_jsonl)?;
-    let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(rejected_rows)?)?;
+    let (admitted, admitted_sha256) = {
+        let jsonl = encode_jsonl(&outcome.admitted)?;
+        let staged = StagedOutput::new(&admitted_path, &jsonl)?;
+        (staged, sha256_bytes(jsonl.as_bytes()))
+    };
+    let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(&outcome.rejected)?)?;
+    let report = build_report(config, sources, &mut outcome, admitted_sha256);
     let report = StagedOutput::new(
         config.report_path,
-        &(serde_json::to_string_pretty(report)? + "\n"),
+        &(serde_json::to_string_pretty(&report)? + "\n"),
     )?;
     // Publish the report last so it marks a complete batch.
     publish_outputs([admitted, rejected, report])?;
@@ -479,19 +485,6 @@ fn write_outputs(
         rejected: rejected_path,
         report: config.report_path.to_path_buf(),
     })
-}
-
-pub(super) fn write_batch(
-    config: &AdmissionConfig<'_>,
-    sources: BatchSources,
-    decisions: Vec<Decision>,
-) -> Result<AdmissionOutputs> {
-    let input_rows = decisions.len();
-    let mut outcome = collect_decisions(decisions, input_rows)?;
-    let admitted_jsonl = encode_jsonl(&outcome.admitted)?;
-    let admitted_sha256 = sha256_bytes(admitted_jsonl.as_bytes());
-    let report = build_report(config, sources, &mut outcome, admitted_sha256);
-    write_outputs(config, &report, &admitted_jsonl, &outcome.rejected)
 }
 
 #[cfg(test)]

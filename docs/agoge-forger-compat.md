@@ -131,8 +131,11 @@ rejects duplicate canonical IDs and shared lineage, declared groups or text
 across train and validation. The benchmark check uses the projection's stable
 IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same
 projection and the same ID namespaces when deriving the authorized #19
-membership. Use canonical JSONL (compact sorted keys, UTF-8 and LF) if the
-partitions also enter Agoge's frozen-split tooling.
+membership. Use UTF-8 with LF or CRLF record endings and escape carriage
+returns inside JSON strings. Blank lines may contain JSON whitespace only.
+Agoge's direct loader accepts additional Unicode whitespace on blank lines.
+For Agoge's frozen-split tooling, use canonical JSONL with compact sorted
+keys and LF endings.
 
 ```sh
 cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-admission -- \

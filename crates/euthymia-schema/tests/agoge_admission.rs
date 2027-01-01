@@ -454,11 +454,32 @@ fn rejects_a_declared_group_in_both_partitions() {
 }
 
 #[test]
-fn rejects_a_pinned_unicode_space_only_row_agoge_would_parse() {
+fn rejects_a_pinned_blank_line_with_non_json_whitespace() {
     let mut fixture = Fixture::new();
     fixture.write_pinned_inputs();
     let bytes = format!("{}\u{a0}\n", jsonl(&fixture.partitions[..1]));
     fs::write(fixture.dir.path().join("train.jsonl"), &bytes).unwrap();
     fixture.manifest["train"]["sha256"] = json!(sha(bytes.as_bytes()));
     fixture.rejects("train line 2: invalid SFT text projection");
+}
+
+#[test]
+fn accepts_crlf_and_rejects_a_raw_carriage_return_inside_a_partition_row() {
+    let mut fixture = Fixture::new();
+    fixture.write_pinned_inputs();
+    let path = fixture.dir.path().join("train.jsonl");
+    let crlf = jsonl(&fixture.partitions[..1]).replace('\n', "\r\n");
+    fs::write(&path, &crlf).unwrap();
+    fixture.manifest["train"]["sha256"] = json!(sha(crlf.as_bytes()));
+    let output = fixture.run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let split = crlf.replacen(',', ",\r", 1);
+    fs::write(&path, &split).unwrap();
+    fixture.manifest["train"]["sha256"] = json!(sha(split.as_bytes()));
+    fixture.rejects("train line 1: raw carriage return inside an SFT partition row");
 }

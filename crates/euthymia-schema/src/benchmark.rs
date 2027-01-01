@@ -212,17 +212,16 @@ fn check_partition(
     index: &Index<'_>,
     overlaps: &mut Overlaps,
 ) -> Result<()> {
-    let row_count = scan_pinned_rows(
-        partition,
-        pinned,
-        |line| {
-            line.bytes()
-                .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
-        },
-        |line| check_row(line, index, overlaps),
-    )?;
+    let row_count = scan_pinned_rows(partition, pinned, json_blank_line, |line| {
+        check_row(line, index, overlaps)
+    })?;
     ensure!(row_count > 0, "{partition} membership contains no rows");
     Ok(())
+}
+
+pub(crate) fn json_blank_line(line: &str) -> bool {
+    line.bytes()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
 }
 
 pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>> {

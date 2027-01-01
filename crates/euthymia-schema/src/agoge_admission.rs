@@ -15,8 +15,8 @@ use serde::{
 use crate::{
     GenerationSurface, SftRecordV2, VerificationResult, VerificationStatus,
     benchmark::{
-        PinnedFile, TrainingRow, read_pinned, scan_pinned_rows, training_text_sha256,
-        verify_disjoint,
+        PinnedFile, TrainingRow, json_blank_line, read_pinned, scan_pinned_rows,
+        training_text_sha256, verify_disjoint,
     },
     records::{CONTRACT_VERSION, SFT_V2_SCHEMA_VERSION},
     validator::{RecordKind, RecordValidator},
@@ -268,14 +268,24 @@ fn json_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
             == Some(&b'{'),
         "expected a JSON object"
     );
-    // The pinned-file scanner supplies the row position. Parser errors can quote row contents.
-    serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid JSON object"))
+    // Keep the parser location without reporting messages that can quote inputs.
+    serde_json::from_slice(bytes).map_err(|error| {
+        anyhow::anyhow!(
+            "invalid JSON object at line {}, column {}",
+            error.line(),
+            error.column()
+        )
+    })
 }
 
-fn agoge_blank_line(line: &str) -> bool {
-    // Agoge uses bytes.strip() before parsing JSON, so Unicode spaces are data.
-    line.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
-        .is_empty()
+fn decode_projection(line: &str) -> Result<TrainingRow> {
+    let row = line.strip_suffix("\r\n").unwrap_or(line);
+    // The Agoge loader treats a raw carriage return as a line break.
+    ensure!(
+        !row.contains('\r'),
+        "raw carriage return inside an SFT partition row"
+    );
+    json_object(row.as_bytes()).context("invalid SFT text projection")
 }
 
 fn load_admitted(
@@ -284,7 +294,7 @@ fn load_admitted(
 ) -> Result<HashMap<String, AdmittedRow>> {
     let validator = RecordValidator::new(RecordKind::Sft)?;
     let mut admitted = HashMap::new();
-    scan_pinned_rows("admitted SFT", pin, agoge_blank_line, |line| {
+    scan_pinned_rows("admitted SFT", pin, json_blank_line, |line| {
         let row: SftRecordV2 = json_object(line.as_bytes()).context("expected an SFT v2 record")?;
         ensure!(
             validator.validate_line(line).is_empty(),
@@ -344,7 +354,7 @@ impl SplitMembership {
         let count = scan_pinned_rows(
             label,
             pinned(path, &expected.sha256),
-            agoge_blank_line,
+            json_blank_line,
             |line| self.check_row(label, line),
         )?;
         ensure!(
@@ -355,8 +365,7 @@ impl SplitMembership {
     }
 
     fn check_row(&mut self, label: &'static str, line: &str) -> Result<()> {
-        let row: TrainingRow =
-            json_object(line.as_bytes()).context("invalid SFT text projection")?;
+        let row = decode_projection(line)?;
         ensure!(
             row.metadata.is_empty(),
             "unexpected field in SFT text projection"

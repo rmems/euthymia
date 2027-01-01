@@ -1,0 +1,353 @@
+//! Offline identity check for a pinned Euthymia #19 membership manifest.
+
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+    fmt::{self, Write},
+    fs::{self, File},
+    io::{self, BufRead, BufReader},
+    marker::PhantomData,
+    path::Path,
+};
+
+use anyhow::{Context, Result, ensure};
+use serde::{
+    Deserialize, Deserializer,
+    de::{IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer},
+};
+use sha2::{Digest, Sha256};
+
+use crate::validate::lowercase_sha256;
+
+const VERSION: &str = "euthymia.benchmark-membership.v1";
+
+/// The expected digest comes from trusted release metadata, independently of the file.
+pub struct PinnedFile<'a> {
+    pub path: &'a Path,
+    pub sha256: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BenchmarkManifest {
+    schema_version: String,
+    benchmark_sha256: String,
+    members: Vec<JsonObject<BenchmarkMember>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BenchmarkMember {
+    canonical_id: String,
+    lineage_id: String,
+    group_id: Option<String>,
+    content_sha256: String,
+}
+
+#[derive(Deserialize)]
+struct TrainingRow {
+    canonical_id: String,
+    lineage_id: String,
+    group_id: Option<String>,
+    text: String,
+    #[serde(flatten)]
+    metadata: BTreeMap<String, IgnoredAny>,
+}
+
+type Key<'a> = (&'static str, &'a str);
+type Index<'a> = HashMap<Key<'a>, Vec<&'a str>>;
+
+// Serde's derived struct decoder also accepts positional arrays. Require JSON objects
+// and pass the original map to the struct decoder so duplicate fields still fail.
+struct JsonObject<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
+const MAX_REPORTED_MATCHES: usize = 8;
+const MAX_REPORTED_HELD_OUT_IDS: usize = 4;
+const MAX_REPORTED_ID_CHARS: usize = 96;
+
+#[derive(Default)]
+struct Overlaps {
+    count: usize,
+    examples: Vec<String>,
+}
+
+impl Overlaps {
+    fn record(&mut self, canonical_id: &str, (field, value): Key<'_>, held_out_ids: &[&str]) {
+        self.count += 1;
+        if self.examples.len() == MAX_REPORTED_MATCHES {
+            return;
+        }
+
+        let shown: Vec<_> = held_out_ids
+            .iter()
+            .take(MAX_REPORTED_HELD_OUT_IDS)
+            .map(|id| identity_preview(id))
+            .collect();
+        let mut example = format!(
+            "canonical_id {:?} shares {field} {:?} with held-out {shown:?}",
+            identity_preview(canonical_id),
+            identity_preview(value)
+        );
+        let omitted = held_out_ids.len() - shown.len();
+        if omitted > 0 {
+            write!(example, " ({omitted} additional held-out IDs omitted)")
+                .expect("writing to String cannot fail");
+        }
+        self.examples.push(example);
+    }
+}
+
+impl fmt::Display for Overlaps {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("held-out benchmark overlap:")?;
+        for example in &self.examples {
+            write!(formatter, "\n{example}")?;
+        }
+        let omitted = self.count - self.examples.len();
+        if omitted > 0 {
+            write!(formatter, "\n{omitted} additional matches omitted")?;
+        }
+        Ok(())
+    }
+}
+
+fn identity_preview(id: &str) -> Cow<'_, str> {
+    match id.char_indices().nth(MAX_REPORTED_ID_CHARS) {
+        Some((offset, _)) => format!("{}…", &id[..offset]).into(),
+        None => id.into(),
+    }
+}
+
+/// Check both pinned training partitions against a pinned #19 membership manifest.
+/// The manifest must name the independently frozen benchmark SHA-256.
+/// This checks membership only. The caller must verify admission and permissions.
+pub fn verify_disjoint(
+    benchmark_membership: PinnedFile<'_>,
+    benchmark_sha256: &str,
+    train: PinnedFile<'_>,
+    validation: PinnedFile<'_>,
+) -> Result<()> {
+    require_digest("train", train.sha256)?;
+    require_digest("validation", validation.sha256)?;
+    let manifest = load_benchmark_manifest(benchmark_membership, benchmark_sha256)?;
+    let index = benchmark_index(&manifest.members)?;
+
+    let mut overlaps = Overlaps::default();
+    check_partition("train", train, &index, &mut overlaps)?;
+    check_partition("validation", validation, &index, &mut overlaps)?;
+    ensure!(overlaps.count == 0, "{overlaps}");
+    Ok(())
+}
+
+fn load_benchmark_manifest(
+    pinned: PinnedFile<'_>,
+    benchmark_sha256: &str,
+) -> Result<BenchmarkManifest> {
+    require_digest("benchmark", benchmark_sha256)?;
+    require_digest("benchmark membership", pinned.sha256)?;
+
+    let bytes = fs::read(pinned.path).context("read benchmark membership")?;
+    check_digest(
+        "benchmark membership",
+        pinned.sha256,
+        &Sha256::digest(&bytes)[..],
+    )?;
+    let JsonObject(manifest): JsonObject<BenchmarkManifest> = serde_json::from_slice(&bytes)
+        .map_err(|_| anyhow::anyhow!("invalid benchmark membership JSON"))?;
+    ensure!(
+        manifest.schema_version == VERSION,
+        "unsupported benchmark membership schema version"
+    );
+    ensure!(
+        manifest.benchmark_sha256 == benchmark_sha256,
+        "benchmark membership references a different benchmark SHA-256"
+    );
+    Ok(manifest)
+}
+
+fn benchmark_index(members: &[JsonObject<BenchmarkMember>]) -> Result<Index<'_>> {
+    ensure!(
+        !members.is_empty(),
+        "benchmark membership contains no members"
+    );
+    let mut index = Index::new();
+    let mut canonical_ids = HashSet::new();
+    for (position, JsonObject(member)) in members.iter().enumerate() {
+        require_digest("benchmark member content", &member.content_sha256)?;
+        let keys = member_keys(
+            &member.canonical_id,
+            &member.lineage_id,
+            member.group_id.as_deref(),
+            &member.content_sha256,
+        );
+        check_keys(keys).with_context(|| format!("benchmark member {}", position + 1))?;
+        ensure!(
+            canonical_ids.insert(&member.canonical_id),
+            "duplicate benchmark canonical_id {:?}",
+            member.canonical_id
+        );
+        for key in keys.into_iter().flatten() {
+            index.entry(key).or_default().push(&member.canonical_id);
+        }
+    }
+    Ok(index)
+}
+
+fn check_partition(
+    partition: &str,
+    pinned: PinnedFile<'_>,
+    index: &Index<'_>,
+    overlaps: &mut Overlaps,
+) -> Result<()> {
+    let file = File::open(pinned.path).with_context(|| format!("open {partition} membership"))?;
+    let mut reader = BufReader::new(file);
+    let mut digest = Sha256::new();
+    let mut line = Vec::new();
+    let mut line_number = 0;
+    let mut checked_rows = Ok(0);
+    while reader
+        .read_until(b'\n', &mut line)
+        .with_context(|| format!("read {partition} line {}", line_number + 1))?
+        != 0
+    {
+        line_number += 1;
+        digest.update(&line);
+        checked_rows = checked_rows.and_then(|count| {
+            check_partition_line(&line, index, overlaps)
+                .with_context(|| format!("{partition} line {line_number}"))
+                .map(|checked| count + usize::from(checked))
+        });
+        if checked_rows.is_err() {
+            // Finish the pin on the same stream without allocating another row.
+            hash_remaining(&mut reader, &mut digest)
+                .with_context(|| format!("read remaining {partition} membership"))?;
+            break;
+        }
+        line.clear();
+    }
+    check_digest(partition, pinned.sha256, &digest.finalize()[..])?;
+    ensure!(checked_rows? > 0, "{partition} membership contains no rows");
+    Ok(())
+}
+
+fn hash_remaining(reader: &mut impl BufRead, digest: &mut Sha256) -> io::Result<()> {
+    loop {
+        let chunk = match reader.fill_buf() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        let len = chunk.len();
+        digest.update(chunk);
+        reader.consume(len);
+    }
+}
+
+fn check_partition_line(line: &[u8], index: &Index<'_>, overlaps: &mut Overlaps) -> Result<bool> {
+    if line
+        .iter()
+        .all(|&byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return Ok(false);
+    }
+    let line = std::str::from_utf8(line).context("invalid UTF-8 in partition row")?;
+    check_row(line, index, overlaps)?;
+    Ok(true)
+}
+
+fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<()> {
+    let row: TrainingRow = serde_json::from_str(line).map_err(|_| {
+        anyhow::anyhow!(
+            "expected a JSON object with canonical_id, lineage_id and pre-rendered text"
+        )
+    })?;
+    ensure!(!row.text.trim().is_empty(), "empty pre-rendered text");
+    ensure!(
+        !row.metadata.contains_key("messages") && !row.metadata.contains_key("instruction"),
+        "expected pre-rendered text as the sole training representation"
+    );
+    // Match Agoge's normalized-training-payload-v1 bytes. Ignore other row metadata.
+    let payload = serde_json::to_vec(&serde_json::json!({ "text": row.text }))?;
+    let content_sha256 = hex(&Sha256::digest(payload)[..]);
+    let keys = member_keys(
+        &row.canonical_id,
+        &row.lineage_id,
+        row.group_id.as_deref(),
+        &content_sha256,
+    );
+    check_keys(keys)?;
+    // Any identity path between the two sets must have at least one edge
+    // crossing the boundary. Checking every shared key finds that edge.
+    for key in keys.into_iter().flatten() {
+        if let Some(held_out_ids) = index.get(&key) {
+            overlaps.record(&row.canonical_id, key, held_out_ids);
+        }
+    }
+    Ok(())
+}
+
+fn member_keys<'a>(
+    canonical_id: &'a str,
+    lineage_id: &'a str,
+    group_id: Option<&'a str>,
+    content_sha256: &'a str,
+) -> [Option<Key<'a>>; 4] {
+    [
+        Some(("canonical_id", canonical_id)),
+        Some(("lineage_id", lineage_id)),
+        group_id.map(|value| ("group_id", value)),
+        Some(("content_sha256", content_sha256)),
+    ]
+}
+
+fn check_keys(keys: [Option<Key<'_>>; 4]) -> Result<()> {
+    for (field, value) in keys.into_iter().flatten() {
+        ensure!(
+            !value.is_empty() && value == value.trim() && !value.chars().any(char::is_control),
+            "{field} must be nonempty and contain no surrounding whitespace or control characters"
+        );
+    }
+    Ok(())
+}
+
+fn require_digest(label: &str, expected: &str) -> Result<()> {
+    ensure!(
+        lowercase_sha256(expected),
+        "{label} requires a lowercase SHA-256 pin"
+    );
+    Ok(())
+}
+
+fn check_digest(label: &str, expected: &str, actual: &[u8]) -> Result<()> {
+    ensure!(
+        hex(actual) == expected,
+        "{label} SHA-256 does not match its pin"
+    );
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

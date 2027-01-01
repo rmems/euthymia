@@ -1,0 +1,376 @@
+{
+  "schema": "euthymia-diversity-calibration-v1",
+  "description": "Offline calibration fixture: known duplicates, superficial variants, near-duplicates, repeated response structures, changed-fact siblings, ambiguous review pairs, holdout collisions, exposed derivatives, revoked sources, template collapse, and clean controls.",
+  "policy": {
+    "revoked_sources": [
+      "revoked-source-1"
+    ],
+    "exposed_sources": [
+      "dev-source-exposed"
+    ],
+    "thresholds": {
+      "near_duplicate": 0.62,
+      "review": 0.42,
+      "template_collapse": 0.08
+    },
+    "max_report_entries": 200,
+    "sensitivity_scales": [
+      0.8,
+      1,
+      1.25
+    ]
+  },
+  "documents": [
+    {
+      "id": "clean-1",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My teammate forgot to send the agenda before our meeting, and I felt annoyed for a moment.",
+      "response": "It makes sense to feel annoyed when the agenda arrives late. Notice the irritation, then decide whether a short message asking about the plan would help."
+    },
+    {
+      "id": "clean-2",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I stayed up scrolling instead of preparing for an early morning presentation.",
+      "response": "Staying up late can feel hard to stop in the moment. Pick one small step for tomorrow morning and protect your sleep tonight without shaming yourself."
+    },
+    {
+      "id": "shared-vocab-1",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "At work, a coworker interrupted my presentation, and I felt angry during the meeting.",
+      "response": "Feeling angry after being interrupted in a meeting is understandable. Pause before replying and name the impact you want heard."
+    },
+    {
+      "id": "shared-vocab-2",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "After the meeting, my manager reviewed the quarterly presentation and praised the work.",
+      "response": "Receiving praise after a careful presentation can feel satisfying. Let yourself take it in without dismissing the effort."
+    },
+    {
+      "id": "dup-exact-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My ex-partner texted me late last night, and I keep picking up my phone to reply.",
+      "response": "The late message stirred a strong urge to respond. Pause first, notice what you feel, and choose a reply or silence you can stand by in the morning."
+    },
+    {
+      "id": "dup-exact-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My ex-partner texted me late last night, and I keep picking up my phone to reply.",
+      "response": "The late message stirred a strong urge to respond. Pause first, notice what you feel, and choose a reply or silence you can stand by in the morning."
+    },
+    {
+      "id": "dup-norm-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I’m frustrated—my sister canceled plans again.",
+      "response": "That’s disappointing. Tell her how it lands and ask what she can commit to."
+    },
+    {
+      "id": "dup-norm-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "im frustrated my sister canceled plans again",
+      "response": "thats disappointing tell her how it lands and ask what she can commit to"
+    },
+    {
+      "id": "superficial-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My friend Maya, who is 29 years old, forgot our dinner at the cafe on Saturday, and I want to send an angry message.",
+      "response": "It hurts when someone forgets plans. Name the disappointment, then decide on a calm message that asks what happened."
+    },
+    {
+      "id": "superficial-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My friend Jordan, who is 34 years old, forgot our dinner at the park on Monday, and I want to send an angry message.",
+      "response": "It hurts when someone forgets plans. Name the disappointment, then decide on a calm message that asks what happened."
+    },
+    {
+      "id": "near-dup-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My partner forgot to pick up the groceries I asked for, and I keep replaying the frustration in my head.",
+      "response": "Replaying the frustration makes it louder. Name what you needed, then raise the missed plan with your partner once and ask how to fix it."
+    },
+    {
+      "id": "near-dup-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My partner forgot to collect the groceries I requested, and I keep replaying the frustration in my head.",
+      "response": "Replaying the frustration makes it louder. Name what you needed, then raise the missed plan with your partner once and ask how to repair it."
+    },
+    {
+      "id": "resp-frame-a",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "My neighbor parks in my spot every weekend, and I am tired of asking.",
+      "response": "That sounds exhausting. Notice what boundary you need, then state one clear request and decide what you will do if it continues."
+    },
+    {
+      "id": "resp-frame-b",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "I keep saying yes to extra shifts when I want to rest.",
+      "response": "That sounds exhausting. Notice what boundary you need, then state one clear request and decide what you will do if it continues."
+    },
+    {
+      "id": "sibling-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I feel left out. My card was missing from the display, so they must have excluded me on purpose.",
+      "response": "Feeling left out is painful, and a missing card alone does not prove intent. Hold the conclusion open and decide whether to ask the organizer what happened.",
+      "storyline_id": "card-display-story",
+      "episode_id": "card-display-episode",
+      "session_id": "card-display-a"
+    },
+    {
+      "id": "sibling-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I feel left out. The organizer said they deliberately left my card out of the display.",
+      "response": "That sounds painful, and the organizer's reported choice is a fact you can respond to. State the impact you want understood and decide what you want next.",
+      "storyline_id": "card-display-story",
+      "episode_id": "card-display-episode",
+      "session_id": "card-display-b"
+    },
+    {
+      "id": "review-a",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My friend canceled our weekend plans at the last minute and I felt hurt.",
+      "response": "It is understandable to feel hurt when plans are canceled. Tell your friend how it affected you and ask what happened."
+    },
+    {
+      "id": "review-b",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My friend canceled our weekend plans at the last minute and I felt disappointed.",
+      "response": "It is understandable to feel disappointed when plans are canceled. Share how it landed with your friend and ask what happened."
+    },
+    {
+      "id": "collision-eval",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "I snapped at my brother over a small chore and later felt ashamed.",
+      "response": "Snapping and then feeling ashamed is a hard cycle. Name the shame without attacking yourself and plan a repair conversation."
+    },
+    {
+      "id": "collision-train",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I snapped at my brother over a small chore and later felt ashamed.",
+      "response": "Snapping and then feeling ashamed is a hard cycle. Name the shame without attacking yourself and plan a repair conversation."
+    },
+    {
+      "id": "revoked-direct",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I promised myself I would stop checking my phone before bed but I did it again.",
+      "response": "Breaking a bedtime promise can bring frustration. Notice the trigger, choose one replacement routine, and be honest with yourself without shame.",
+      "source_ids": [
+        "revoked-source-1"
+      ]
+    },
+    {
+      "id": "revoked-derivative",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I told my friend I would rest tonight yet I opened my laptop at midnight.",
+      "response": "Opening the laptop after promising rest can feel disappointing. Pick one step to close the evening and recommit without self-punishment.",
+      "source_ids": [
+        "revoked-direct"
+      ]
+    },
+    {
+      "id": "dev-fixture",
+      "lane": "development",
+      "split": "development",
+      "prompt": "A friend asked me to keep their news secret but I accidentally shared it.",
+      "response": "Sharing a secret by accident is stressful. Own the mistake directly, apologize, and ask what repair your friend needs."
+    },
+    {
+      "id": "dev-lane-mislabelled",
+      "lane": "development",
+      "split": "train",
+      "prompt": "My brother borrowed my jacket without asking and I want to confront him sharply.",
+      "response": "Wanting to confront someone sharply can be driven by frustration. State the boundary clearly and give the other person room to respond."
+    },
+    {
+      "id": "dev-exposed-train",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "I keep comparing my progress to my classmates and feel behind.",
+      "response": "Comparison can make progress feel invisible. Name one concrete step you completed and set your next goal from your own values.",
+      "source_ids": [
+        "dev-source-exposed"
+      ]
+    },
+    {
+      "id": "dev-derivative-train",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "A friend asked me to keep their news secret but I accidentally shared it with two people.",
+      "response": "Sharing a secret by accident is stressful. Own the mistake directly, apologize, and ask what repair your friend needs.",
+      "source_ids": [
+        "dev-fixture"
+      ]
+    },
+    {
+      "id": "sibling-split-train",
+      "lane": "sft_single_turn",
+      "split": "train",
+      "prompt": "My mother reads messages I leave open and I have not told her it bothers me.",
+      "response": "Having a message read without permission feels intrusive. Decide on one boundary statement and prepare for your mother's response.",
+      "storyline_id": "paired-holdout-story",
+      "session_id": "holdout-train"
+    },
+    {
+      "id": "sibling-split-eval",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "My mother reads messages I leave open and then criticized what she saw.",
+      "response": "Seeing a private message criticized can feel exposing. State the boundary once and decide what access you will protect if it repeats.",
+      "storyline_id": "paired-holdout-story",
+      "session_id": "holdout-eval"
+    },
+    {
+      "id": "template-1",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "My roommate left dishes in the sink again and I am annoyed.",
+      "response": "That sounds heavy. Name the specific request you need, choose one calm sentence for your roommate, and check how you feel tomorrow."
+    },
+    {
+      "id": "template-2",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "I keep postponing the dentist appointment even though my tooth aches.",
+      "response": "That sounds heavy. Write the appointment reminder where you will see it, choose one phone call today, and check how you feel tomorrow."
+    },
+    {
+      "id": "template-3",
+      "lane": "evaluation",
+      "split": "evaluation",
+      "prompt": "My friend makes jokes about my mistakes in front of others.",
+      "response": "That sounds heavy. Decide which boundary matters most to you right now, say it once clearly to your friend, and check how you feel tomorrow."
+    }
+  ],
+  "expected_pairs": [
+    {
+      "a": "clean-1",
+      "b": "clean-2",
+      "expected": "distinct"
+    },
+    {
+      "a": "shared-vocab-1",
+      "b": "shared-vocab-2",
+      "expected": "distinct"
+    },
+    {
+      "a": "dup-exact-a",
+      "b": "dup-exact-b",
+      "expected": "exact"
+    },
+    {
+      "a": "dup-norm-a",
+      "b": "dup-norm-b",
+      "expected": "normalized_duplicate"
+    },
+    {
+      "a": "superficial-a",
+      "b": "superficial-b",
+      "expected": "superficial_variant"
+    },
+    {
+      "a": "near-dup-a",
+      "b": "near-dup-b",
+      "expected": "near_duplicate"
+    },
+    {
+      "a": "resp-frame-a",
+      "b": "resp-frame-b",
+      "expected": "repeated_response_structure"
+    },
+    {
+      "a": "sibling-a",
+      "b": "sibling-b",
+      "expected": "related_sibling"
+    },
+    {
+      "a": "review-a",
+      "b": "review-b",
+      "expected": "review"
+    },
+    {
+      "a": "collision-train",
+      "b": "collision-eval",
+      "expected": "exact"
+    },
+    {
+      "a": "sibling-split-train",
+      "b": "sibling-split-eval",
+      "expected": "related_sibling"
+    },
+    {
+      "a": "dev-fixture",
+      "b": "dev-derivative-train",
+      "expected": "near_duplicate"
+    },
+    {
+      "a": "template-1",
+      "b": "template-2",
+      "expected": "distinct"
+    }
+  ],
+  "expected_quarantine": [
+    {
+      "id": "dup-exact-b",
+      "reason": "duplicate_in_training"
+    },
+    {
+      "id": "dup-norm-b",
+      "reason": "duplicate_in_training"
+    },
+    {
+      "id": "collision-train",
+      "reason": "holdout_collision"
+    },
+    {
+      "id": "sibling-split-train",
+      "reason": "lineage_leak"
+    },
+    {
+      "id": "revoked-direct",
+      "reason": "revoked_source"
+    },
+    {
+      "id": "revoked-derivative",
+      "reason": "revoked_source"
+    },
+    {
+      "id": "dev-lane-mislabelled",
+      "reason": "exposed_development_material"
+    },
+    {
+      "id": "dev-exposed-train",
+      "reason": "exposed_source_derivative"
+    },
+    {
+      "id": "dev-derivative-train",
+      "reason": "exposed_source_derivative"
+    }
+  ],
+  "expected_review_ids": [
+    "superficial-b",
+    "near-dup-b",
+    "review-a",
+    "review-b"
+  ],
+  "expected_flagged_templates": 1
+}

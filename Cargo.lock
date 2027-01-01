@@ -406,6 +406,18 @@ name = "euthymia"
 version = "0.1.0"
 
 [[package]]
+name = "euthymia-diversity"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "euthymia-schema",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "euthymia-generate"
 version = "0.1.0"
 dependencies = [

@@ -79,6 +79,7 @@ struct SftRights {
 struct Partition {
     sha256: String,
     rows: usize,
+    #[serde(default, deserialize_with = "parquet::Artifact::when_present")]
     parquet: Option<parquet::Artifact>,
 }
 

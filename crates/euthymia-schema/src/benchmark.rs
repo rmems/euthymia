@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt::{self, Write},
     fs::{self, File},
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Seek, Write as _},
     marker::PhantomData,
     path::Path,
 };
@@ -266,6 +266,37 @@ pub(crate) fn read_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<V
     read_artifact(label, pin, None)
 }
 
+/// Keep large partitions off the heap and decode the exact bytes that passed the digest check.
+pub(crate) fn snapshot_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<File> {
+    require_digest(label, pin.sha256)?;
+    let source = open_regular(pin.path).with_context(|| format!("open {label}"))?;
+    let mut snapshot = tempfile::tempfile().context("create temporary partition snapshot")?;
+    let digest = copy_and_hash(source, &mut snapshot)
+        .with_context(|| format!("copy {label} to temporary snapshot"))?;
+    check_digest(label, pin.sha256, &digest)?;
+    snapshot.rewind().context("rewind partition snapshot")?;
+    Ok(snapshot)
+}
+
+fn copy_and_hash(
+    source: File,
+    snapshot: &mut File,
+) -> std::io::Result<sha2::digest::Output<Sha256>> {
+    let mut reader = BufReader::new(source);
+    let mut digest = Sha256::new();
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        snapshot.write_all(chunk)?;
+        digest.update(chunk);
+        let count = chunk.len();
+        reader.consume(count);
+    }
+    Ok(digest.finalize())
+}
+
 pub(crate) fn read_indexed_artifact(
     label: &str,
     pin: PinnedFile<'_>,
@@ -410,4 +441,30 @@ pub(crate) fn check_digest(label: &str, expected: &str, actual: &[u8]) -> Result
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_retains_the_verified_bytes_after_the_source_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("partition");
+        let original = vec![7; 128 * 1024];
+        fs::write(&path, &original).unwrap();
+        let digest = hex(&Sha256::digest(&original));
+        let mut snapshot = snapshot_pinned_artifact(
+            "partition",
+            PinnedFile {
+                path: &path,
+                sha256: &digest,
+            },
+        )
+        .unwrap();
+        fs::write(path, b"replacement").unwrap();
+        let mut bytes = Vec::new();
+        snapshot.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, original);
+    }
 }

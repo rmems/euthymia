@@ -193,3 +193,11 @@ fn requires_both_pinned_files_for_v2_and_rejects_ambiguous_v1() {
     fs::remove_file(path).unwrap();
     f.rejects(&["open Parquet partition"]);
 }
+
+#[test]
+fn rejects_an_explicit_null_parquet_declaration_in_v1() {
+    let mut f = Fixture::new();
+    f.stage();
+    f.manifest["train"]["parquet"] = Value::Null;
+    f.rejects(&["invalid DPO handoff manifest"]);
+}

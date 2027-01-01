@@ -3,7 +3,6 @@
 use std::{collections::HashSet, path::Path};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use bytes::Bytes;
 use parquet::{
     basic::ConvertedType,
     file::{
@@ -12,11 +11,11 @@ use parquet::{
     },
     record::{Field, Row},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use super::{HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_object, pinned};
-use crate::benchmark::{PinnedFile, read_pinned_artifact, scan_pinned_rows};
+use crate::benchmark::{PinnedFile, scan_pinned_rows, snapshot_pinned_artifact};
 
 const PARQUET_VERSION: &str = "euthymia.agoge-admission.v2";
 
@@ -25,6 +24,14 @@ const PARQUET_VERSION: &str = "euthymia.agoge-admission.v2";
 pub(super) struct Artifact {
     file: String,
     sha256: String,
+}
+
+impl Artifact {
+    pub(super) fn when_present<'de, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<Option<Self>, D::Error> {
+        Self::deserialize(input).map(Some)
+    }
 }
 
 impl<R> Manifest<R> {
@@ -73,10 +80,9 @@ fn compare_partition(
     partition: &Partition,
     objective: &str,
 ) -> Result<()> {
-    // Decode the same compressed bytes we hashed. The reader never reopens the path.
-    let bytes = read_pinned_artifact("Parquet partition", parquet)?;
-    let reader = SerializedFileReader::new(Bytes::from(bytes))
-        .map_err(|_| anyhow!("invalid Parquet file"))?;
+    let snapshot = snapshot_pinned_artifact("Parquet partition", parquet)?;
+    let reader =
+        SerializedFileReader::new(snapshot).map_err(|_| anyhow!("invalid Parquet file"))?;
     check_schema(reader.metadata(), partition.rows)?;
     let mut rows = reader
         .get_row_iter(None)
@@ -85,13 +91,7 @@ fn compare_partition(
         "JSONL",
         pinned(jsonl, &partition.sha256),
         agoge_blank_line,
-        |line| {
-            let row = rows
-                .next()
-                .context("missing Parquet row")?
-                .map_err(|_| anyhow!("invalid Parquet row"))?;
-            compare_row(row, line, objective)
-        },
+        |line| compare_row(rows.next(), line, objective),
     )?;
     ensure!(
         count == partition.rows && rows.next().is_none(),
@@ -141,24 +141,40 @@ fn check_schema(metadata: &ParquetMetaData, count: usize) -> Result<()> {
     Ok(())
 }
 
-fn compare_row(row: Row, line: &str, objective: &str) -> Result<()> {
+fn compare_row(
+    row: Option<parquet::errors::Result<Row>>,
+    line: &str,
+    objective: &str,
+) -> Result<()> {
     // The admission check validated the reference fields for this objective.
     // Only the optional IDs may be absent in JSONL and null in a column (or vice versa).
-    let optional =
-        |name: &str| name == "group_id" || (objective == "dpo" && name == "sft_scenario_id");
+    let row = row
+        .context("missing Parquet row")?
+        .map_err(|_| anyhow!("invalid Parquet row"))?;
     let mut expected: Map<String, Value> = json_object(line.as_bytes())?;
     for (name, field) in row.into_columns() {
-        match (field, expected.remove(&name)) {
-            (Field::Str(actual), Some(Value::String(reference))) if actual == reference => {}
-            (Field::Null, None | Some(Value::Null)) if optional(&name) => {}
-            _ => bail!("Parquet projection differs from JSONL"),
-        }
+        ensure!(
+            field_matches(field, expected.remove(&name), optional_id(&name, objective)),
+            "Parquet projection differs from JSONL"
+        );
     }
     ensure!(
         expected
             .iter()
-            .all(|(name, value)| value.is_null() && optional(name)),
+            .all(|(name, value)| value.is_null() && optional_id(name, objective)),
         "Parquet projection omits a JSONL value"
     );
     Ok(())
+}
+
+fn optional_id(name: &str, objective: &str) -> bool {
+    name == "group_id" || (objective == "dpo" && name == "sft_scenario_id")
+}
+
+fn field_matches(field: Field, reference: Option<Value>, optional: bool) -> bool {
+    match (field, reference) {
+        (Field::Str(actual), Some(Value::String(expected))) => actual == expected,
+        (Field::Null, None | Some(Value::Null)) => optional,
+        _ => false,
+    }
 }

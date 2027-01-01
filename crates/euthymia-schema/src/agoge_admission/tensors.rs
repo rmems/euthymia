@@ -24,6 +24,15 @@ pub(super) fn verify_weights(pin: PinnedFile<'_>, size: u64, rank: usize) -> Res
     );
     ensure!(size >= 8, "truncated safetensors header prefix");
     let mut reader = BufReader::new(file);
+    let mut digest = Sha256::new();
+    let header = read_header(&mut reader, size, &mut digest)?;
+    let payload_len = size - 8 - header.len() as u64;
+    validate_header(&header, payload_len, rank)?;
+    hash_payload(&mut reader, payload_len, &mut digest)?;
+    check_digest("adapter weights", pin.sha256, &digest.finalize())
+}
+
+fn read_header(reader: &mut impl Read, size: u64, digest: &mut Sha256) -> Result<Vec<u8>> {
     let mut prefix = [0; 8];
     reader
         .read_exact(&mut prefix)
@@ -38,8 +47,14 @@ pub(super) fn verify_weights(pin: PinnedFile<'_>, size: u64, rank: usize) -> Res
     reader
         .read_exact(&mut header)
         .context("truncated safetensors header")?;
+    digest.update(prefix);
+    digest.update(&header);
+    Ok(header)
+}
+
+fn validate_header(header: &[u8], payload_len: u64, rank: usize) -> Result<()> {
     ensure!(header.first() == Some(&b'{'), "invalid safetensors header");
-    let mut json = serde_json::Deserializer::from_slice(&header);
+    let mut json = serde_json::Deserializer::from_slice(header);
     let metadata = json
         .deserialize_map(Header)
         .and_then(|metadata| {
@@ -47,17 +62,14 @@ pub(super) fn verify_weights(pin: PinnedFile<'_>, size: u64, rank: usize) -> Res
             Ok(metadata)
         })
         .map_err(|_| anyhow!("invalid safetensors metadata or offsets"))?;
-    let payload_len = size - 8 - header_len;
     ensure!(
         metadata.data_len() as u64 == payload_len,
         "safetensors payload length differs from its header"
     );
-    check_pairs(&metadata, rank)?;
+    check_pairs(&metadata, rank)
+}
 
-    let mut digest = Sha256::new();
-    digest.update(prefix);
-    digest.update(&header);
-    let mut remaining = payload_len;
+fn hash_payload(reader: &mut impl BufRead, mut remaining: u64, digest: &mut Sha256) -> Result<()> {
     loop {
         let bytes = reader.fill_buf().context("read adapter weights")?;
         if bytes.is_empty() {
@@ -71,7 +83,7 @@ pub(super) fn verify_weights(pin: PinnedFile<'_>, size: u64, rank: usize) -> Res
         reader.consume(count);
     }
     ensure!(remaining == 0, "truncated adapter weights");
-    check_digest("adapter weights", pin.sha256, &digest.finalize())
+    Ok(())
 }
 
 // Reject duplicated tensor keys before a JSON map can discard one definition.

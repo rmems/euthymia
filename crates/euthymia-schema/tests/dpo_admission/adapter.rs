@@ -221,6 +221,12 @@ fn rejects_resealed_invalid_tensor_structure_and_lora_pairs() {
         fixture.pin_index();
         fixture.rejects(error);
     }
+}
+
+#[test]
+fn rejects_invalid_tensor_header_prefixes() {
+    let mut fixture = ParentFixture::new();
+    fixture.stage();
     for (bytes, error) in [
         (&b"short"[..], "header prefix"),
         (&u64::MAX.to_le_bytes(), "header length"),
@@ -246,6 +252,14 @@ fn enforces_the_pinned_adapter_rank() {
     fixture.config["rank_pattern"] = json!({"q_proj": 3});
     fixture.stage();
     fixture.rejects("positive uniform LoRA rank");
+}
+
+#[test]
+fn rejects_dora_config_with_valid_linear_lora_weights() {
+    let mut fixture = ParentFixture::new();
+    fixture.config["use_dora"] = json!(true);
+    fixture.stage();
+    fixture.rejects("DoRA requires magnitude tensors");
 }
 
 #[test]

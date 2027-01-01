@@ -471,7 +471,6 @@ name = "euthymia-schema"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bytes",
  "clap",
  "jsonschema",
  "libc",

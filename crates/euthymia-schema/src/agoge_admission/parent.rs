@@ -72,6 +72,8 @@ struct AdapterConfig {
     revision: String,
     peft_type: String,
     task_type: String,
+    #[serde(default)]
+    use_dora: bool,
     r: usize,
     #[serde(default)]
     rank_pattern: std::collections::HashMap<String, usize>,
@@ -239,6 +241,10 @@ impl Binding {
         ensure!(
             config.r > 0 && config.rank_pattern.is_empty(),
             "adapter requires a positive uniform LoRA rank"
+        );
+        ensure!(
+            !config.use_dora,
+            "DoRA requires magnitude tensors and is unsupported"
         );
         Ok(config.r)
     }

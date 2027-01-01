@@ -242,8 +242,10 @@ field against the admitted JSONL in that partition. Column order may
 differ. Use flat UTF-8 string columns. A missing optional `group_id` or
 DPO `sft_scenario_id` is equivalent to a null in that column. DPO keeps
 the prompt, both completions, failure mode and rationale on one row.
-The reader supports uncompressed, Snappy and Zstandard data and holds one
-compressed partition in memory at a time. A mismatch reports the partition
+The reader supports uncompressed, Snappy and Zstandard data. It hashes
+each partition into a private temporary file and decodes that snapshot
+after its digest matches. Allow temporary disk space for one compressed
+partition at a time. A mismatch reports the partition
 and, for a row difference, the reference JSONL line.
 
 Use v1 for JSONL-only releases. The pinned version determines the checks
@@ -302,7 +304,7 @@ linear LoRA adapter. Every module present must have a nonempty
 `.lora_A.weight` matrix shaped `[r, input_width]` and a
 `.lora_B.weight` matrix shaped `[output_width, r]`. Each pair must have a
 matching F16, BF16 or F32 dtype, with `r` taken from the pinned adapter
-config. Rank overrides and other tensor layouts fail preflight. Agoge
+config. DoRA, rank overrides and other tensor layouts fail preflight. Agoge
 still needs the base model's expected module inventory and dimensions to
 establish that the adapter can load. This offline check does not evaluate
 tensor values or load weights into a model.

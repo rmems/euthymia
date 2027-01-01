@@ -26,10 +26,18 @@ It hashes the UTF-8 bytes of compact JSON with one field, `{"text": ...}`, with
 non-ASCII characters preserved and no trailing newline. Hash the exact
 model-independent text before tokenization. Do not hash raw JSONL lines for
 content identity or use Euthymia's full-record provenance hash. Separately
-pin the exact bytes of each train and validation file. Each JSONL row must
-provide `canonical_id`, `lineage_id`, and pre-rendered `text`. Keep
-`group_id` wherever the source declares it. Use the same identity namespaces
-and text projection on the benchmark and training sides.
+pin the exact bytes of each train and validation file. The command reports a
+partition digest mismatch before any malformed-row diagnostic for that partition.
+
+Each JSONL row must provide `canonical_id`, `lineage_id`, and pre-rendered `text`.
+For admitted Euthymia SFT rows, use the admitted `scenario_id` as `canonical_id`
+and copy `lineage_id` unchanged. Preserve a `group_id` where the handoff
+declares one in the reviewed split metadata. Set `text` to `User: ` followed
+by the exact `user_message`, a newline, `Assistant: `, and the exact
+`response`. The [generic chat projection](agoge-forger-compat.md#public-agoge-projection)
+uses `messages` for chat consumers. This check accepts only the pre-rendered
+partitions that Agoge will consume by the same pins. Use the same identity
+namespaces and text projection on the benchmark and training sides.
 
 ```sh
 cargo run --offline --locked -p euthymia-schema --bin euthymia-check-held-out -- \

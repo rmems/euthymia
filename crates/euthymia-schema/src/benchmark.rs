@@ -222,29 +222,40 @@ fn check_partition(
     let file = File::open(pinned.path).with_context(|| format!("open {partition} membership"))?;
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
-    let mut line = String::new();
+    let mut line = Vec::new();
     let mut line_number = 0;
-    let mut row_count = 0;
+    let mut checked_rows = Ok(0);
     while reader
-        .read_line(&mut line)
+        .read_until(b'\n', &mut line)
         .with_context(|| format!("read {partition} line {}", line_number + 1))?
         != 0
     {
         line_number += 1;
-        digest.update(line.as_bytes());
-        if !line
-            .bytes()
-            .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
-        {
-            check_row(&line, index, overlaps)
-                .with_context(|| format!("{partition} line {line_number}"))?;
-            row_count += 1;
-        }
+        digest.update(&line);
+        // Keep hashing the same stream after the first row error. Report that
+        // error only if the partition bytes match the handoff pin.
+        checked_rows = checked_rows.and_then(|count| {
+            check_partition_line(&line, index, overlaps)
+                .with_context(|| format!("{partition} line {line_number}"))
+                .map(|checked| count + usize::from(checked))
+        });
         line.clear();
     }
     check_digest(partition, pinned.sha256, &digest.finalize()[..])?;
-    ensure!(row_count > 0, "{partition} membership contains no rows");
+    ensure!(checked_rows? > 0, "{partition} membership contains no rows");
     Ok(())
+}
+
+fn check_partition_line(line: &[u8], index: &Index<'_>, overlaps: &mut Overlaps) -> Result<bool> {
+    if line
+        .iter()
+        .all(|&byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return Ok(false);
+    }
+    let line = std::str::from_utf8(line).context("invalid UTF-8 in partition row")?;
+    check_row(line, index, overlaps)?;
+    Ok(true)
 }
 
 fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<()> {

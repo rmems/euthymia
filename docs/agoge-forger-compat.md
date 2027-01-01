@@ -165,10 +165,15 @@ manifest SHA-256 from the release owner. SFT runs use their own manifest.
 The `admitted` file has one JSON object per line. Each contains `pair`, a
 complete [DPO v1 record](../schemas/dpo_pair.v1.json), `lineage_id`, an optional
 `group_id`, and a nonempty `preference_rationale`. The pair must carry an
-admitted, privacy-cleared verification result and a chosen rubric score of
-4 or 5. The v1 record rules exclude `is_negative_fixture: true` from admitted
+admitted, privacy-cleared verification result, a non-null
+`verification.verified_at` date in `YYYY-MM-DD` format, and a chosen rubric
+score of 4 or 5. The v1 record rules exclude `is_negative_fixture: true` from admitted
 data. The rejected completion of an admitted pair retains its failure-mode
 tag and remains part of that pair.
+
+This preflight accepts procedural and human sources with a nonblank generator
+ID. Teacher-origin pairs require a handoff that can verify model-specific rights
+and approved provider and model provenance. DPO v1 does not carry that evidence.
 
 The independent report has `schema_version: "euthymia.dpo-admission-report.v1"`,
 `contract_version: "V0.1.0"`, `admitted_sha256` for the exact admitted JSONL,

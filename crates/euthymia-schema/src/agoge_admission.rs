@@ -44,7 +44,7 @@ pub use HandoffInputs as SftHandoff;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest<R> {
+struct Manifest<R, P = Partition> {
     schema_version: String,
     objective: String,
     dataset_id: String,
@@ -56,8 +56,8 @@ struct Manifest<R> {
     benchmark_sha256: String,
     benchmark_membership_sha256: String,
     rights: R,
-    train: Partition,
-    validation: Partition,
+    train: P,
+    validation: P,
 }
 
 #[derive(Deserialize)]

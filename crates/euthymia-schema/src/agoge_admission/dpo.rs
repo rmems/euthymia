@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{
-    DpoPairRecord, FailureMode, VerificationResult, VerificationStatus,
+    DpoPairRecord, FailureMode, GeneratorKind, Provenance, VerificationResult, VerificationStatus,
     benchmark::{
         Index, JsonObject, Overlaps, PinnedFile, append_overlaps, check_keys,
         load_benchmark_manifest, read_pinned, scan_pinned_rows, training_text_sha256,
@@ -23,6 +23,8 @@ use super::{
     HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_object, pinned,
     verify_rights_evidence,
 };
+
+type DpoManifest = Manifest<JsonObject<DpoRights>, JsonObject<Partition>>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -101,7 +103,7 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     let manifest = load_manifest(inputs.manifest)?;
     verify_rights_evidence(pinned(
         inputs.rights_evidence,
-        &manifest.rights.evidence_sha256,
+        &manifest.rights.0.evidence_sha256,
     ))?;
     let admitted = load_reviewed_pairs(
         pinned(inputs.admitted, &manifest.admitted_sha256),
@@ -119,8 +121,8 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
         benchmark: benchmark.index()?,
         partitions: HashMap::new(),
     };
-    split.check("train", inputs.train, &manifest.train)?;
-    split.check("validation", inputs.validation, &manifest.validation)?;
+    split.check("train", inputs.train, &manifest.train.0)?;
+    split.check("validation", inputs.validation, &manifest.validation.0)?;
     ensure!(
         split.admitted.is_empty(),
         "an admitted pair is missing from the DPO partitions"
@@ -128,10 +130,9 @@ pub fn verify_dpo_handoff(inputs: HandoffInputs<'_>) -> Result<()> {
     Ok(())
 }
 
-fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
+fn load_manifest(pin: PinnedFile<'_>) -> Result<DpoManifest> {
     let bytes = read_pinned("DPO handoff manifest", pin)?;
-    let manifest: Manifest<DpoRights> =
-        json_object(&bytes).context("invalid DPO handoff manifest")?;
+    let manifest: DpoManifest = json_object(&bytes).context("invalid DPO handoff manifest")?;
     ensure!(
         manifest.schema_version == VERSION && manifest.objective == "dpo",
         "preflight requires a supported DPO handoff"
@@ -145,9 +146,9 @@ fn load_manifest(pin: PinnedFile<'_>) -> Result<Manifest<DpoRights>> {
             && manifest.contract_version == CONTRACT_VERSION,
         "unsupported DPO record schema or behavioral contract version"
     );
-    manifest.rights.verify_permission()?;
+    manifest.rights.0.verify_permission()?;
     ensure!(
-        manifest.train.rows > 0 && manifest.validation.rows > 0,
+        manifest.train.0.rows > 0 && manifest.validation.0.rows > 0,
         "handoff requires nonempty train and validation partitions"
     );
     Ok(manifest)
@@ -193,6 +194,7 @@ fn load_admitted(
         let source: AdmittedPair<'_> =
             json_object(line.as_bytes()).context("invalid DPO source")?;
         let pair = source.validate(&validator)?;
+        verify_provenance(&pair.provenance)?;
         let Entry::Vacant(entry) = admitted.entry(pair.pair_id.clone()) else {
             bail!("duplicate pair ID in admitted DPO JSONL");
         };
@@ -241,6 +243,19 @@ impl AdmittedPair<'_> {
         );
         Ok(pair)
     }
+}
+
+fn verify_provenance(provenance: &Provenance) -> Result<()> {
+    // DPO v1 cannot bind the model and channel to reviewed DPO rights.
+    ensure!(
+        provenance.generator_kind != GeneratorKind::Teacher,
+        "teacher-origin DPO requires model-specific rights and approval evidence"
+    );
+    ensure!(
+        !provenance.generator_id.trim().is_empty(),
+        "DPO pair requires a nonblank generator ID"
+    );
+    Ok(())
 }
 
 impl PairReview {

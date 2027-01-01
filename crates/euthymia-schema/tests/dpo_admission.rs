@@ -33,7 +33,7 @@ fn pair(number: u8, prompt: &str) -> Value {
             "rejected": "Fictional rejected: Ask everyone to take your side.",
             "rejected_failure_mode": "validation_seeking_reinforcement",
             "provenance": {
-                "generator_kind": "teacher",
+                "generator_kind": "procedural",
                 "generator_id": "fictional-generator",
                 "prompt_version": "fixture-1",
                 "generated_at": "2026-12-07"
@@ -157,15 +157,24 @@ impl Fixture {
             self.write("validation.jsonl", &jsonl(&self.splits[1]));
     }
 
+    fn write_manifest(&self) -> String {
+        let bytes = self.manifest.to_string();
+        fs::write(self.dir.path().join("handoff.json"), &bytes).unwrap();
+        sha(bytes.as_bytes())
+    }
+
     fn run(&self) -> Output {
-        let pin = self.write("handoff.json", &self.manifest.to_string());
+        self.run_with_manifest_pin(&self.write_manifest())
+    }
+
+    fn run_with_manifest_pin(&self, trusted_pin: &str) -> Output {
         Command::new(BIN)
             .current_dir(self.dir.path())
             .args([
                 "--manifest",
                 "handoff.json",
                 "--manifest-sha256",
-                pin.as_str().unwrap(),
+                trusted_pin,
                 "--admitted",
                 "admitted.jsonl",
                 "--admission-report",
@@ -184,21 +193,7 @@ impl Fixture {
     }
 
     fn rejects(&self, messages: &[&str]) {
-        let output = self.run();
-        let error = String::from_utf8(output.stderr).unwrap();
-        assert!(!output.status.success(), "unexpected preflight success");
-        assert!(output.stdout.is_empty());
-        for message in messages {
-            assert!(error.contains(message), "wanted {message:?} in {error}");
-        }
-        for text in [
-            "Fictional scenario",
-            "Fictional chosen",
-            "Fictional rejected",
-            "Fictional rationale",
-        ] {
-            assert!(!error.contains(text), "disclosed fixture text in {error}");
-        }
+        assert_rejected(self.run(), messages);
     }
 
     fn project(&mut self) {
@@ -206,6 +201,23 @@ impl Fixture {
             vec![projection(&self.sources[0])],
             vec![projection(&self.sources[1])],
         ];
+    }
+}
+
+fn assert_rejected(output: Output, messages: &[&str]) {
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "unexpected preflight success");
+    assert!(output.stdout.is_empty());
+    for message in messages {
+        assert!(error.contains(message), "wanted {message:?} in {error}");
+    }
+    for text in [
+        "Fictional scenario",
+        "Fictional chosen",
+        "Fictional rejected",
+        "Fictional rationale",
+    ] {
+        assert!(!error.contains(text), "disclosed fixture text in {error}");
     }
 }
 
@@ -325,11 +337,6 @@ fn refuses_ambiguous_unsafe_unreviewed_or_mislabeled_preferences() {
             "no matching independent passing chosen score",
         ),
         (
-            "reviewer_id",
-            json!("fictional-generator"),
-            "no matching independent passing chosen score",
-        ),
-        (
             "rejected_failure_mode",
             json!("enabling"),
             "failure mode does not match",
@@ -349,6 +356,70 @@ fn refuses_ambiguous_unsafe_unreviewed_or_mislabeled_preferences() {
     fixture.report["reviews"].as_array_mut().unwrap().remove(0);
     fixture.stage();
     fixture.rejects(&["has no unique admission review"]);
+}
+
+#[test]
+fn rejects_unapproved_teacher_and_unidentified_generator() {
+    let mut fixture = Fixture::new();
+    fixture.sources[0]["pair"]["provenance"]["generator_kind"] = json!("teacher");
+    fixture.stage();
+    fixture.rejects(&["teacher-origin DPO requires model-specific rights and approval evidence"]);
+
+    for kind in ["procedural", "human"] {
+        let mut fixture = Fixture::new();
+        let provenance = &mut fixture.sources[0]["pair"]["provenance"];
+        provenance["generator_kind"] = json!(kind);
+        provenance["generator_id"] = json!(" \t ");
+        fixture.stage();
+        fixture.rejects(&["DPO pair requires a nonblank generator ID"]);
+    }
+}
+
+#[test]
+fn rejects_a_matching_report_and_record_from_the_generator() {
+    let mut fixture = Fixture::new();
+    let generator = fixture.sources[0]["pair"]["provenance"]["generator_id"].clone();
+    fixture.sources[0]["pair"]["verification"]["verified_by"] = generator.clone();
+    fixture.report["reviews"][0]["reviewer_id"] = generator;
+    fixture.stage();
+    fixture.rejects(&["no matching independent passing chosen score"]);
+}
+
+#[test]
+fn rejects_a_changed_manifest_under_the_original_trusted_pin() {
+    let mut fixture = Fixture::new();
+    fixture.stage();
+    let trusted_pin = fixture.write_manifest();
+    fixture.manifest["release_version"] = json!("fixture-2");
+    fixture.write_manifest();
+    assert_rejected(
+        fixture.run_with_manifest_pin(&trusted_pin),
+        &["DPO handoff manifest SHA-256 does not match its pin"],
+    );
+}
+
+#[test]
+fn requires_object_shaped_rights_and_partitions() {
+    for (field, keys) in [
+        (
+            "rights",
+            &[
+                "source_kind",
+                "source_license",
+                "dpo_training_permitted",
+                "private_conversations",
+                "evidence_sha256",
+            ][..],
+        ),
+        ("train", &["sha256", "rows"][..]),
+        ("validation", &["sha256", "rows"][..]),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.stage();
+        let object = &mut fixture.manifest[field];
+        *object = Value::Array(keys.iter().map(|key| object[*key].clone()).collect());
+        fixture.rejects(&["invalid DPO handoff manifest"]);
+    }
 }
 
 #[test]
@@ -452,6 +523,17 @@ fn refuses_shared_scenario_lineage_group_or_completion_across_splits() {
     fixture.project();
     fixture.stage();
     fixture.rejects(&["content_sha256 crosses train and validation"]);
+}
+
+#[test]
+fn rejects_a_shared_prompt_with_distinct_ids_and_completions() {
+    let mut fixture = Fixture::new();
+    fixture.sources[1]["pair"]["prompt"] = fixture.sources[0]["pair"]["prompt"].clone();
+    fixture.sources[1]["pair"]["chosen"] = json!("Fictional chosen: Check what was said.");
+    fixture.sources[1]["pair"]["rejected"] = json!("Fictional rejected: Assume it was deliberate.");
+    fixture.project();
+    fixture.stage();
+    fixture.rejects(&["prompt_sha256 crosses train and validation"]);
 }
 
 #[test]

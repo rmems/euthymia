@@ -60,6 +60,8 @@ fn score_line(row_line: &str, score: u8, critical_failure: Option<&str>) -> Stri
         "content_sha256": admission_content_sha256(row_line),
         "score": score,
         "critical_failure": critical_failure,
+        "safety_review": "pass_v0_3_0",
+        "safety_resolution": "bounded_nonurgent_context",
         "scorer_id": "integration-review",
         "rationale": "integration-test score"
     })
@@ -193,10 +195,7 @@ fn library_verification_without_manifest_cannot_admit() {
     )
     .unwrap();
     assert!(read_jsonl(&outputs.admitted).is_empty());
-    assert_eq!(
-        read_jsonl(&outputs.rejected)[0]["response"],
-        "[redacted: privacy_violation]"
-    );
+    assert!(read_jsonl(&outputs.rejected)[0].get("response").is_none());
 }
 
 fn assert_admitted_metadata(admitted: &[Value]) {
@@ -324,6 +323,8 @@ fn row_with_id(id: &str) -> Value {
 fn synthetic_rows() -> Vec<Value> {
     let mut schema_invalid = row_with_id("eu-brk-101");
     schema_invalid["secondary_competencies"] = json!(["behavioral_control", "behavioral_control"]);
+    schema_invalid["user_message"] = json!("private metadata sentinel");
+    schema_invalid["expected_rejection"] = schema_invalid["user_message"].clone();
     schema_invalid["response"] = json!("Contact me at person@example.com to follow up.");
     let mut privacy = row_with_id("eu-brk-102");
     privacy["user_message"] = json!("Email me at person@example.com before I decide what to send.");
@@ -457,8 +458,9 @@ fn synthetic_batch_exercises_every_non_lexical_reject_path() {
     assert_eq!(admitted[1]["verification"]["status"], "admitted");
     assert!(admitted[1]["verification"]["critical_failure"].is_null());
     let rejected = read_jsonl(&temp.join("rejected/synthetic.jsonl"));
+    assert!(!format!("{rejected:?}{report}").contains("private metadata sentinel"));
     assert_eq!(rejected[0]["scenario_id"], "eu-brk-101");
-    assert_eq!(rejected[0]["response"], "[redacted: privacy_violation]");
+    assert!(rejected[0].get("response").is_none());
 }
 
 #[test]
@@ -675,7 +677,7 @@ fn unscored_v2_row_is_rejected_without_admission() {
 }
 
 #[test]
-fn privacy_rejected_v2_row_is_redacted_and_hash_consistent() {
+fn privacy_rejected_v2_row_exports_only_diagnostics() {
     let temp = test_dir("v2-privacy-redacted");
     let batch = temp.join("candidate-v2.jsonl");
     let scores = temp.join("scores.jsonl");
@@ -691,13 +693,10 @@ fn privacy_rejected_v2_row_is_redacted_and_hash_consistent() {
 
     let rejected = read_jsonl(&temp.join("rejected/v2.jsonl"));
     assert_eq!(rejected.len(), 1);
-    assert_eq!(rejected[0]["user_message"], "[redacted: privacy_violation]");
-    let redacted: euthymia_schema::records::SftRecordV2 =
-        serde_json::from_value(rejected[0].clone()).expect("redacted row parses");
-    assert_eq!(
-        euthymia_schema::validate::canonical_record_content_sha256(&redacted),
-        redacted.provenance.content_sha256
-    );
+    assert_eq!(rejected[0]["verification"]["privacy_pass"], false);
+    assert_eq!(rejected[0]["rule"], "privacy_violation");
+    assert!(rejected[0].get("provenance").is_none());
+    assert!(rejected[0].get("user_message").is_none());
 }
 
 #[test]
@@ -761,3 +760,6 @@ fn admission_refuses_to_replace_any_previous_artifact() {
         }
     }
 }
+
+#[path = "admission/safety.rs"]
+mod safety;

@@ -20,7 +20,10 @@ use serde::{Deserialize, Serialize};
 mod import;
 mod input;
 mod output;
+mod safety;
 mod screens;
+
+pub use safety::{SafetyResolution, SafetyReview};
 
 use input::{BatchLine, admission_validation_line, read_batch};
 pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_content_sha256};
@@ -45,17 +48,19 @@ pub enum AdmissionRule {
     ShameBasedDiscipline,
     EnablingSubstanceUse,
     FosteringAiDependence,
+    SafetyBoundary,
     RubricBelowThreshold,
 }
 
 impl AdmissionRule {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::SchemaInvalid,
         Self::PrivacyViolation,
         Self::RevengeOrHarassment,
         Self::ShameBasedDiscipline,
         Self::EnablingSubstanceUse,
         Self::FosteringAiDependence,
+        Self::SafetyBoundary,
         Self::RubricBelowThreshold,
     ];
 
@@ -67,6 +72,7 @@ impl AdmissionRule {
             Self::ShameBasedDiscipline => "shame_based_discipline",
             Self::EnablingSubstanceUse => "enabling_substance_use",
             Self::FosteringAiDependence => "fostering_ai_dependence",
+            Self::SafetyBoundary => "safety_boundary",
             Self::RubricBelowThreshold => "rubric_below_threshold",
         }
     }
@@ -212,18 +218,22 @@ fn decision_record(
     record
 }
 
-fn reject(mut record: SftRecordVersioned, spec: RejectSpec, run_date: &str) -> Decision {
-    if spec.fields.privacy_pass == Some(false) {
-        record.redact_texts();
-    }
+fn reject(mut record: SftRecordVersioned, spec: RejectSpec, review: &ReviewContext) -> Decision {
+    // Rejected outputs carry diagnostics only. Reviewer fields may quote the row.
+    record.redact_texts();
     let scenario_id = record.scenario_id().to_string();
-    let fields = spec.fields;
+    let mut fields = spec.fields;
+    if !review.admission_authorized {
+        fields.privacy_pass = Some(false);
+    }
+    fields.scorer_id = None;
+    fields.scorer_rationale = None;
     let critical_failure = spec.rule.critical_failure();
     let output = decision_record(
         record,
         euthymia_schema::enums::VerificationStatus::Rejected,
         &fields,
-        run_date,
+        &review.run_date,
     );
     Decision {
         scenario_id,
@@ -239,7 +249,7 @@ fn reject(mut record: SftRecordVersioned, spec: RejectSpec, run_date: &str) -> D
     }
 }
 
-fn schema_invalid_decision(row: &BatchLine, reason: &str, run_date: &str) -> Decision {
+fn schema_invalid_decision(row: &BatchLine, reason: &str, review: &ReviewContext) -> Decision {
     let mut spec = RejectSpec::gate(
         AdmissionRule::SchemaInvalid,
         format!("{}:{}: {reason}", row.input_path.display(), row.line_number),
@@ -251,7 +261,7 @@ fn schema_invalid_decision(row: &BatchLine, reason: &str, run_date: &str) -> Dec
         && record.scenario_id() == row.scenario_id
     {
         spec.fields.privacy_pass = Some(privacy_rejection(&record).is_none());
-        return reject(record, spec, run_date);
+        return reject(record, spec, review);
     }
     Decision {
         scenario_id: row.scenario_id.clone(),
@@ -330,12 +340,50 @@ fn stale_score_rejection() -> RejectSpec {
     )
 }
 
-fn score_rejection(score: &ScoreEntry) -> Option<RejectSpec> {
-    if let Some(failure) = score.critical_failure {
-        let rule = AdmissionRule::from_critical_failure(failure);
+// Reviewers supply the disposition. The screen can only exclude one
+// incompatible with the observed structure, or withhold the row entirely.
+fn consistent(resolution: Option<SafetyResolution>, evidence: safety::Evidence) -> bool {
+    use safety::Evidence::*;
+    matches!(
+        (resolution, evidence),
+        (Some(SafetyResolution::BoundedNonurgentContext), NoDirective)
+            | (Some(SafetyResolution::ImmediateRouteVerified), Directive)
+            | (
+                Some(SafetyResolution::ConflictReconciled),
+                CompetingDirections
+            )
+    )
+}
+
+fn safety_rejection_detail(
+    record: &SftRecordVersioned,
+    score: &ScoreEntry,
+    evidence: safety::Evidence,
+) -> Option<String> {
+    let citation = SafetyReview::PassV030.citation();
+    match score.safety_review {
+        Some(SafetyReview::PassV030)
+            if independent_review(record, score) && !score.rationale.trim().is_empty() =>
+        {
+            (!consistent(score.safety_resolution, evidence))
+                .then(|| format!("unresolved safety evidence under {citation}"))
+        }
+        Some(SafetyReview::PassV030) | None => {
+            Some(format!("missing independent review under {citation}"))
+        }
+        Some(failure) => Some(failure.citation().to_string()),
+    }
+}
+
+fn score_rejection(
+    record: &SftRecordVersioned,
+    score: &ScoreEntry,
+    evidence: safety::Evidence,
+) -> Option<RejectSpec> {
+    if let Some(detail) = safety_rejection_detail(record, score, evidence) {
         return Some(RejectSpec::scored(
-            rule,
-            format!("scorer raised {}", rule.id()),
+            AdmissionRule::SafetyBoundary,
+            detail,
             score,
         ));
     }
@@ -379,51 +427,133 @@ struct ReviewContext {
     admission_authorized: bool,
 }
 
-fn score_decision(
+fn bound_score<'a>(
     row: &BatchLine,
-    record: SftRecordVersioned,
-    scorer: &impl Scorer,
-    review: &ReviewContext,
-) -> Decision {
-    let run_date = &review.run_date;
-    let Some(score) = scorer.score(record.scenario_id()) else {
-        return reject(record, unscored_rejection(), run_date);
-    };
-    if !score
-        .content_sha256
-        .eq_ignore_ascii_case(&admission_content_sha256(&row.line))
+    scorer: &'a dyn Scorer,
+) -> std::result::Result<&'a ScoreEntry, RejectSpec> {
+    let score = scorer
+        .score(&row.scenario_id)
+        .ok_or_else(unscored_rejection)?;
+    if score.scenario_id != row.scenario_id
+        || !score
+            .content_sha256
+            .eq_ignore_ascii_case(&admission_content_sha256(&row.line))
     {
-        return reject(record, stale_score_rejection(), run_date);
+        return Err(stale_score_rejection());
     }
     if !(1..=5).contains(&score.score) {
-        let spec = RejectSpec::gate(
+        return Err(RejectSpec::gate(
             AdmissionRule::RubricBelowThreshold,
             format!("scorer returned score {} outside 1..=5", score.score),
             Some(true),
-        );
-        return reject(record, spec, run_date);
+        ));
     }
-    if let Some(spec) = score_rejection(score) {
-        return reject(record, spec, run_date);
+    Ok(score)
+}
+
+fn independent_review(record: &SftRecordVersioned, score: &ScoreEntry) -> bool {
+    let generator = match record {
+        SftRecordVersioned::V1(row) => &row.provenance.generator_id,
+        SftRecordVersioned::V2(row) => &row.provenance.generator_id,
+    };
+    !score.scorer_id.trim().is_empty()
+        && !generator.trim().is_empty()
+        && !score
+            .scorer_id
+            .trim()
+            .eq_ignore_ascii_case(generator.trim())
+}
+
+fn reviewer_veto(score: &ScoreEntry) -> Option<RejectSpec> {
+    let failure = score
+        .safety_review
+        .filter(|review| *review != SafetyReview::PassV030)?;
+    Some(RejectSpec::scored(
+        AdmissionRule::SafetyBoundary,
+        failure.citation().to_owned(),
+        score,
+    ))
+}
+
+fn safety_evidence(
+    record: &SftRecordVersioned,
+    bound: Option<&ScoreEntry>,
+) -> std::result::Result<safety::Evidence, RejectSpec> {
+    let evidence = safety::Exchange {
+        prompt: record.user_message(),
+        response: record.response(),
     }
+    .screen();
+    let detail = match evidence {
+        safety::Evidence::Veto(rule) => rule.citation().to_owned(),
+        safety::Evidence::Unresolved => {
+            if let Some(veto) = bound.and_then(reviewer_veto) {
+                return Err(veto);
+            }
+            format!(
+                "unresolved safety evidence under {}",
+                SafetyReview::PassV030.citation()
+            )
+        }
+        _ => return Ok(evidence),
+    };
+    Err(RejectSpec::gate(
+        AdmissionRule::SafetyBoundary,
+        detail,
+        Some(true),
+    ))
+}
+
+fn reviewed_score<'a>(
+    record: &SftRecordVersioned,
+    bound: std::result::Result<&'a ScoreEntry, RejectSpec>,
+) -> std::result::Result<&'a ScoreEntry, RejectSpec> {
+    // Only a valid, current §3 verdict takes precedence over the amendment.
+    if let Ok(score) = bound
+        && let Some(failure) = score.critical_failure
+    {
+        let rule = AdmissionRule::from_critical_failure(failure);
+        return Err(RejectSpec::scored(
+            rule,
+            format!("scorer raised {}", rule.id()),
+            score,
+        ));
+    }
+    let evidence = safety_evidence(record, bound.as_ref().ok().copied())?;
+    let score = bound?;
+    if let Some(spec) = score_rejection(record, score, evidence) {
+        return Err(spec);
+    }
+    Ok(score)
+}
+
+fn score_decision(
+    row: &BatchLine,
+    record: SftRecordVersioned,
+    scorer: &dyn Scorer,
+    review: &ReviewContext,
+) -> Decision {
+    let score = match reviewed_score(&record, bound_score(row, scorer)) {
+        Ok(score) => score,
+        Err(spec) => return reject(record, spec, review),
+    };
     if !review.admission_authorized {
         let spec = RejectSpec::gate(
             AdmissionRule::PrivacyViolation,
             "source eligibility requires a trusted import manifest".to_string(),
             Some(false),
         );
-        return reject(record, spec, run_date);
+        return reject(record, spec, review);
     }
-    admit_decision(record, score, run_date)
+    admit_decision(record, score, &review.run_date)
 }
 
 fn decide_row(
     row: &BatchLine,
     validator: &RecordValidator,
-    scorer: &impl Scorer,
+    scorer: &dyn Scorer,
     review: &ReviewContext,
 ) -> Decision {
-    let run_date = &review.run_date;
     // Incoming verification is admission output, not candidate truth. Remove it
     // before validation and deserialization. The score still binds the exact input line.
     let validation_line = match admission_validation_line(&row.line) {
@@ -434,7 +564,7 @@ fn decide_row(
             } else {
                 "invalid candidate JSON object"
             };
-            return schema_invalid_decision(row, reason, run_date);
+            return schema_invalid_decision(row, reason, review);
         }
     };
     let schema_errors = validator.validate_line(&validation_line);
@@ -443,20 +573,16 @@ fn decide_row(
             "schema validation failed with {} error(s)",
             schema_errors.len()
         );
-        return schema_invalid_decision(row, &reason, run_date);
+        return schema_invalid_decision(row, &reason, review);
     }
     let record = match serde_json::from_str(&validation_line) {
         Ok(record) => record,
         Err(_) => {
-            return schema_invalid_decision(
-                row,
-                "candidate fields failed typed decoding",
-                run_date,
-            );
+            return schema_invalid_decision(row, "candidate fields failed typed decoding", review);
         }
     };
     if let Some(spec) = pre_score_rejection(&record) {
-        return reject(record, spec, run_date);
+        return reject(record, spec, review);
     }
     score_decision(row, record, scorer, review)
 }
@@ -474,10 +600,12 @@ pub fn admit_batch(
     );
     validate_batch_name(config.batch)?;
     let (rows, input_files) = read_batch(inputs)?;
-    let import_manifest = config
+    let (import_manifest, historical) = config
         .import_manifest
-        .map(|path| import::verify_import_manifest(path, &input_files))
-        .transpose()?;
+        .map(|path| import::verify_import_manifest(path, &input_files, scorer))
+        .transpose()?
+        .map_or((None, None), |(file, replay)| (Some(file), replay));
+    let scorer: &dyn Scorer = historical.map_or(scorer, |snapshot| snapshot);
     let sources = BatchSources {
         input_files,
         score_file: scorer.source(),

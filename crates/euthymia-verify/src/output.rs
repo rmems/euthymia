@@ -46,6 +46,7 @@ pub struct AdmissionReport {
     pub pipeline_version: String,
     pub schema_versions: Vec<u32>,
     pub contract_version: String,
+    pub safety_policy: &'static str,
     pub contract_sections_declared: Vec<String>,
     pub contract_sections_evaluated: Vec<String>,
     pub input_files: Vec<InputFileReport>,
@@ -84,7 +85,7 @@ fn contract_sections() -> Vec<String> {
     .collect()
 }
 
-fn encode_jsonl(records: &[SftRecordVersioned]) -> Result<String> {
+fn encode_jsonl(records: &[impl Serialize]) -> Result<String> {
     let mut out = String::new();
     for record in records {
         out.push_str(&serde_json::to_string(record)?);
@@ -93,9 +94,19 @@ fn encode_jsonl(records: &[SftRecordVersioned]) -> Result<String> {
     Ok(out)
 }
 
+// Never serialize a rejected candidate. In particular, typed decoding
+// can succeed even if the schema rejected its free-form metadata.
+#[derive(Serialize)]
+struct RejectionDiagnostic {
+    schema_version: u32,
+    scenario_id: String,
+    rule: Option<AdmissionRule>,
+    verification: euthymia_schema::records::VerificationResult,
+}
+
 struct BatchOutcome {
     admitted: Vec<SftRecordVersioned>,
-    rejected: Vec<SftRecordVersioned>,
+    rejected: Vec<RejectionDiagnostic>,
     rows: BTreeMap<String, RowVerdict>,
     counts: AdmissionCounts,
     schema_versions: BTreeSet<u32>,
@@ -140,7 +151,7 @@ fn empty_rule_counts() -> BTreeMap<String, usize> {
 
 struct DecisionAccumulators {
     admitted: Vec<SftRecordVersioned>,
-    rejected: Vec<SftRecordVersioned>,
+    rejected: Vec<RejectionDiagnostic>,
     rows: BTreeMap<String, RowVerdict>,
     per_rule: BTreeMap<String, usize>,
     admitted_count: usize,
@@ -186,16 +197,26 @@ fn accumulate_decision(
                     .entry(rule.id().to_string())
                     .or_insert(0) += 1;
             });
-            accumulators.rejected.extend(decision.record.take());
+            if let Some(record) = decision.record.take() {
+                accumulators.rejected.push(RejectionDiagnostic {
+                    schema_version: record.schema_version(),
+                    scenario_id: decision.scenario_id.clone(),
+                    rule: decision.rule,
+                    verification: record
+                        .verification()
+                        .context("missing rejection verdict")?
+                        .clone(),
+                });
+            }
         }
     }
     let scenario_id = decision.scenario_id.clone();
     ensure!(
         accumulators
             .rows
-            .insert(scenario_id.clone(), row_verdict(decision, output_written))
+            .insert(scenario_id, row_verdict(decision, output_written))
             .is_none(),
-        "duplicate admission report row for {scenario_id}"
+        "duplicate admission report row"
     );
     Ok(())
 }
@@ -241,6 +262,7 @@ fn build_report(
         pipeline_version: format!("euthymia-admit {PIPELINE_VERSION}"),
         schema_versions: outcome.schema_versions.iter().copied().collect(),
         contract_version: CONTRACT_VERSION.to_string(),
+        safety_policy: super::SafetyReview::PassV030.citation(),
         contract_sections_declared: contract_sections(),
         contract_sections_evaluated: contract_sections()
             .into_iter()

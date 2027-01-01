@@ -241,24 +241,40 @@ pub(crate) fn scan_pinned_rows(
     let file = File::open(pinned.path).with_context(|| format!("open {label}"))?;
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
-    let mut line = String::new();
+    let mut line = Vec::new();
     let mut line_number = 0;
-    let mut row_count = 0;
+    let mut checked_rows = Ok(0);
     while reader
-        .read_line(&mut line)
+        .read_until(b'\n', &mut line)
         .with_context(|| format!("read {label} line {}", line_number + 1))?
         != 0
     {
         line_number += 1;
-        digest.update(line.as_bytes());
-        if !is_blank(&line) {
-            check_row(&line).with_context(|| format!("{label} line {line_number}"))?;
-            row_count += 1;
-        }
+        digest.update(&line);
+        // Keep hashing the same stream after the first row error. Report that
+        // error only if the partition bytes match the handoff pin.
+        checked_rows = checked_rows.and_then(|count| {
+            check_partition_line(&line, &is_blank, &mut check_row)
+                .with_context(|| format!("{label} line {line_number}"))
+                .map(|checked| count + usize::from(checked))
+        });
         line.clear();
     }
     check_digest(label, pinned.sha256, &digest.finalize()[..])?;
-    Ok(row_count)
+    checked_rows
+}
+
+fn check_partition_line(
+    line: &[u8],
+    is_blank: &impl Fn(&str) -> bool,
+    check_row: &mut impl FnMut(&str) -> Result<()>,
+) -> Result<bool> {
+    let line = std::str::from_utf8(line).context("invalid UTF-8 in partition row")?;
+    if is_blank(line) {
+        return Ok(false);
+    }
+    check_row(line)?;
+    Ok(true)
 }
 
 fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<()> {

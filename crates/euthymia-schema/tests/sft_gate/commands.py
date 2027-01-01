@@ -7,6 +7,7 @@ import signal
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import TestCase
 from unittest.mock import patch
 
 from agoge_forger.artifacts.safetensors_io import write_artifact_index
@@ -120,6 +121,13 @@ def check_command(command, manifest, args):
     assert len(consumed) == 1 and not consumed[0].exists()
 
 
+def expect_invalid_path(root, name, message):
+    with TestCase().assertRaisesRegex(ValueError, message):
+        agoge_train.training_directories(
+            SimpleNamespace(output_dir=root, run_name=name)
+        )
+
+
 def check_output_paths():
     Path("runs").mkdir()
     Path("run-alias").symlink_to(Path("runs").resolve(), target_is_directory=True)
@@ -131,35 +139,18 @@ def check_output_paths():
         ("run-alias/first", "telemetry"),
         (".", "runs"),
     ]:
-        try:
-            agoge_train.training_directories(
-                SimpleNamespace(output_dir=root, run_name=name)
-            )
-        except ValueError as error:
-            assert "must be disjoint" in str(error)
-        else:
-            raise AssertionError("adapter output overlaps native run metadata")
+        expect_invalid_path(root, name, "must be disjoint")
     for name in ("../sibling", "first/telemetry", "/absolute", ".", "..", ""):
-        try:
-            agoge_train.training_directories(
-                SimpleNamespace(output_dir="adapters", run_name=name)
-            )
-        except ValueError as error:
-            assert "single directory name" in str(error)
-        else:
-            raise AssertionError("run name escaped its reserved metadata directory")
+        expect_invalid_path("adapters", name, "single directory name")
     assert not list(Path("runs").iterdir())
+
     bundle = Path("existing-adapter")
     bundle.mkdir()
     index = bundle / "artifact_index.json"
     index.write_bytes(b"indexed bundle")
-    nested = SimpleNamespace(output_dir=str(bundle / "nested"), run_name="trial")
-    try:
-        agoge_train.training_directories(nested)
-    except ValueError as error:
-        assert "inside an existing adapter bundle" in str(error)
-    else:
-        raise AssertionError("accepted a destination beneath an indexed bundle")
+    expect_invalid_path(
+        str(bundle / "nested"), "trial", "inside an existing adapter bundle"
+    )
     assert list(bundle.iterdir()) == [index]
 
 

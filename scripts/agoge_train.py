@@ -67,7 +67,7 @@ def require_unbundled_destination(path: Path) -> None:
 
 def training_directories(cfg) -> tuple[Path, Path]:
     name = Path(cfg.run_name)
-    if not name.name or name.name != cfg.run_name or name.name == "..":
+    if name.name in ("", "..") or name.name != cfg.run_name:
         raise ValueError("A guarded run name must be a single directory name")
     metadata_root = Path("runs").resolve()
     # Keep the leaf unresolved: even a dangling metadata symlink must block mkdir.

@@ -81,6 +81,22 @@ cargo run -p euthymia-generate -- procedural \
   --batch-id batch-000001
 ```
 
+## Multi-turn dialogue lane
+
+Fictional multi-turn trajectories are a separate versioned record family
+(`schemas/dialogue_record.v1.json`) with branches, session order,
+consent-aware retention, offline memory-operation fixtures, and
+authorized-prefix scored turns. Existing SFT v1/v2 records are unchanged. See
+[docs/multi-turn-dialogues.md](docs/multi-turn-dialogues.md) for the schema,
+fixtures, verification rules, and Agoge-Forger projection.
+
+```sh
+cargo run -p euthymia-schema --bin euthymia-validate -- dialogue \
+  crates/euthymia-schema/tests/fixtures/valid_dialogue.jsonl
+cargo run -p euthymia-verify --bin euthymia-verify-dialogue -- \
+  crates/euthymia-verify/tests/fixtures/dialogue.v1.jsonl
+```
+
 ## Verification and admission
 
 The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.

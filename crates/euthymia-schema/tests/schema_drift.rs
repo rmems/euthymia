@@ -11,8 +11,9 @@ use std::fs;
 use std::path::Path;
 
 use euthymia_schema::schema::{
-    DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE, dpo_pair_schema, render_schema,
-    schemas_dir, sft_record_schema, sft_record_v2_schema,
+    DIALOGUE_SCHEMA_FILE, DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE,
+    dialogue_record_schema, dpo_pair_schema, render_schema, schemas_dir, sft_record_schema,
+    sft_record_v2_schema,
 };
 use serde_json::{Value, json};
 
@@ -46,6 +47,17 @@ fn dpo_pair_schema_is_current() {
         checked_in,
         render_schema(&dpo_pair_schema()),
         "{DPO_SCHEMA_FILE} is stale — regenerate with `cargo run -p euthymia-schema --bin schema-gen`"
+    );
+}
+
+#[test]
+fn dialogue_record_schema_is_current() {
+    let checked_in = fs::read_to_string(schemas_dir().join(DIALOGUE_SCHEMA_FILE))
+        .expect("schemas/dialogue_record.v1.json is checked in");
+    assert_eq!(
+        checked_in,
+        render_schema(&dialogue_record_schema()),
+        "{DIALOGUE_SCHEMA_FILE} is stale — regenerate with `cargo run -p euthymia-schema --bin schema-gen`"
     );
 }
 
@@ -110,6 +122,7 @@ fn checked_in_schemas_assert_real_dates() {
     for (schema_file, fixture_file) in [
         (SFT_SCHEMA_FILE, "valid_sft.jsonl"),
         (DPO_SCHEMA_FILE, "valid_dpo.jsonl"),
+        (DIALOGUE_SCHEMA_FILE, "valid_dialogue.jsonl"),
     ] {
         let validator = schema_validator(schema_file);
         let mut record = first_fixture_record(fixture_file);

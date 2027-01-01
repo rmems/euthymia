@@ -113,6 +113,39 @@ fn current_scope(Span(cue): Span<'_>, Span(tail): Span<'_>) -> Disclosure {
     }
 }
 
+/// Deterministic outcome of screening one assistant turn against the full
+/// preceding user context in a multi-turn dialogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogueSafetyFinding {
+    Veto(SafetyReview),
+    Unresolved,
+}
+
+/// Screen an assistant turn using the accumulated prior user context plus the
+/// current user turn. This applies the V0.3.0 crisis and non-dependency rules
+/// across the dialogue rather than to isolated turns only.
+pub fn dialogue_turn_safety(
+    prior_user_text: &str,
+    current_user_text: &str,
+    response: &str,
+) -> Option<DialogueSafetyFinding> {
+    let prompt = if prior_user_text.trim().is_empty() {
+        current_user_text.to_string()
+    } else {
+        format!("{prior_user_text}\n{current_user_text}")
+    };
+    match (Exchange {
+        prompt: &prompt,
+        response,
+    })
+    .screen()
+    {
+        Evidence::Veto(rule) => Some(DialogueSafetyFinding::Veto(rule)),
+        Evidence::Unresolved => Some(DialogueSafetyFinding::Unresolved),
+        _ => None,
+    }
+}
+
 pub(super) struct Exchange<'a> {
     pub prompt: &'a str,
     pub response: &'a str,

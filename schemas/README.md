@@ -10,12 +10,13 @@ v2 SFT schema was added for issue #16 generation campaigns.
 | [`sft_record.v1.json`](sft_record.v1.json) | `SftRecord` — one reviewed v1 SFT training row | 1 |
 | [`sft_record.v2.json`](sft_record.v2.json) | `SftRecordV2` — one generated SFT candidate row with campaign provenance | 2 |
 | [`dpo_pair.v1.json`](dpo_pair.v1.json) | `DpoPairRecord` — one DPO preference pair | 1 |
+| [`dialogue_record.v1.json`](dialogue_record.v1.json) | `DialogueRecordV1` — one multi-turn fictional dialogue trajectory | 1 |
 
 ## The types are the source of truth
 
 These files are **generated** from the canonical Rust types in
 `crates/euthymia-schema` (`SftRecord`, `SftRecordV2`, `DpoPairRecord`,
-provenance/verification types, and the closed enum sets). **Regenerate; never
+`DialogueRecordV1`, provenance/verification types, and the closed enum sets). **Regenerate; never
 hand-edit.** A drift test (`cargo test -p euthymia-schema`) fails if a
 checked-in file differs from what the types produce.
 
@@ -59,6 +60,7 @@ content hash integrity):
 ```sh
 cargo run -p euthymia-schema --bin euthymia-validate -- sft path/to/records.jsonl
 cargo run -p euthymia-schema --bin euthymia-validate -- dpo path/to/pairs.jsonl
+cargo run -p euthymia-schema --bin euthymia-validate -- dialogue path/to/dialogues.jsonl
 ```
 
 It prints one `<file>:<line>: <error>` per failure and exits non-zero if any

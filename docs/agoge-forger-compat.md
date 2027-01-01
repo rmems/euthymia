@@ -82,3 +82,34 @@ artifacts and external evidence.
 Unresolved rights, unresolved revision/provider evidence, fallback or mixed
 model output, missing timestamps, hash mismatches, duplicate/conflicting
 content, and raw pending rows fail closed before any training projection.
+
+
+## Multi-turn dialogue projection
+
+Multi-turn rows use `schemas/dialogue_record.v1.json` and remain a separate
+record family from single-turn SFT v1/v2 rows. Do not flatten an entire
+trajectory into one training row. Project only each `scored_turns` entry:
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": "<authorized prefix user content>"},
+    {"role": "assistant", "content": "<authorized prefix assistant content>"},
+    {"role": "assistant", "content": "<exact target_event_id content>"}
+  ]
+}
+```
+
+Use `euthymia_verify::dialogue::render_scored_turn` to render the prefix and
+target; it fails closed when `authorized_prefix_event_ids` is not the exact
+earlier branch history. Never include later events, sibling-branch events,
+scores, assertions, or rejected alternatives in the rendered prefix.
+
+Bind each projected row in the handoff manifest with `schema_version`,
+`dialogue_id`, `lineage_id`, `branch_id`, `target_event_id`,
+`authorized_prefix_event_ids`, `provenance.content_sha256`,
+`provenance.run_id`, and the admitted-file SHA-256. Keep fork branches and
+later sessions in the same lineage group; do not score the same shared prefix
+target more than once. Only independently verified rows may be projected; raw
+candidates and labeled negative fixtures are never projected. Final assembly
+and dataset handoff remain in the existing dataset-assembly lane.

@@ -17,13 +17,14 @@ use euthymia_schema::validator::{RecordKind, RecordValidator};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod dialogue;
 mod import;
 mod input;
 mod output;
 mod safety;
 mod screens;
 
-pub use safety::{SafetyResolution, SafetyReview};
+pub use safety::{DialogueSafetyFinding, SafetyResolution, SafetyReview};
 
 use input::{BatchLine, admission_validation_line, read_batch};
 pub use input::{FileScorer, InputFileReport, ScoreEntry, Scorer, admission_content_sha256};

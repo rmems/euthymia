@@ -10,6 +10,9 @@ v2 SFT schema was added for issue #16 generation campaigns.
 | [`sft_record.v1.json`](sft_record.v1.json) | `SftRecord` — one reviewed v1 SFT training row | 1 |
 | [`sft_record.v2.json`](sft_record.v2.json) | `SftRecordV2` — one generated SFT candidate row with campaign provenance | 2 |
 | [`dpo_pair.v1.json`](dpo_pair.v1.json) | `DpoPairRecord` — one DPO preference pair | 1 |
+| [`corpus_manifest.v1.json`](corpus_manifest.v1.json) | `DocumentManifest` — CPT psychology corpus document manifest | 1 |
+| [`cpt_handoff.v1.json`](cpt_handoff.v1.json) | `CptHandoff` — immutable CPT document handoff | 1 |
+| [`corpus_validation_report.v1.json`](corpus_validation_report.v1.json) | `ValidationReport` — reproducible offline validation report | 1 |
 
 ## The types are the source of truth
 
@@ -23,6 +26,13 @@ Regenerate after changing any type in `crates/euthymia-schema/src/`:
 
 ```sh
 cargo run -p euthymia-schema --bin schema-gen
+```
+
+The CPT corpus manifest, handoff, and validation-report schemas are generated
+from `crates/euthymia-corpus`:
+
+```sh
+cargo run -p euthymia-corpus --bin corpus-schema-gen
 ```
 
 ## Versioning

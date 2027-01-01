@@ -1,0 +1,194 @@
+{
+  "schema": "euthymia-corpus-manifest-v1",
+  "schema_version": 1,
+  "corpus_id": "euthymia-cpt-fixture-zero",
+  "tokenizer": {
+    "name": "euthymia-whitespace",
+    "revision": "v1"
+  },
+  "exclusions": [],
+  "coverage_gaps": [],
+  "documents": [
+    {
+      "document_id": "doc-impulse-retrieval",
+      "source_work_id": "work-impulse",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-impulse",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "retrieval_only",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "fbdb5f1895711c50342807f0264232f74173156e0407ac12fceab44bb4fcac0a",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "cdb3599b05082aaa6063fd12ea40e0696c1a6f74b7bf48cac3c30be165370ec4",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "verified",
+          "reviewer": "fact-reviewer",
+          "evidence_sha256": "7240624664f67277ab0f93990b57f09eb2880f738e0150b3eab8831789176dc9"
+        },
+        "independent_review": {
+          "status": "verified",
+          "reviewer": "independent-reviewer",
+          "evidence_sha256": "2733cfe1610bad32e9bd811a0605ef9acc595813e0eb87f8d7088ca6a366123a"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "c4aa25190c68d78caa047dbbcdba7148cb62e6f737ab1b3acdcde69f92a749c3"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "attention_executive_impulse_control",
+      "split": "retrieval",
+      "content_path": "content/impulse-pause.txt",
+      "normalized_content_sha256": "afe1a670b3feb6f7423def756eef1d11f390ae0d056414637eab608a50eba2b5",
+      "token_count": 25,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-quarantined-rights",
+      "source_work_id": "work-motivation",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-motivation",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "unassessed",
+        "redistribution": "unknown",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "2e746b62155df2fbbb51addf830578b678a9d720a9be143e733b5a43f461ac8a",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "717722bf56e791d787c03563b203e73a0b032b25d5d771af68bde232f98604e9",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "pending"
+        },
+        "independent_review": {
+          "status": "pending"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "quarantined",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "3cfd2d5bf396c5f481e187662ad26496185cd1d0d2a057d8d76262082faf98a2"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ],
+        "quarantine_reasons": [
+          "unknown_rights"
+        ]
+      },
+      "domain": "motivation_values_behavior_change",
+      "split": "cpt_train",
+      "content_path": "content/if-then-plan.txt",
+      "normalized_content_sha256": "5e5fe6daffe00eb7ed6bff58e1c788f8b5c718ab67db2da7b98b716b4060d5c4",
+      "token_count": 26,
+      "loss_bearing_tokens": 0
+    },
+    {
+      "document_id": "doc-pending",
+      "source_work_id": "work-social",
+      "source_revision": "source-rev-1",
+      "section": "section-1",
+      "source_family": "family-social",
+      "material_type": "original_teaching",
+      "origin": {
+        "kind": "original"
+      },
+      "lineage": [],
+      "rights": {
+        "allowed_use": "cpt_training",
+        "redistribution": "allowed",
+        "basis": "fixture permission statement recorded for offline testing only",
+        "evidence_sha256": "2083bd8e826be1b8a3a07783ea53507ea1661afe7e1225012c4e1e7112097ff6",
+        "revision": "rights-rev-1"
+      },
+      "evidence": {
+        "evidence_sha256": "ce37fc6f8ab7f248cb68fa398d80aa7b94cccfafc69e8f49669bfc8e4c62531d",
+        "revision": "evidence-rev-1",
+        "source_fact_check": {
+          "status": "pending"
+        },
+        "independent_review": {
+          "status": "pending"
+        },
+        "professional_review": {
+          "required": false,
+          "status": "pending"
+        }
+      },
+      "verification": {
+        "status": "pending",
+        "findings": [
+          {
+            "statement": "Fixture statement checked against the declared source text.",
+            "evidence_sha256": "be9b89e464303ab678d4c2e70a8048bfe09ac93809fa25a5ae3d7bdb1de1b1a6"
+          }
+        ],
+        "limitations": [
+          {
+            "statement": "Offline fixture only; it is not a production psychology source."
+          }
+        ],
+        "hypotheses": [
+          {
+            "statement": "A hypothesis must remain separate from a verified finding."
+          }
+        ]
+      },
+      "domain": "social_psychology_relationships",
+      "split": "cpt_train",
+      "content_path": "content/attribution-situation.txt",
+      "normalized_content_sha256": "cf18ff88d5815285a0592ea85552680e3be20fd064f68fe3d1d1fdf19c5ec8ec",
+      "token_count": 19,
+      "loss_bearing_tokens": 0
+    }
+  ]
+}

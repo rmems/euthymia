@@ -1,0 +1,1 @@
+{"scenario_id":"eu-brk-001","user_message":"My partner is upset.","response":"Name the feeling before choosing the next step."}

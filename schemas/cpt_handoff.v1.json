@@ -1,0 +1,689 @@
+{
+  "$defs": {
+    "AllowedUse": {
+      "enum": [
+        "cpt_training",
+        "retrieval_only",
+        "development_only",
+        "evaluation_only",
+        "prohibited",
+        "unassessed"
+      ],
+      "type": "string"
+    },
+    "CoverageGap": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        }
+      },
+      "required": [
+        "domain",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "DocumentEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": "string"
+        },
+        "independent_review": {
+          "$ref": "#/$defs/ReviewCheck"
+        },
+        "professional_review": {
+          "$ref": "#/$defs/ProfessionalReview"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "source_fact_check": {
+          "$ref": "#/$defs/ReviewCheck"
+        }
+      },
+      "required": [
+        "evidence_sha256",
+        "revision",
+        "source_fact_check",
+        "independent_review",
+        "professional_review"
+      ],
+      "type": "object"
+    },
+    "DocumentProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "evidence": {
+          "$ref": "#/$defs/DocumentEvidence"
+        },
+        "lineage": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "material_type": {
+          "$ref": "#/$defs/MaterialType"
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "parent_document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rights": {
+          "$ref": "#/$defs/Rights"
+        },
+        "section": {
+          "type": "string"
+        },
+        "source_family": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "source_work_id": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/Split"
+        },
+        "verification": {
+          "$ref": "#/$defs/DocumentVerification"
+        }
+      },
+      "required": [
+        "document_id",
+        "source_work_id",
+        "source_revision",
+        "section",
+        "source_family",
+        "material_type",
+        "origin",
+        "lineage",
+        "domain",
+        "split",
+        "rights",
+        "evidence",
+        "verification"
+      ],
+      "type": "object"
+    },
+    "DocumentVerification": {
+      "additionalProperties": false,
+      "properties": {
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "hypotheses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "limitations": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Statement"
+          },
+          "type": "array"
+        },
+        "quarantine_reasons": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/QuarantineReason"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/VerificationStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "Domain": {
+      "enum": [
+        "emotion_regulation_affective_science",
+        "cognitive_psychology_interpretation",
+        "attention_executive_impulse_control",
+        "interpersonal_communication_boundaries",
+        "rumination_tolerance_of_uncertainty",
+        "motivation_values_behavior_change",
+        "resilience_grief_recovery",
+        "social_psychology_relationships",
+        "human_ai_interaction_dependence",
+        "serious_risk_professional_limits"
+      ],
+      "type": "string"
+    },
+    "DomainWeight": {
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "share_ppm": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "domain",
+        "token_count",
+        "loss_bearing_tokens",
+        "share_ppm"
+      ],
+      "type": "object"
+    },
+    "ExclusionReason": {
+      "enum": [
+        "quarantined",
+        "verification_pending",
+        "use_not_cpt_training",
+        "redistribution_not_allowed",
+        "split_not_cpt_training",
+        "rights_revoked",
+        "rights_denied",
+        "forbidden_material",
+        "not_selected",
+        "overlap_review",
+        "other"
+      ],
+      "type": "string"
+    },
+    "ExclusionRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/ExclusionReason"
+        },
+        "source_work_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "HandoffDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "line": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "normalized_content_sha256": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "source_family": {
+          "type": "string"
+        },
+        "source_work_id": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/Split"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_end": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_start": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document_id",
+        "line",
+        "token_start",
+        "token_end",
+        "token_count",
+        "loss_bearing_tokens",
+        "domain",
+        "split",
+        "source_work_id",
+        "section",
+        "source_family",
+        "normalized_content_sha256"
+      ],
+      "type": "object"
+    },
+    "HandoffFile": {
+      "additionalProperties": false,
+      "properties": {
+        "byte_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "document_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "format": {
+          "type": "string"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/Split"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "format",
+        "sha256",
+        "byte_count",
+        "document_count",
+        "token_count",
+        "loss_bearing_tokens",
+        "split"
+      ],
+      "type": "object"
+    },
+    "MaterialType": {
+      "enum": [
+        "original_teaching",
+        "reviewed_permissioned_document",
+        "synthetic_teaching",
+        "chat_transcript",
+        "personal_record",
+        "training_answer",
+        "rejected_preference_text",
+        "diagnostic_fixture",
+        "benchmark_derivative"
+      ],
+      "type": "string"
+    },
+    "Origin": {
+      "additionalProperties": false,
+      "properties": {
+        "generator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/OriginKind"
+        },
+        "route": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "OriginKind": {
+      "enum": [
+        "original",
+        "synthetic",
+        "derived"
+      ],
+      "type": "string"
+    },
+    "ProfessionalReview": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/ReviewStatus"
+        }
+      },
+      "required": [
+        "required",
+        "status"
+      ],
+      "type": "object"
+    },
+    "QuarantineReason": {
+      "enum": [
+        "unknown_rights",
+        "unsupported_clinical_claims",
+        "self_graded_draft",
+        "conflicting_permissions",
+        "overlap_review",
+        "missing_evidence",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Redistribution": {
+      "enum": [
+        "allowed",
+        "denied",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "ReviewCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/ReviewStatus"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "ReviewStatus": {
+      "enum": [
+        "verified",
+        "pending",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "Rights": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_use": {
+          "$ref": "#/$defs/AllowedUse"
+        },
+        "basis": {
+          "type": "string"
+        },
+        "evidence_sha256": {
+          "type": "string"
+        },
+        "redistribution": {
+          "$ref": "#/$defs/Redistribution"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_use",
+        "redistribution",
+        "basis",
+        "evidence_sha256",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "Split": {
+      "enum": [
+        "cpt_train",
+        "retrieval",
+        "development",
+        "sealed_evaluation",
+        "excluded"
+      ],
+      "type": "string"
+    },
+    "Statement": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statement": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "statement"
+      ],
+      "type": "object"
+    },
+    "TokenizerRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "VerificationStatus": {
+      "enum": [
+        "verified",
+        "pending",
+        "quarantined"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://github.com/rmems/euthymia/blob/main/schemas/cpt_handoff.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "corpus_id": {
+      "type": "string"
+    },
+    "coverage_gaps": {
+      "items": {
+        "$ref": "#/$defs/CoverageGap"
+      },
+      "type": "array"
+    },
+    "documents": {
+      "items": {
+        "$ref": "#/$defs/HandoffDocument"
+      },
+      "type": "array"
+    },
+    "exclusions": {
+      "items": {
+        "$ref": "#/$defs/ExclusionRecord"
+      },
+      "type": "array"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/HandoffFile"
+      },
+      "type": "array"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "manifest_sha256": {
+      "type": "string"
+    },
+    "objective": {
+      "type": "string"
+    },
+    "provenance": {
+      "items": {
+        "$ref": "#/$defs/DocumentProvenance"
+      },
+      "type": "array"
+    },
+    "release_version": {
+      "type": "string"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "source_weights": {
+      "items": {
+        "$ref": "#/$defs/DomainWeight"
+      },
+      "type": "array"
+    },
+    "tokenizer": {
+      "$ref": "#/$defs/TokenizerRevision"
+    },
+    "total_documents": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "total_loss_bearing_tokens": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "total_token_count": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "schema_version",
+    "objective",
+    "corpus_id",
+    "release_version",
+    "manifest_sha256",
+    "tokenizer",
+    "files",
+    "documents",
+    "source_weights",
+    "provenance",
+    "exclusions",
+    "coverage_gaps",
+    "total_documents",
+    "total_token_count",
+    "total_loss_bearing_tokens",
+    "limitations"
+  ],
+  "title": "CptHandoff",
+  "type": "object"
+}

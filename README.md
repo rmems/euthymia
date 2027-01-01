@@ -81,6 +81,22 @@ cargo run -p euthymia-generate -- procedural \
   --batch-id batch-000001
 ```
 
+## Psychology CPT corpus (offline)
+
+`euthymia-corpus` provides the deterministic document manifest, validator,
+immutable CPT document handoff, and replay/tamper verification for the optional
+psychology corpus extension. It is separate from SFT/DPO handoffs and the
+sealed benchmark, contains no SFT or preference rows, and reports zero eligible
+tokens when evidence is absent. See
+[docs/psychology-corpus.md](docs/psychology-corpus.md) for the manifest
+contract, quarantine and overlap rules, handoff format, and offline fixture
+commands.
+
+```sh
+cargo run -p euthymia-corpus --bin euthymia-corpus -- validate  \
+  --manifest crates/euthymia-corpus/tests/fixtures/valid.json
+```
+
 ## Verification and admission
 
 The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.

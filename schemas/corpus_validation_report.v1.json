@@ -1,0 +1,419 @@
+{
+  "$defs": {
+    "CoverageGap": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        }
+      },
+      "required": [
+        "domain",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "DocumentReport": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "normalized_content_sha256": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/Split"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document_id",
+        "split",
+        "domain",
+        "eligible",
+        "token_count",
+        "loss_bearing_tokens",
+        "normalized_content_sha256"
+      ],
+      "type": "object"
+    },
+    "Domain": {
+      "enum": [
+        "emotion_regulation_affective_science",
+        "cognitive_psychology_interpretation",
+        "attention_executive_impulse_control",
+        "interpersonal_communication_boundaries",
+        "rumination_tolerance_of_uncertainty",
+        "motivation_values_behavior_change",
+        "resilience_grief_recovery",
+        "social_psychology_relationships",
+        "human_ai_interaction_dependence",
+        "serious_risk_professional_limits"
+      ],
+      "type": "string"
+    },
+    "DomainWeight": {
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "share_ppm": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "domain",
+        "token_count",
+        "loss_bearing_tokens",
+        "share_ppm"
+      ],
+      "type": "object"
+    },
+    "EligibleSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "by_domain": {
+          "items": {
+            "$ref": "#/$defs/DomainWeight"
+          },
+          "type": "array"
+        },
+        "document_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loss_bearing_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document_count",
+        "token_count",
+        "loss_bearing_tokens",
+        "by_domain"
+      ],
+      "type": "object"
+    },
+    "ExclusionReason": {
+      "enum": [
+        "quarantined",
+        "verification_pending",
+        "use_not_cpt_training",
+        "redistribution_not_allowed",
+        "split_not_cpt_training",
+        "rights_revoked",
+        "rights_denied",
+        "forbidden_material",
+        "not_selected",
+        "overlap_review",
+        "other"
+      ],
+      "type": "string"
+    },
+    "ExclusionRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/ExclusionReason"
+        },
+        "source_work_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "OverlapFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "cross_split": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "jaccard_bps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/OverlapKind"
+        },
+        "left_document_id": {
+          "type": "string"
+        },
+        "right_document_id": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/OverlapSeverity"
+        }
+      },
+      "required": [
+        "kind",
+        "severity",
+        "left_document_id",
+        "right_document_id",
+        "cross_split",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "OverlapKind": {
+      "enum": [
+        "exact_digest",
+        "source_family",
+        "source_lineage",
+        "semantic_similarity",
+        "semantic_near_threshold"
+      ],
+      "type": "string"
+    },
+    "OverlapPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "review_band_bps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "semantic_threshold_bps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shingle_size": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "shingle_size",
+        "semantic_threshold_bps",
+        "review_band_bps"
+      ],
+      "type": "object"
+    },
+    "OverlapReport": {
+      "additionalProperties": false,
+      "properties": {
+        "error_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/OverlapFinding"
+          },
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/$defs/OverlapPolicy"
+        },
+        "review_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "policy",
+        "findings",
+        "error_count",
+        "review_count"
+      ],
+      "type": "object"
+    },
+    "OverlapSeverity": {
+      "enum": [
+        "error",
+        "review"
+      ],
+      "type": "string"
+    },
+    "Split": {
+      "enum": [
+        "cpt_train",
+        "retrieval",
+        "development",
+        "sealed_evaluation",
+        "excluded"
+      ],
+      "type": "string"
+    },
+    "TokenizerRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "ValidationIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/rmems/euthymia/blob/main/schemas/corpus_validation_report.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "corpus_id": {
+      "type": "string"
+    },
+    "coverage_gaps": {
+      "items": {
+        "$ref": "#/$defs/CoverageGap"
+      },
+      "type": "array"
+    },
+    "documents": {
+      "items": {
+        "$ref": "#/$defs/DocumentReport"
+      },
+      "type": "array"
+    },
+    "eligible": {
+      "$ref": "#/$defs/EligibleSummary"
+    },
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/ValidationIssue"
+      },
+      "type": "array"
+    },
+    "exclusions": {
+      "items": {
+        "$ref": "#/$defs/ExclusionRecord"
+      },
+      "type": "array"
+    },
+    "manifest_sha256": {
+      "type": "string"
+    },
+    "overlap": {
+      "$ref": "#/$defs/OverlapReport"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "token_policy": {
+      "type": "string"
+    },
+    "tokenizer": {
+      "$ref": "#/$defs/TokenizerRevision"
+    },
+    "valid": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema",
+    "schema_version",
+    "manifest_sha256",
+    "corpus_id",
+    "valid",
+    "tokenizer",
+    "token_policy",
+    "errors",
+    "documents",
+    "eligible",
+    "overlap",
+    "exclusions",
+    "coverage_gaps"
+  ],
+  "title": "ValidationReport",
+  "type": "object"
+}

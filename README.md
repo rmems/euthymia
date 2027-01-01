@@ -81,6 +81,14 @@ cargo run -p euthymia-generate -- procedural \
   --batch-id batch-000001
 ```
 
+For the owner-operated expanded campaign across single-turn SFT, multi-turn
+SFT, DPO preference pairs, and independent evaluation candidates, see
+[docs/expanded-campaign.md](docs/expanded-campaign.md). The offline
+`expanded-plan` and `expanded-report` commands plan bounded batches, enforce
+blocking gates and separate written owner authorization, keep the calibration
+slice first, and report admission yield, taxonomy deficits, lineage conflicts,
+usage reconciliation, and go/no-go evidence without live generation.
+
 ## Verification and admission
 
 The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.

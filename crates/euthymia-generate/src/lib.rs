@@ -4,6 +4,7 @@
 
 pub mod campaign;
 pub mod config;
+pub mod expanded;
 pub mod hyperagent;
 pub mod hyperagent_task;
 pub mod plan;

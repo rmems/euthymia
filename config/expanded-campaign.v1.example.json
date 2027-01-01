@@ -1,0 +1,63 @@
+{
+  "schema": "euthymia-expanded-campaign-config-v1",
+  "generated_at": "2026-12-31",
+  "objectives": [
+    {
+      "objective": "single_turn_sft",
+      "initial_expansion_target": 5000,
+      "mature_corpus_target": 30000,
+      "batch_size": 50
+    },
+    {
+      "objective": "multi_turn_sft",
+      "initial_expansion_target": 2500,
+      "mature_corpus_target": 20000,
+      "batch_size": 50
+    },
+    {
+      "objective": "dpo_preference_pairs",
+      "initial_expansion_target": 2500,
+      "mature_corpus_target": 15000,
+      "batch_size": 50
+    },
+    {
+      "objective": "independent_evaluation",
+      "initial_expansion_target": 500,
+      "mature_corpus_target": 2000,
+      "batch_size": 25
+    }
+  ],
+  "calibration": {
+    "informed_by": "RM-2688",
+    "objective": "single_turn_sft",
+    "slice_candidates": 250,
+    "require_measurement_before_scaled_batches": true
+  },
+  "blocking_gates": [
+    {
+      "issue": "RM-2707",
+      "description": "expanded taxonomy, schema evolution, and behavioral coverage epic",
+      "state": "open"
+    },
+    {
+      "issue": "RM-2709",
+      "description": "crisis safety and clinical-boundary contract",
+      "state": "closed"
+    },
+    {
+      "issue": "RM-2710",
+      "description": "expanded procedural and DeepSeek generation infrastructure",
+      "state": "open"
+    },
+    {
+      "issue": "RM-2711",
+      "description": "multi-turn emotional-resilience dialogue generation",
+      "state": "open"
+    },
+    {
+      "issue": "RM-2712",
+      "description": "semantic diversity and scenario-lineage verification",
+      "state": "open"
+    }
+  ]
+}

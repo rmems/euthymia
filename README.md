@@ -183,6 +183,24 @@ IDs. Negative fixtures continue to use exact contract citations in
 `expected_rejection`; those citations are labels for calibration, not the
 admission report's internal rule IDs.
 
+## Diversity and lineage verification
+
+`euthymia-diversity` audits expanded corpora offline for exact and normalized
+duplicates, superficial variants, semantic near-duplicates, repeated response
+structures, template collapse, evaluation contamination, and grouped
+episode/session lineage problems. Its reports surface quarantine entries,
+review queues, threshold sensitivity, false-positive and missed-overlap
+calibration evidence, and limitations without deleting or rewriting records or
+changing admission requirements. See
+[diversity verification](docs/diversity-verification.md) for the document
+model, thresholds, report fields, and commands.
+
+```sh
+cargo run -p euthymia-diversity --bin euthymia-diversity -- calibrate \
+  --fixture crates/euthymia-diversity/tests/fixtures/calibration.v1.json
+cargo test -p euthymia-diversity
+```
+
 ## Data flow
 
 The pipeline is landing stage by stage. The intended flow:

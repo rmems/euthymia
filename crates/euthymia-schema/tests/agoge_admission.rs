@@ -79,7 +79,7 @@ struct Fixture {
     dir: tempfile::TempDir,
     manifest: Value,
     admission: Value,
-    sources: [Value; 2],
+    sources: Vec<Value>,
     membership: Value,
     partitions: [Value; 2],
 }
@@ -106,7 +106,7 @@ fn sft_manifest() -> Value {
 
 impl Fixture {
     fn new() -> Self {
-        let sources = [
+        let sources = vec![
             source(
                 "eu-brk-001",
                 "lin-brk-ea-01",
@@ -118,7 +118,7 @@ impl Fixture {
                 "A fictional letter caught me by surprise.",
             ),
         ];
-        let partitions = sources.each_ref().map(projection);
+        let partitions = [projection(&sources[0]), projection(&sources[1])];
         let verdict = json!({
             "verdict": "admitted",
             "rule": null,
@@ -451,6 +451,40 @@ fn rejects_a_declared_group_in_both_partitions() {
     }
     fixture.write_pinned_inputs();
     fixture.rejects("group_id crosses train and validation");
+}
+
+#[test]
+fn grouped_partition_requires_an_explicit_group_key_on_ungrouped_rows() {
+    let mut fixture = Fixture::new();
+    let extra = source(
+        "eu-brk-003",
+        "lin-brk-ea-03",
+        "A fictional note seemed abrupt.",
+    );
+    let mut train = [fixture.partitions[0].clone(), projection(&extra)];
+    train[0]["group_id"] = json!("train-only");
+    fixture.sources.push(extra);
+    fixture.admission["rows"]["eu-brk-003"] = fixture.admission["rows"]["eu-brk-001"].clone();
+    fixture.admission["admitted_sha256"] = json!(sha(jsonl(&fixture.sources).as_bytes()));
+    fixture.manifest["train"]["rows"] = json!(2);
+    fixture.write_pinned_inputs();
+
+    let path = fixture.dir.path().join("train.jsonl");
+    let missing = jsonl(&train);
+    fs::write(&path, &missing).unwrap();
+    fixture.manifest["train"]["sha256"] = json!(sha(missing.as_bytes()));
+    fixture.rejects("train line 2: group_id key must be present on every row");
+
+    train[1]["group_id"] = Value::Null;
+    let explicit = jsonl(&train);
+    fs::write(&path, &explicit).unwrap();
+    fixture.manifest["train"]["sha256"] = json!(sha(explicit.as_bytes()));
+    let output = fixture.run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

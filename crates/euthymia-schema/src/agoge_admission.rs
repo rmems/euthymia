@@ -351,11 +351,20 @@ struct SplitMembership {
 
 impl SplitMembership {
     fn check(&mut self, label: &'static str, path: &Path, expected: &Partition) -> Result<()> {
+        let mut group_key_present = None;
         let count = scan_pinned_rows(
             label,
             pinned(path, &expected.sha256),
             json_blank_line,
-            |line| self.check_row(label, line),
+            |line| {
+                let row = decode_projection(line)?;
+                let has_group_key = row.group_id.is_some();
+                ensure!(
+                    *group_key_present.get_or_insert(has_group_key) == has_group_key,
+                    "group_id key must be present on every row or omitted from the whole partition"
+                );
+                self.check_row(label, row)
+            },
         )?;
         ensure!(
             count == expected.rows,
@@ -364,8 +373,7 @@ impl SplitMembership {
         Ok(())
     }
 
-    fn check_row(&mut self, label: &'static str, line: &str) -> Result<()> {
-        let row = decode_projection(line)?;
+    fn check_row(&mut self, label: &'static str, row: TrainingRow) -> Result<()> {
         ensure!(
             row.metadata.is_empty(),
             "unexpected field in SFT text projection"
@@ -381,7 +389,7 @@ impl SplitMembership {
         );
         self.keep_in_partition(label, "lineage_id", row.lineage_id)?;
         self.keep_in_partition(label, "content_sha256", text_sha256)?;
-        if let Some(group_id) = row.group_id {
+        if let Some(Some(group_id)) = row.group_id {
             self.keep_in_partition(label, "group_id", group_id)?;
         }
         Ok(())

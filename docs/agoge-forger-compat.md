@@ -108,7 +108,9 @@ The manifest is a JSON object with these required fields.
 Use lowercase SHA-256 throughout. Each projected JSONL row has `canonical_id`
 (the admitted `scenario_id`), `lineage_id` (copied unchanged), and `text`.
 Review optional `group_id` values when approving the partition bytes because
-the admitted source schema carries only the lineage. The `text` field is the exact
+the admitted source schema carries only the lineage. If a partition includes
+the `group_id` key, include it on every row and use JSON `null` for ungrouped
+rows. The `text` field is the exact
 concatenation of `User: `, `user_message`, a newline, `Assistant: `, and
 `response`. Preserve all UTF-8 content and insert no system turn. This recipe
 uses Agoge's pre-rendered text representation for full-sequence SFT, so pass

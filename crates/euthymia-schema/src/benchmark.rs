@@ -48,10 +48,17 @@ struct BenchmarkMember {
 pub(crate) struct TrainingRow {
     pub(crate) canonical_id: String,
     pub(crate) lineage_id: String,
-    pub(crate) group_id: Option<String>,
+    #[serde(default, deserialize_with = "present_group_id")]
+    pub(crate) group_id: Option<Option<String>>,
     pub(crate) text: String,
     #[serde(flatten)]
     pub(crate) metadata: BTreeMap<String, IgnoredAny>,
+}
+
+fn present_group_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 type Key<'a> = (&'static str, &'a str);
@@ -293,7 +300,7 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<(
     let keys = member_keys(
         &row.canonical_id,
         &row.lineage_id,
-        row.group_id.as_deref(),
+        row.group_id.as_ref().and_then(Option::as_deref),
         &content_sha256,
     );
     check_keys(keys)?;

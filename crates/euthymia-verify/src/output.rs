@@ -481,6 +481,15 @@ fn ensure_input_is_distinct(input: &Path, outputs: &[(FileIdentity, &Path)]) -> 
     Ok(())
 }
 
+fn stage_admitted<'a>(
+    path: &'a Path,
+    rows: &[SftRecordVersioned],
+) -> Result<(StagedOutput<'a>, String)> {
+    let jsonl = encode_jsonl(rows)?;
+    let staged = StagedOutput::new(path, &jsonl)?;
+    Ok((staged, sha256_bytes(jsonl.as_bytes())))
+}
+
 pub(super) fn write_batch(
     config: &AdmissionConfig<'_>,
     sources: BatchSources,
@@ -489,11 +498,7 @@ pub(super) fn write_batch(
     let input_rows = decisions.len();
     let mut outcome = collect_decisions(decisions, input_rows)?;
     let (admitted_path, rejected_path) = batch_output_paths(config);
-    let (admitted, admitted_sha256) = {
-        let jsonl = encode_jsonl(&outcome.admitted)?;
-        let staged = StagedOutput::new(&admitted_path, &jsonl)?;
-        (staged, sha256_bytes(jsonl.as_bytes()))
-    };
+    let (admitted, admitted_sha256) = stage_admitted(&admitted_path, &outcome.admitted)?;
     let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(&outcome.rejected)?)?;
     let report = build_report(config, sources, &mut outcome, admitted_sha256);
     let report = StagedOutput::new(

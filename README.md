@@ -1,5 +1,7 @@
 # euthymia
 
+[![CodeFactor grade](https://www.codefactor.io/repository/github/rmems/euthymia/badge)](https://www.codefactor.io/repository/github/rmems/euthymia)
+
 Synthetic data for **Emotional Resilience Engineering (ERE)** — training and
 evaluation data that teaches models to respond to emotional distress with
 directness, warmth, accountability-as-agency, and long-term resilience rather

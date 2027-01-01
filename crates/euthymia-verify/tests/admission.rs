@@ -652,6 +652,11 @@ fn scored_v2_row_admits_with_provenance_preserved() {
     )
     .expect("report parses");
     assert_eq!(report["schema_versions"], json!([2]));
+    let written_jsonl = fs::read_to_string(temp.join("admitted/v2.jsonl")).unwrap();
+    assert_eq!(
+        report["admitted_sha256"],
+        admission_content_sha256(&written_jsonl)
+    );
 }
 
 #[test]

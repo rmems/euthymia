@@ -45,13 +45,20 @@ struct BenchmarkMember {
 }
 
 #[derive(Deserialize)]
-struct TrainingRow {
-    canonical_id: String,
-    lineage_id: String,
-    group_id: Option<String>,
-    text: String,
+pub(crate) struct TrainingRow {
+    pub(crate) canonical_id: String,
+    pub(crate) lineage_id: String,
+    #[serde(default, deserialize_with = "present_group_id")]
+    pub(crate) group_id: Option<Option<String>>,
+    pub(crate) text: String,
     #[serde(flatten)]
-    metadata: BTreeMap<String, IgnoredAny>,
+    pub(crate) metadata: BTreeMap<String, IgnoredAny>,
+}
+
+fn present_group_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 type Key<'a> = (&'static str, &'a str);
@@ -164,14 +171,7 @@ fn load_benchmark_manifest(
     benchmark_sha256: &str,
 ) -> Result<BenchmarkManifest> {
     require_digest("benchmark", benchmark_sha256)?;
-    require_digest("benchmark membership", pinned.sha256)?;
-
-    let bytes = fs::read(pinned.path).context("read benchmark membership")?;
-    check_digest(
-        "benchmark membership",
-        pinned.sha256,
-        &Sha256::digest(&bytes)[..],
-    )?;
+    let bytes = read_pinned("benchmark membership", pinned)?;
     let JsonObject(manifest): JsonObject<BenchmarkManifest> = serde_json::from_slice(&bytes)
         .map_err(|_| anyhow::anyhow!("invalid benchmark membership JSON"))?;
     ensure!(
@@ -219,7 +219,33 @@ fn check_partition(
     index: &Index<'_>,
     overlaps: &mut Overlaps,
 ) -> Result<()> {
-    let file = File::open(pinned.path).with_context(|| format!("open {partition} membership"))?;
+    let row_count = scan_pinned_rows(partition, pinned, json_blank_line, |line| {
+        check_row(line, index, overlaps)
+    })?;
+    ensure!(row_count > 0, "{partition} membership contains no rows");
+    Ok(())
+}
+
+pub(crate) fn json_blank_line(line: &str) -> bool {
+    line.bytes()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+}
+
+pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>> {
+    require_digest(label, pinned.sha256)?;
+    let bytes = fs::read(pinned.path).with_context(|| format!("read {label}"))?;
+    check_digest(label, pinned.sha256, &Sha256::digest(&bytes)[..])?;
+    Ok(bytes)
+}
+
+pub(crate) fn scan_pinned_rows(
+    label: &str,
+    pinned: PinnedFile<'_>,
+    is_blank: impl Fn(&str) -> bool,
+    mut check_row: impl FnMut(&str) -> Result<()>,
+) -> Result<usize> {
+    require_digest(label, pinned.sha256)?;
+    let file = File::open(pinned.path).with_context(|| format!("open {label}"))?;
     let mut reader = BufReader::new(file);
     let mut digest = Sha256::new();
     let mut line = Vec::new();
@@ -227,7 +253,7 @@ fn check_partition(
     let mut checked_rows = Ok(0);
     while reader
         .read_until(b'\n', &mut line)
-        .with_context(|| format!("read {partition} line {}", line_number + 1))?
+        .with_context(|| format!("read {label} line {}", line_number + 1))?
         != 0
     {
         line_number += 1;
@@ -235,26 +261,26 @@ fn check_partition(
         // Keep hashing the same stream after the first row error. Report that
         // error only if the partition bytes match the handoff pin.
         checked_rows = checked_rows.and_then(|count| {
-            check_partition_line(&line, index, overlaps)
-                .with_context(|| format!("{partition} line {line_number}"))
+            check_partition_line(&line, &is_blank, &mut check_row)
+                .with_context(|| format!("{label} line {line_number}"))
                 .map(|checked| count + usize::from(checked))
         });
         line.clear();
     }
-    check_digest(partition, pinned.sha256, &digest.finalize()[..])?;
-    ensure!(checked_rows? > 0, "{partition} membership contains no rows");
-    Ok(())
+    check_digest(label, pinned.sha256, &digest.finalize()[..])?;
+    checked_rows
 }
 
-fn check_partition_line(line: &[u8], index: &Index<'_>, overlaps: &mut Overlaps) -> Result<bool> {
-    if line
-        .iter()
-        .all(|&byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
-    {
+fn check_partition_line(
+    line: &[u8],
+    is_blank: &impl Fn(&str) -> bool,
+    check_row: &mut impl FnMut(&str) -> Result<()>,
+) -> Result<bool> {
+    let line = std::str::from_utf8(line).context("invalid UTF-8 in partition row")?;
+    if is_blank(line) {
         return Ok(false);
     }
-    let line = std::str::from_utf8(line).context("invalid UTF-8 in partition row")?;
-    check_row(line, index, overlaps)?;
+    check_row(line)?;
     Ok(true)
 }
 
@@ -270,12 +296,11 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<(
         "expected pre-rendered text as the sole training representation"
     );
     // Match Agoge's normalized-training-payload-v1 bytes. Ignore other row metadata.
-    let payload = serde_json::to_vec(&serde_json::json!({ "text": row.text }))?;
-    let content_sha256 = hex(&Sha256::digest(payload)[..]);
+    let content_sha256 = training_text_sha256(&row.text)?;
     let keys = member_keys(
         &row.canonical_id,
         &row.lineage_id,
-        row.group_id.as_deref(),
+        row.group_id.as_ref().and_then(Option::as_deref),
         &content_sha256,
     );
     check_keys(keys)?;
@@ -287,6 +312,11 @@ fn check_row(line: &str, index: &Index<'_>, overlaps: &mut Overlaps) -> Result<(
         }
     }
     Ok(())
+}
+
+pub(crate) fn training_text_sha256(text: &str) -> Result<String> {
+    let payload = serde_json::to_vec(&serde_json::json!({ "text": text }))?;
+    Ok(hex(&Sha256::digest(payload)[..]))
 }
 
 fn member_keys<'a>(

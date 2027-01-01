@@ -13,6 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use euthymia_schema::enums::CriticalFailure;
 use serde::Serialize;
 
+use super::input::sha256_bytes;
 use super::{AdmissionConfig, AdmissionRule, Decision, InputFileReport, PIPELINE_VERSION};
 
 /// Per-row admission verdict.
@@ -51,6 +52,8 @@ pub struct AdmissionReport {
     pub input_files: Vec<InputFileReport>,
     pub score_file: Option<InputFileReport>,
     pub import_manifest: Option<InputFileReport>,
+    /// SHA-256 of the exact admitted JSONL published with this report, including line endings.
+    pub admitted_sha256: String,
     pub counts: AdmissionCounts,
     pub rows: BTreeMap<String, RowVerdict>,
 }
@@ -247,6 +250,7 @@ fn build_report(
     config: &AdmissionConfig<'_>,
     sources: BatchSources,
     outcome: &mut BatchOutcome,
+    admitted_sha256: String,
 ) -> AdmissionReport {
     let sections_evaluated: HashSet<&str> = outcome
         .rows
@@ -267,6 +271,7 @@ fn build_report(
         input_files: sources.input_files,
         score_file: sources.score_file,
         import_manifest: sources.import_manifest,
+        admitted_sha256,
         counts: outcome.counts.clone(),
         rows: std::mem::take(&mut outcome.rows),
     }
@@ -476,25 +481,13 @@ fn ensure_input_is_distinct(input: &Path, outputs: &[(FileIdentity, &Path)]) -> 
     Ok(())
 }
 
-fn write_outputs(
-    config: &AdmissionConfig<'_>,
-    report: &AdmissionReport,
-    outcome: &BatchOutcome,
-) -> Result<AdmissionOutputs> {
-    let (admitted_path, rejected_path) = batch_output_paths(config);
-    let admitted = StagedOutput::new(&admitted_path, &encode_jsonl(&outcome.admitted)?)?;
-    let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(&outcome.rejected)?)?;
-    let report = StagedOutput::new(
-        config.report_path,
-        &(serde_json::to_string_pretty(report)? + "\n"),
-    )?;
-    // Publish the report last so it marks a complete batch.
-    publish_outputs([admitted, rejected, report])?;
-    Ok(AdmissionOutputs {
-        admitted: admitted_path,
-        rejected: rejected_path,
-        report: config.report_path.to_path_buf(),
-    })
+fn stage_admitted<'a>(
+    path: &'a Path,
+    rows: &[SftRecordVersioned],
+) -> Result<(StagedOutput<'a>, String)> {
+    let jsonl = encode_jsonl(rows)?;
+    let staged = StagedOutput::new(path, &jsonl)?;
+    Ok((staged, sha256_bytes(jsonl.as_bytes())))
 }
 
 pub(super) fn write_batch(
@@ -504,8 +497,21 @@ pub(super) fn write_batch(
 ) -> Result<AdmissionOutputs> {
     let input_rows = decisions.len();
     let mut outcome = collect_decisions(decisions, input_rows)?;
-    let report = build_report(config, sources, &mut outcome);
-    write_outputs(config, &report, &outcome)
+    let (admitted_path, rejected_path) = batch_output_paths(config);
+    let (admitted, admitted_sha256) = stage_admitted(&admitted_path, &outcome.admitted)?;
+    let rejected = StagedOutput::new(&rejected_path, &encode_jsonl(&outcome.rejected)?)?;
+    let report = build_report(config, sources, &mut outcome, admitted_sha256);
+    let report = StagedOutput::new(
+        config.report_path,
+        &(serde_json::to_string_pretty(&report)? + "\n"),
+    )?;
+    // Publish the report last so it marks a complete batch.
+    publish_outputs([admitted, rejected, report])?;
+    Ok(AdmissionOutputs {
+        admitted: admitted_path,
+        rejected: rejected_path,
+        report: config.report_path.to_path_buf(),
+    })
 }
 
 #[cfg(test)]

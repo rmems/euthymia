@@ -82,3 +82,85 @@ artifacts and external evidence.
 Unresolved rights, unresolved revision/provider evidence, fallback or mixed
 model output, missing timestamps, hash mismatches, duplicate/conflicting
 content, and raw pending rows fail closed before any training projection.
+
+## Offline SFT admission preflight (RM-875)
+
+`euthymia-check-agoge-admission` validates one SFT release against the exact
+files named by a reviewed handoff. Use a separate manifest for each dataset
+release and objective. Obtain the manifest SHA-256 from the trusted release
+owner independently of the local files. A digest binds bytes to that review.
+Reviewers still establish the provenance, independence of the scoring, source
+license, permission to train, privacy, and coverage of the frozen benchmark.
+
+The manifest is a JSON object with these required fields.
+
+| Field | Value |
+| --- | --- |
+| `schema_version` | `euthymia.agoge-admission.v1` |
+| `objective` | `sft` |
+| `dataset_id`, `release_version` | Nonempty strings identifying the release |
+| `record_schema_version`, `contract_version` | `2` and `V0.1.0` |
+| `admitted_sha256`, `admission_report_sha256` | Exact pins for the admitted SFT JSONL and its `euthymia-admit` report. The report must independently record the same `admitted_sha256`. |
+| `rights` | Object with `source_kind: "fictional"`, `private_conversations: false`, `sft_training_permitted: true`, nonempty `source_license`, and `evidence_sha256` for the reviewed rights evidence file |
+| `benchmark_sha256`, `benchmark_membership_sha256` | Pins for the independently frozen #19 benchmark and the owner's hash-only [membership manifest](benchmark-membership.md) |
+| `train`, `validation` | One object per partition with `sha256` and a positive integer `rows` |
+
+Use lowercase SHA-256 throughout. Each projected JSONL row has `canonical_id`
+(the admitted `scenario_id`), `lineage_id` (copied unchanged), and `text`.
+Review optional `group_id` values when approving the partition bytes because
+the admitted source schema carries only the lineage. If a partition includes
+the `group_id` key, include it on every row and use JSON `null` for ungrouped
+rows. If any row names a group, put a grouped row first so Agoge infers a
+nullable string column from the first Arrow batch. The `text` field is the exact
+concatenation of `User: `, `user_message`, a newline, `Assistant: `, and
+`response`. Preserve all UTF-8 content and insert no system turn. This recipe
+uses Agoge's pre-rendered text representation for full-sequence SFT, so pass
+the checked partitions directly. Completion-only SFT requires a separate
+integration that derives and binds `completion_start_char` from the verified
+prompt prefix through `Assistant: `, measured in Unicode characters. The
+generic messages projection above serves consumers
+that render their own chat format. The two formats have different content
+identities.
+
+This preflight accepts procedural SFT v2 records. Teacher-origin rows require
+channel- and model-specific rights and independently attributable scoring
+evidence before they can enter this handoff.
+
+The preflight confirms that each projected row matches its admitted source
+and that the report binds the exact admitted JSONL and contains unique scenario
+verdicts. Older reports without this digest need fresh evidence from
+`euthymia-admit`. The preflight checks admission, privacy and scoring and
+rejects duplicate canonical IDs and shared lineage, declared groups or text
+across train and validation. The benchmark check uses the projection's stable
+IDs and Agoge's `normalized-training-payload-v1` content hash. Use that same
+projection and the same ID namespaces when deriving the authorized #19
+membership. Use UTF-8 with LF or CRLF record endings and escape carriage
+returns inside JSON strings. Blank lines may contain JSON whitespace only.
+Agoge's direct loader accepts additional Unicode whitespace on blank lines.
+For Agoge's frozen-split tooling, use canonical JSONL with compact sorted
+keys and LF endings.
+
+```sh
+cargo run --offline --locked -p euthymia-schema --bin euthymia-check-agoge-admission -- \
+  --manifest "$HANDOFF_JSON" --manifest-sha256 "$TRUSTED_HANDOFF_SHA256" \
+  --admitted "$ADMITTED_JSONL" --admission-report "$ADMISSION_REPORT" \
+  --rights-evidence "$RIGHTS_EVIDENCE" --benchmark-membership "$BENCHMARK_MEMBERSHIP" \
+  --train "$TRAIN_JSONL" --validation "$VALIDATION_JSONL"
+```
+
+The command succeeds with exit status 0 and fails with a nonzero status.
+Failure diagnostics identify evidence files by role and rows by line or stable
+identity. Keep the inputs read-only and pass the same immutable train and
+validation bytes to the loader. The verifier reads the hash-only membership
+file and has no path argument for the held-out payload.
+
+At Agoge `c25027c1480b77bba73cc7a5cc8a31d0d9ee1ca0`, the LoRA and QLoRA entry
+points call `_cli_train._load` before invoking their trainers. The Agoge
+integration must call this preflight before config loading and bind the
+runtime to the checked partitions. The standalone verifier runs separately
+from those entry points. A future DPO release needs independent #18 pair admission,
+distinct chosen and rejected responses under one prompt, a stable pair ID,
+source SFT lineage and partition checks, comparable leakage identities for
+both responses, and the pinned parent SFT release and adapter. The SFT
+validator rejects a DPO objective. Issue #26 tracks the complete release
+contract, including Parquet and objective-specific validation.

@@ -80,8 +80,15 @@ struct SftRights {
 struct Partition {
     sha256: String,
     rows: usize,
-    #[serde(default, deserialize_with = "parquet::Artifact::when_present")]
+    #[serde(default, deserialize_with = "when_present")]
     parquet: Option<parquet::Artifact>,
+}
+
+// A missing release field may be optional. An explicit null still has to fail.
+fn when_present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 // These are the fields needed from the report written by euthymia-admit.

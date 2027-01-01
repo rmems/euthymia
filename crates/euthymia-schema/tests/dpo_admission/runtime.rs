@@ -54,13 +54,27 @@ fn run(f: &ParentFixture) -> Output {
 fn requires_the_reviewed_config_and_runtime_mode_together() {
     let mut f = fixture();
     assert_rejected(f.run(None), "v2 requires");
-    let pin = f.binding["base_config_sha256"].take();
+    let pin = f
+        .binding
+        .as_object_mut()
+        .unwrap()
+        .remove("base_config_sha256")
+        .unwrap();
     assert_rejected(run(&f), "v2 requires");
     f.binding["base_config_sha256"] = pin;
     f.dpo.write(BASE, "{}");
     assert_rejected(run(&f), "base model config SHA-256");
     f.binding["schema_version"] = json!("euthymia.agoge-dpo-parent.v1");
     assert_rejected(run(&f), "v1 is structural only");
+}
+
+#[test]
+fn rejects_an_explicit_null_base_config_pin_in_a_v1_binding() {
+    let mut f = ParentFixture::new();
+    f.stage();
+    assert_passed(f.run(None));
+    f.binding["base_config_sha256"] = serde_json::Value::Null;
+    assert_rejected(f.run(None), "invalid DPO parent binding");
 }
 
 #[test]

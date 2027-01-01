@@ -38,6 +38,7 @@ struct Binding {
     artifact_index_sha256: String,
     base_model_name_or_path: String,
     revision: String,
+    #[serde(default, deserialize_with = "super::when_present")]
     base_config_sha256: Option<String>,
 }
 

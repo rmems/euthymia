@@ -11,7 +11,7 @@ use parquet::{
     },
     record::{Field, Row},
 };
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_object, pinned};
@@ -24,14 +24,6 @@ const PARQUET_VERSION: &str = "euthymia.agoge-admission.v2";
 pub(super) struct Artifact {
     file: String,
     sha256: String,
-}
-
-impl Artifact {
-    pub(super) fn when_present<'de, D: Deserializer<'de>>(
-        input: D,
-    ) -> Result<Option<Self>, D::Error> {
-        Self::deserialize(input).map(Some)
-    }
 }
 
 impl<R> Manifest<R> {

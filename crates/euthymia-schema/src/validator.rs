@@ -8,9 +8,12 @@ use clap::ValueEnum;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::records::{CURRENT_SCHEMA_VERSION, SFT_V2_SCHEMA_VERSION};
-use crate::schema::{DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE};
-use crate::validate::{dpo_cross_field_errors, sft_cross_field_errors, sft_v2_cross_field_errors};
+use crate::records::{CURRENT_SCHEMA_VERSION, SFT_V2_SCHEMA_VERSION, SFT_V3_SCHEMA_VERSION};
+use crate::schema::{DPO_SCHEMA_FILE, SFT_SCHEMA_FILE, SFT_V2_SCHEMA_FILE, SFT_V3_SCHEMA_FILE};
+use crate::validate::{
+    dpo_cross_field_errors, sft_cross_field_errors, sft_v2_cross_field_errors,
+    sft_v3_cross_field_errors,
+};
 
 /// Which record schema family to validate against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -35,6 +38,7 @@ enum CompiledSchema {
     Sft {
         v1: jsonschema::Validator,
         v2: jsonschema::Validator,
+        v3: jsonschema::Validator,
     },
     Dpo(jsonschema::Validator),
 }
@@ -52,6 +56,7 @@ impl RecordValidator {
             RecordKind::Sft => CompiledSchema::Sft {
                 v1: compile_schema(SFT_SCHEMA_FILE)?,
                 v2: compile_schema(SFT_V2_SCHEMA_FILE)?,
+                v3: compile_schema(SFT_V3_SCHEMA_FILE)?,
             },
             RecordKind::Dpo => CompiledSchema::Dpo(compile_schema(DPO_SCHEMA_FILE)?),
         };
@@ -92,6 +97,11 @@ fn embedded_schema(file: &str) -> Result<Value> {
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../schemas/sft_record.v2.json"
+        ))
+    } else if file == SFT_V3_SCHEMA_FILE {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../schemas/sft_record.v3.json"
         ))
     } else if file == DPO_SCHEMA_FILE {
         include_str!(concat!(
@@ -170,9 +180,10 @@ fn validate_line(line: &str, kind: RecordKind, schema: &CompiledSchema) -> Vec<S
     };
 
     match (kind, schema) {
-        (RecordKind::Sft, CompiledSchema::Sft { v1, v2 }) => match sft_schema_version(&value) {
+        (RecordKind::Sft, CompiledSchema::Sft { v1, v2, v3 }) => match sft_schema_version(&value) {
             Ok(CURRENT_SCHEMA_VERSION) => validate_with_schema(value, v1, sft_cross_field_errors),
             Ok(SFT_V2_SCHEMA_VERSION) => validate_with_schema(value, v2, sft_v2_cross_field_errors),
+            Ok(SFT_V3_SCHEMA_VERSION) => validate_with_schema(value, v3, sft_v3_cross_field_errors),
             Ok(version) => vec![format!("unsupported SFT schema_version {version}")],
             Err(error) => vec![error],
         },

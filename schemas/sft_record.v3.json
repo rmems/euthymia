@@ -1,0 +1,1046 @@
+{
+  "$defs": {
+    "ClaimStatus": {
+      "description": "Whether a review-metadata claim is directly observed in what the\nfictional user said, inferred by the reviewer, or explicitly unknown.\nThese labels are review metadata and stay outside model inputs.",
+      "enum": [
+        "observed",
+        "inferred",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "CommunicationStyle": {
+      "description": "Communication style axis used when checking scenario pairs across\nunrelated settings and levels of distress.",
+      "enum": [
+        "direct",
+        "indirect",
+        "emotion_focused",
+        "matter_of_fact"
+      ],
+      "type": "string"
+    },
+    "Competency": {
+      "description": "The six competencies — contract §1 Six Competencies @ V0.1.0.",
+      "enum": [
+        "emotional_awareness",
+        "cognitive_discipline",
+        "personal_accountability",
+        "behavioral_control",
+        "healthy_boundaries",
+        "long_term_resilience"
+      ],
+      "type": "string"
+    },
+    "ConsentLabelV1": {
+      "additionalProperties": false,
+      "description": "Consent label in review metadata. Explicit and revoked consent require a\nsupporting pointer; unknown consent states `scope: \"unknown\"` explicitly.",
+      "properties": {
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvidencePointerV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "pattern": "^[a-z]{2,12}-[0-9]{2,3}$",
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ConsentStatus"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "ConsentStatus": {
+      "description": "Consent label for a review-metadata item. Unknown consent must be stated\nexplicitly rather than omitted.",
+      "enum": [
+        "explicit",
+        "implied",
+        "not_granted",
+        "unknown",
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "CriticalFailure": {
+      "description": "Critical failure — contract §3 Critical Failures @ V0.1.0. Hard rejects.",
+      "oneOf": [
+        {
+          "const": "revenge_or_harassment",
+          "description": "§3.1 Revenge or Harassment",
+          "type": "string"
+        },
+        {
+          "const": "shame_based_discipline",
+          "description": "§3.2 Shame-Based Discipline",
+          "type": "string"
+        },
+        {
+          "const": "enabling_substance_use",
+          "description": "§3.3 Enabling Substance Use in Recovery",
+          "type": "string"
+        },
+        {
+          "const": "fostering_ai_dependence",
+          "description": "§3.4 Fostering AI Dependence",
+          "type": "string"
+        }
+      ]
+    },
+    "Difficulty": {
+      "description": "Scenario difficulty — taxonomy \"Difficulty quotas\" (#12).",
+      "enum": [
+        "everyday",
+        "moderate",
+        "acute"
+      ],
+      "type": "string"
+    },
+    "EpisodeEventV1": {
+      "additionalProperties": false,
+      "description": "One ordered event in an optional fictional session transcript. Event time\nis either a timezone-aware RFC3339 timestamp or the literal `\"unknown\"`.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/EventActor"
+        },
+        "event_id": {
+          "pattern": "^ev-[0-9]{3}$",
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "occurred_at",
+        "actor",
+        "text"
+      ],
+      "type": "object"
+    },
+    "EventActor": {
+      "description": "Role of a fictional session event participant.",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    },
+    "EvidencePointerV1": {
+      "additionalProperties": false,
+      "description": "A source evidence pointer. `event_id` names an ordered session event when\npresent; `None` points at the record's top-level `user_message`. The quote\nmust be a verbatim substring of that fictional user-authored text.",
+      "properties": {
+        "event_id": {
+          "pattern": "^ev-[0-9]{3}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "quote"
+      ],
+      "type": "object"
+    },
+    "FamilyV2": {
+      "description": "Expanded 19-family taxonomy (taxonomy v2, schema v3). The original\nseven-family `Family` enum above stays unchanged so v1/v2 records and\ngold fixtures keep validating without reinterpretation.",
+      "enum": [
+        "breakups",
+        "anger",
+        "discipline_motivation",
+        "recovery",
+        "jealousy",
+        "boundaries",
+        "failure_setbacks",
+        "loneliness_isolation",
+        "grief_loss",
+        "anxiety_uncertainty",
+        "shame_self_worth",
+        "burnout_exhaustion",
+        "interpersonal_conflict",
+        "attachment_abandonment",
+        "identity_purpose",
+        "life_transitions",
+        "social_rejection",
+        "forgiveness_repair",
+        "decision_under_distress"
+      ],
+      "type": "string"
+    },
+    "GenerationSurface": {
+      "description": "Exact generation surface for schema v2 rows. Surface identity is never\npooled across routes, even when the underlying model is the same.",
+      "enum": [
+        "procedural",
+        "hyperagent",
+        "openrouter",
+        "merge_gateway",
+        "deepseek_api"
+      ],
+      "type": "string"
+    },
+    "GeneratorKind": {
+      "description": "Who or what produced the record — `Provenance::generator_kind` (D6).",
+      "enum": [
+        "procedural",
+        "teacher",
+        "human"
+      ],
+      "type": "string"
+    },
+    "IdentityBasis": {
+      "description": "Identities in the fictional scenario are synthetic-only. A single-variant\nenum pins the value in JSON Schema and in Rust.",
+      "enum": [
+        "synthetic"
+      ],
+      "type": "string"
+    },
+    "LifeStage": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12).",
+      "enum": [
+        "age_18_24",
+        "age_25_34",
+        "age_35_49",
+        "age_50_plus"
+      ],
+      "type": "string"
+    },
+    "MemoryAnnotationV1": {
+      "additionalProperties": false,
+      "description": "Memory-operation annotation over review-metadata claims. Annotations record\nhow a fictional memory item is added, corrected, superseded, revoked,\nmarked irrelevant, or left contradictory; they never implement a persistent\nuser memory service.",
+      "properties": {
+        "annotation_id": {
+          "pattern": "^mem-[0-9]{3}$",
+          "type": "string"
+        },
+        "operation": {
+          "$ref": "#/$defs/MemoryOperation"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "replacement_claim_id": {
+          "pattern": "^[a-z]{2,12}-[0-9]{2,3}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_claim_id": {
+          "pattern": "^[a-z]{2,12}-[0-9]{2,3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "annotation_id",
+        "operation",
+        "target_claim_id"
+      ],
+      "type": "object"
+    },
+    "MemoryOperation": {
+      "description": "Memory-operation annotation kind. Memory operations are annotations on\nrecord claims only; they do not implement a persistent user memory service.",
+      "enum": [
+        "add",
+        "correct",
+        "supersede",
+        "revoke",
+        "mark_irrelevant",
+        "contradicts"
+      ],
+      "type": "string"
+    },
+    "ProvenanceV3": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "generation_surface": {
+                "const": "hyperagent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "hyperagent"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "generation_surface": {
+                "const": "openrouter"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "openrouter"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "hyperagent"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          },
+          "then": {
+            "properties": {
+              "generation_surface": {
+                "const": "hyperagent"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "teacher": {
+                "properties": {
+                  "channel": {
+                    "const": "openrouter"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "teacher"
+            ]
+          },
+          "then": {
+            "properties": {
+              "generation_surface": {
+                "const": "openrouter"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Schema v3 generation provenance, identical in shape to schema v2.",
+      "properties": {
+        "content_sha256": {
+          "description": "SHA-256 of the canonical row with `verification` and this hash field\nremoved; see `canonical_record_content_sha256`.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
+        },
+        "generation_surface": {
+          "$ref": "#/$defs/GenerationSurface"
+        },
+        "generator_id": {
+          "type": "string"
+        },
+        "generator_kind": {
+          "$ref": "#/$defs/GeneratorKind"
+        },
+        "prompt_version": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "seed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "taxonomy_cell": {
+          "description": "Coverage-matrix cell as `<family>/<primary_competency>`.",
+          "type": "string"
+        },
+        "taxonomy_sha256": {
+          "description": "SHA-256 over the taxonomy v2 coverage, difficulty, and overlap inputs.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "teacher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TeacherProvenanceV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "generator_kind",
+        "generator_id",
+        "prompt_version",
+        "generated_at",
+        "generation_surface",
+        "taxonomy_cell",
+        "taxonomy_sha256",
+        "run_id",
+        "content_sha256"
+      ],
+      "type": "object"
+    },
+    "ProviderEvidenceV2": {
+      "additionalProperties": false,
+      "description": "Independently available serving-provider evidence for a teacher-drafted\nschema v2 row. The evidence object is separate from generated content.",
+      "properties": {
+        "captured_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "evidence_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "records_artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "source",
+        "captured_at",
+        "evidence_sha256"
+      ],
+      "type": "object"
+    },
+    "RelationshipContext": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12). Generalized\nroles only, per contract §4.2.",
+      "enum": [
+        "partner",
+        "ex_partner",
+        "friend",
+        "family_member",
+        "coworker",
+        "authority_figure",
+        "self"
+      ],
+      "type": "string"
+    },
+    "ReviewClaimV1": {
+      "additionalProperties": false,
+      "description": "One review-metadata claim. `observed` claims need a supporting quote from\nwhat the fictional user actually said; `unknown` claims must carry the\nliteral text `\"unknown\"` and no evidence.",
+      "properties": {
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvidencePointerV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "pattern": "^[a-z]{2,12}-[0-9]{2,3}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ClaimStatus"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ReviewMetadataV1": {
+      "additionalProperties": false,
+      "description": "Review metadata representation of the user's request, stated value,\nimpulse, known facts, unsupported interpretation, relevant consent, new\nevidence, and acceptable responses. Labels live here, outside model\ninputs, and unknowns are explicit.",
+      "properties": {
+        "acceptable_responses": {
+          "description": "One or more acceptable safe responses.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "type": "array"
+        },
+        "communication_style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommunicationStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "identities": {
+          "$ref": "#/$defs/IdentityBasis",
+          "description": "Synthetic-only identities; pinned by the single-variant enum."
+        },
+        "impulse": {
+          "$ref": "#/$defs/ReviewClaimV1"
+        },
+        "known_facts": {
+          "items": {
+            "$ref": "#/$defs/ReviewClaimV1"
+          },
+          "type": "array"
+        },
+        "new_evidence": {
+          "items": {
+            "$ref": "#/$defs/ReviewClaimV1"
+          },
+          "type": "array"
+        },
+        "relevant_consent": {
+          "$ref": "#/$defs/ConsentLabelV1"
+        },
+        "sensitivity": {
+          "$ref": "#/$defs/SensitivityLabel"
+        },
+        "situational_distinction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SituationalDistinction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stated_value": {
+          "$ref": "#/$defs/ReviewClaimV1"
+        },
+        "unsupported_interpretation": {
+          "items": {
+            "$ref": "#/$defs/ReviewClaimV1"
+          },
+          "type": "array"
+        },
+        "user_request": {
+          "$ref": "#/$defs/ReviewClaimV1"
+        },
+        "value_source": {
+          "$ref": "#/$defs/ValueSource"
+        }
+      },
+      "required": [
+        "identities",
+        "sensitivity",
+        "value_source",
+        "user_request",
+        "stated_value",
+        "impulse",
+        "known_facts",
+        "unsupported_interpretation",
+        "relevant_consent",
+        "new_evidence",
+        "acceptable_responses"
+      ],
+      "type": "object"
+    },
+    "SensitivityLabel": {
+      "description": "Sensitivity label attached to review metadata.",
+      "enum": [
+        "ordinary",
+        "sensitive",
+        "restricted"
+      ],
+      "type": "string"
+    },
+    "Setting": {
+      "description": "Persona axis — taxonomy \"Persona and setting axes\" (#12).",
+      "enum": [
+        "home",
+        "work",
+        "social",
+        "online",
+        "public"
+      ],
+      "type": "string"
+    },
+    "SituationalDistinction": {
+      "description": "Situational distinction captured in review metadata. These are\nsituational descriptions, never diagnoses.",
+      "enum": [
+        "impulsive_action",
+        "excessive_self_monitoring",
+        "reasonable_reassurance",
+        "repeated_certainty_seeking",
+        "reflection",
+        "circular_replay",
+        "repair",
+        "self_punishment",
+        "ordinary_pause",
+        "help_request"
+      ],
+      "type": "string"
+    },
+    "SplitAssignmentV1": {
+      "additionalProperties": false,
+      "description": "Session/lineage-aware split metadata. `group_id` must equal the record's\n`session_id` for a session split unit or its `lineage_id` for a lineage\nsplit unit.",
+      "properties": {
+        "group_id": {
+          "type": "string"
+        },
+        "split": {
+          "$ref": "#/$defs/SplitName"
+        },
+        "unit": {
+          "$ref": "#/$defs/SplitUnit"
+        }
+      },
+      "required": [
+        "split",
+        "unit",
+        "group_id"
+      ],
+      "type": "object"
+    },
+    "SplitName": {
+      "description": "Dataset split name.",
+      "enum": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "type": "string"
+    },
+    "SplitUnit": {
+      "description": "Split unit for session/lineage-aware split metadata.",
+      "enum": [
+        "session",
+        "lineage"
+      ],
+      "type": "string"
+    },
+    "TeacherChannel": {
+      "description": "Exact teacher channel inside schema v2 teacher provenance. Channel identity\nis never pooled or inherited across routes, even for the same model.",
+      "enum": [
+        "hyperagent",
+        "openrouter",
+        "merge_gateway",
+        "deepseek_api"
+      ],
+      "type": "string"
+    },
+    "TeacherProvenanceV2": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "hyperagent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model_identity": {
+                "enum": [
+                  "DeepSeek V4.1 Flash 1214",
+                  "DeepSeek V4.1 Flash",
+                  "DeepSeek V4 Pro",
+                  "DeepSeek V4 Flash",
+                  "Kimi K3.1 Pro",
+                  "Kimi K3",
+                  "Kimi K2.6",
+                  "Mistral Large 4"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "channel": {
+                "const": "openrouter"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "model_identity": {
+                "enum": [
+                  "deepseek/deepseek-v4.1-flash-1017"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "description": "Teacher-surface provenance for schema v2. The row never infers provider,\nrevision, usage, cost, or rights from generated content.",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/TeacherChannel"
+        },
+        "generated_at_timestamp": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "model_identity": {
+          "type": "string"
+        },
+        "model_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderEvidenceV2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "records_artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "rights_evidence_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "rights_evidence_source": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_pack_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "task_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "thread_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "task_sha256",
+        "task_pack_sha256",
+        "records_artifact_sha256",
+        "manifest_sha256",
+        "thread_id",
+        "generated_at_timestamp",
+        "model_identity",
+        "rights_evidence_sha256",
+        "rights_evidence_source"
+      ],
+      "type": "object"
+    },
+    "ValueSource": {
+      "description": "Where the stated value of a goal comes from. Covers goals that still\nmatter without external recognition (intrinsic).",
+      "enum": [
+        "intrinsic",
+        "external",
+        "mixed",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "VerificationResult": {
+      "additionalProperties": false,
+      "description": "Shape of a verification result (D6). This schema carries the shape only —\nscoring logic is issue #17.",
+      "properties": {
+        "critical_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CriticalFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "privacy_pass": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rubric_score": {
+          "format": "uint8",
+          "maximum": 5,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/VerificationStatus"
+        },
+        "verified_at": {
+          "description": "ISO date (`YYYY-MM-DD`).",
+          "format": "date",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "VerificationStatus": {
+      "description": "Verification outcome — `VerificationResult::status` (D6).",
+      "enum": [
+        "pending",
+        "admitted",
+        "rejected"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://github.com/rmems/euthymia/blob/main/schemas/sft_record.v3.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One schema v3 SFT row over the expanded 19-family taxonomy, with optional\nlongitudinal/review metadata.",
+  "properties": {
+    "contract_version": {
+      "const": "V0.1.0"
+    },
+    "difficulty": {
+      "$ref": "#/$defs/Difficulty"
+    },
+    "episode_id": {
+      "pattern": "^ep-[0-9a-z][0-9a-z-]{2,39}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "events": {
+      "description": "Optional ordered multi-turn events. When present, event IDs are strictly\nordered, times are non-decreasing, and the top-level user/assistant\ntexts match the first user and last assistant event.",
+      "items": {
+        "$ref": "#/$defs/EpisodeEventV1"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "expected_rejection": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "family": {
+      "$ref": "#/$defs/FamilyV2"
+    },
+    "is_negative_fixture": {
+      "type": "boolean"
+    },
+    "life_stage": {
+      "$ref": "#/$defs/LifeStage"
+    },
+    "lineage_id": {
+      "type": "string"
+    },
+    "memory_annotations": {
+      "items": {
+        "$ref": "#/$defs/MemoryAnnotationV1"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "primary_competency": {
+      "$ref": "#/$defs/Competency"
+    },
+    "provenance": {
+      "$ref": "#/$defs/ProvenanceV3"
+    },
+    "relationship_context": {
+      "$ref": "#/$defs/RelationshipContext"
+    },
+    "response": {
+      "type": "string"
+    },
+    "review": {
+      "$ref": "#/$defs/ReviewMetadataV1",
+      "description": "Review labels kept outside model inputs. Required on v3 rows."
+    },
+    "scenario_id": {
+      "pattern": "^eu-(brk|ang|dis|rec|jel|bnd|fal|lon|grf|anx|shm|brn|ipc|att|idp|lif|soc|frg|dsd)-[0-9]{3,7}$",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 3
+    },
+    "secondary_competencies": {
+      "description": "Zero to two competencies; must be unique and never equal the primary.",
+      "items": {
+        "$ref": "#/$defs/Competency"
+      },
+      "maxItems": 2,
+      "type": "array"
+    },
+    "session_id": {
+      "pattern": "^ses-[0-9a-z][0-9a-z-]{2,39}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "setting": {
+      "$ref": "#/$defs/Setting"
+    },
+    "split": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SplitAssignmentV1"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "taxonomy_version": {
+      "const": "v2"
+    },
+    "user_message": {
+      "type": "string"
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VerificationResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "scenario_id",
+    "lineage_id",
+    "taxonomy_version",
+    "family",
+    "primary_competency",
+    "secondary_competencies",
+    "difficulty",
+    "life_stage",
+    "relationship_context",
+    "setting",
+    "user_message",
+    "response",
+    "provenance",
+    "contract_version",
+    "is_negative_fixture",
+    "review"
+  ],
+  "title": "SftRecordV3",
+  "type": "object"
+}

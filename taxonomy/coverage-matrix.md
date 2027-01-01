@@ -1,5 +1,10 @@
 # Scenario taxonomy and coverage matrix
 
+> This is the v1 seven-family calibration taxonomy (250 rows). The expanded
+> 19-family [taxonomy v2](v2/coverage-matrix.md) preserves these seven
+> families and their counts exactly and adds the twelve expanded families.
+> This file and its CSVs remain the unchanged v1 source of truth.
+
 **Built against:** [Behavioral Contract](../contract/V0.1.0.md)
 **V0.1.0**.
 **Conformance:** per §6 Conformance @ V0.1.0, this artifact is evaluated

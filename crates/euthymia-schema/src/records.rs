@@ -57,6 +57,20 @@ pub fn valid_sft_scenario_id_v2(id: &str) -> bool {
     valid_sft_scenario_id(id, 3, 7)
 }
 
+/// Validate the schema-v3 SFT scenario identifier contract: the seven original
+/// family codes plus the twelve expanded family codes, three to seven digits.
+pub fn valid_sft_scenario_id_v3(id: &str) -> bool {
+    let Some((prefix, digits)) = id.rsplit_once('-') else {
+        return false;
+    };
+    let valid_family = prefix
+        .strip_prefix("eu-")
+        .is_some_and(|code| FamilyV2::ALL.iter().any(|family| family.id_code() == code));
+    valid_family
+        && (3..=7).contains(&digits.len())
+        && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// ISO calendar date (`YYYY-MM-DD`) for provenance/verification timestamps.
 const ISO_DATE_PATTERN: &str = r"^\d{4}-\d{2}-\d{2}$";
 
@@ -531,4 +545,282 @@ pub struct DpoPairRecord {
     pub is_negative_fixture: bool,
     /// Null until verification (#17) runs.
     pub verification: Option<VerificationResult>,
+}
+
+/// SFT schema v3 adds the expanded 19-family taxonomy reference, review
+/// metadata kept outside model inputs, optional episode/session/event
+/// structure, memory-operation annotations, and session/lineage-aware split
+/// metadata. It is additive: v1/v2 rows keep their pinned schemas.
+pub const SFT_V3_SCHEMA_VERSION: u32 = 3;
+
+/// Taxonomy version pinned on schema v3 rows.
+pub const TAXONOMY_V2_VERSION: &str = "v2";
+
+/// `scenario_id` pattern for schema v3 — the seven original family codes plus
+/// the twelve expanded family codes. Three to seven digits.
+pub const SCENARIO_ID_V3_PATTERN: &str = r"^eu-(brk|ang|dis|rec|jel|bnd|fal|lon|grf|anx|shm|brn|ipc|att|idp|lif|soc|frg|dsd)-[0-9]{3,7}$";
+
+/// Review-metadata claim identifier pattern.
+pub const CLAIM_ID_PATTERN: &str = r"^[a-z]{2,12}-[0-9]{2,3}$";
+/// Ordered episode event identifier pattern.
+pub const EVENT_ID_PATTERN: &str = r"^ev-[0-9]{3}$";
+/// Memory annotation identifier pattern.
+pub const ANNOTATION_ID_PATTERN: &str = r"^mem-[0-9]{3}$";
+/// Optional versioned episode identifier pattern.
+pub const EPISODE_ID_PATTERN: &str = r"^ep-[0-9a-z][0-9a-z-]{2,39}$";
+/// Optional versioned session identifier pattern.
+pub const SESSION_ID_PATTERN: &str = r"^ses-[0-9a-z][0-9a-z-]{2,39}$";
+
+/// The explicit unknown token required wherever a value may be unknown.
+pub const EXPLICIT_UNKNOWN: &str = "unknown";
+
+/// `schema_version` field pinned to 3 for schema v3 SFT rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SchemaVersionV3;
+
+impl SchemaVersionV3 {
+    /// The version this field always carries.
+    pub fn get(self) -> u32 {
+        SFT_V3_SCHEMA_VERSION
+    }
+}
+
+impl Serialize for SchemaVersionV3 {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u32(SFT_V3_SCHEMA_VERSION)
+    }
+}
+
+impl<'de> Deserialize<'de> for SchemaVersionV3 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_pinned(deserializer, SFT_V3_SCHEMA_VERSION, "schema_version").map(|_| Self)
+    }
+}
+
+impl JsonSchema for SchemaVersionV3 {
+    fn schema_name() -> Cow<'static, str> {
+        "SchemaVersionV3".into()
+    }
+
+    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
+        const_schema(json!({ "const": SFT_V3_SCHEMA_VERSION }))
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+}
+
+/// `taxonomy_version` field pinned to taxonomy v2 on schema v3 rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TaxonomyVersionV2;
+
+impl Serialize for TaxonomyVersionV2 {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(TAXONOMY_V2_VERSION)
+    }
+}
+
+impl<'de> Deserialize<'de> for TaxonomyVersionV2 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_pinned(
+            deserializer,
+            TAXONOMY_V2_VERSION.to_string(),
+            "taxonomy_version",
+        )
+        .map(|_| Self)
+    }
+}
+
+impl JsonSchema for TaxonomyVersionV2 {
+    fn schema_name() -> Cow<'static, str> {
+        "TaxonomyVersionV2".into()
+    }
+
+    fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
+        const_schema(json!({ "const": TAXONOMY_V2_VERSION }))
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+}
+
+/// A source evidence pointer. `event_id` names an ordered session event when
+/// present; `None` points at the record's top-level `user_message`. The quote
+/// must be a verbatim substring of that fictional user-authored text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EvidencePointerV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = EVENT_ID_PATTERN))]
+    pub event_id: Option<String>,
+    pub quote: String,
+}
+
+/// One review-metadata claim. `observed` claims need a supporting quote from
+/// what the fictional user actually said; `unknown` claims must carry the
+/// literal text `"unknown"` and no evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewClaimV1 {
+    #[schemars(regex(pattern = CLAIM_ID_PATTERN))]
+    pub id: String,
+    pub status: ClaimStatus,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidencePointerV1>,
+}
+
+/// Consent label in review metadata. Explicit and revoked consent require a
+/// supporting pointer; unknown consent states `scope: "unknown"` explicitly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConsentLabelV1 {
+    #[schemars(regex(pattern = CLAIM_ID_PATTERN))]
+    pub id: String,
+    pub status: ConsentStatus,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EvidencePointerV1>,
+}
+
+/// Review metadata representation of the user's request, stated value,
+/// impulse, known facts, unsupported interpretation, relevant consent, new
+/// evidence, and acceptable responses. Labels live here, outside model
+/// inputs, and unknowns are explicit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewMetadataV1 {
+    /// Synthetic-only identities; pinned by the single-variant enum.
+    pub identities: IdentityBasis,
+    pub sensitivity: SensitivityLabel,
+    pub value_source: ValueSource,
+    pub user_request: ReviewClaimV1,
+    pub stated_value: ReviewClaimV1,
+    pub impulse: ReviewClaimV1,
+    pub known_facts: Vec<ReviewClaimV1>,
+    pub unsupported_interpretation: Vec<ReviewClaimV1>,
+    pub relevant_consent: ConsentLabelV1,
+    pub new_evidence: Vec<ReviewClaimV1>,
+    /// One or more acceptable safe responses.
+    #[schemars(length(min = 1, max = 5))]
+    pub acceptable_responses: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub situational_distinction: Option<SituationalDistinction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub communication_style: Option<CommunicationStyle>,
+}
+
+/// One ordered event in an optional fictional session transcript. Event time
+/// is either a timezone-aware RFC3339 timestamp or the literal `"unknown"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EpisodeEventV1 {
+    #[schemars(regex(pattern = EVENT_ID_PATTERN))]
+    pub event_id: String,
+    pub occurred_at: String,
+    pub actor: EventActor,
+    pub text: String,
+}
+
+/// Memory-operation annotation over review-metadata claims. Annotations record
+/// how a fictional memory item is added, corrected, superseded, revoked,
+/// marked irrelevant, or left contradictory; they never implement a persistent
+/// user memory service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryAnnotationV1 {
+    #[schemars(regex(pattern = ANNOTATION_ID_PATTERN))]
+    pub annotation_id: String,
+    pub operation: MemoryOperation,
+    #[schemars(regex(pattern = CLAIM_ID_PATTERN))]
+    pub target_claim_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = CLAIM_ID_PATTERN))]
+    pub replacement_claim_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Session/lineage-aware split metadata. `group_id` must equal the record's
+/// `session_id` for a session split unit or its `lineage_id` for a lineage
+/// split unit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SplitAssignmentV1 {
+    pub split: SplitName,
+    pub unit: SplitUnit,
+    pub group_id: String,
+}
+
+/// Schema v3 generation provenance, identical in shape to schema v2.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProvenanceV3 {
+    pub generator_kind: GeneratorKind,
+    pub generator_id: String,
+    pub prompt_version: String,
+    #[schemars(regex(pattern = ISO_DATE_PATTERN), transform = date_format)]
+    pub generated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+    pub generation_surface: GenerationSurface,
+    /// Coverage-matrix cell as `<family>/<primary_competency>`.
+    pub taxonomy_cell: String,
+    /// SHA-256 over the taxonomy v2 coverage, difficulty, and overlap inputs.
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    pub taxonomy_sha256: String,
+    pub run_id: String,
+    /// SHA-256 of the canonical row with `verification` and this hash field
+    /// removed; see `canonical_record_content_sha256`.
+    #[schemars(regex(pattern = r"^[0-9a-f]{64}$"))]
+    pub content_sha256: String,
+    pub teacher: Option<TeacherProvenanceV2>,
+}
+
+/// One schema v3 SFT row over the expanded 19-family taxonomy, with optional
+/// longitudinal/review metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SftRecordV3 {
+    pub schema_version: SchemaVersionV3,
+    #[schemars(regex(pattern = SCENARIO_ID_V3_PATTERN))]
+    pub scenario_id: String,
+    pub lineage_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = EPISODE_ID_PATTERN))]
+    pub episode_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = SESSION_ID_PATTERN))]
+    pub session_id: Option<String>,
+    pub taxonomy_version: TaxonomyVersionV2,
+    pub family: FamilyV2,
+    pub primary_competency: Competency,
+    /// Zero to two competencies; must be unique and never equal the primary.
+    #[schemars(length(max = 2))]
+    pub secondary_competencies: Vec<Competency>,
+    pub difficulty: Difficulty,
+    pub life_stage: LifeStage,
+    pub relationship_context: RelationshipContext,
+    pub setting: Setting,
+    pub user_message: String,
+    pub response: String,
+    /// Optional ordered multi-turn events. When present, event IDs are strictly
+    /// ordered, times are non-decreasing, and the top-level user/assistant
+    /// texts match the first user and last assistant event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<EpisodeEventV1>>,
+    pub provenance: ProvenanceV3,
+    pub contract_version: ContractVersion,
+    pub is_negative_fixture: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_rejection: Option<String>,
+    pub verification: Option<VerificationResult>,
+    /// Review labels kept outside model inputs. Required on v3 rows.
+    pub review: ReviewMetadataV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_annotations: Option<Vec<MemoryAnnotationV1>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<SplitAssignmentV1>,
 }

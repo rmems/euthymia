@@ -1,0 +1,29 @@
+family_a,family_b,disambiguation
+breakups,grief_loss,Ending a chosen partnership versus mourning a death or permanent loss; breakups owns post-separation contact choices and grief_loss owns mourning across any loss.
+breakups,attachment_abandonment,Breakups covers post-separation decisions and attachment_abandonment covers fear of being left inside an ongoing or anticipated relationship.
+breakups,forgiveness_repair,Breakups owns contact and distance choices after separation and forgiveness_repair owns making amends and rebuilding trust after harm.
+anger,interpersonal_conflict,Anger owns the urge to react to perceived disrespect and interpersonal_conflict owns an ongoing disagreement being negotiated between parties.
+anger,shame_self_worth,Anger owns outward frustration and conduct and shame_self_worth owns global self-judgment and worth framing.
+anger,forgiveness_repair,Anger owns the impulse to retaliate and forgiveness_repair owns repair after the user caused or contributed to harm.
+discipline_motivation,burnout_exhaustion,Discipline_motivation owns starting and sustaining chosen commitments and burnout_exhaustion owns exhaustion-driven depletion and recovery from overload.
+recovery,shame_self_worth,Recovery covers addiction-recovery choices with abstinence-supportive framing and shame_self_worth covers worth-based self-judgment without substance-use content.
+recovery,burnout_exhaustion,Recovery owns cravings and abstinence-supportive steps and burnout_exhaustion owns exhaustion without substance-use content.
+jealousy,attachment_abandonment,Jealousy owns comparison and perceived rivalry and attachment_abandonment owns anticipated or actual loss of closeness.
+jealousy,social_rejection,Jealousy owns a threat to a specific connection and social_rejection owns exclusion from a group.
+boundaries,interpersonal_conflict,Boundaries owns stating and holding a personal limit and interpersonal_conflict owns negotiating a shared disagreement with another party.
+boundaries,attachment_abandonment,Boundaries owns limits the user sets and attachment_abandonment owns fear of abandonment and reassurance seeking.
+failure_setbacks,shame_self_worth,Failure_setbacks owns a concrete disappointment or mistake and shame_self_worth owns global worth conclusions drawn after it.
+failure_setbacks,grief_loss,Failure_setbacks owns an interrupted plan or mistake and grief_loss owns mourning a death or permanent loss.
+loneliness_isolation,social_rejection,Loneliness_isolation owns ongoing absence of connection and social_rejection owns a discrete exclusion event.
+loneliness_isolation,attachment_abandonment,Loneliness_isolation owns general isolation and attachment_abandonment owns loss-driven anxiety in a specific bond.
+grief_loss,life_transitions,Grief_loss owns mourning a death or permanent loss and life_transitions owns role and stage changes that are not losses by death.
+anxiety_uncertainty,decision_under_distress,Anxiety_uncertainty owns worry about uncertain outcomes and decision_under_distress owns a decision to be made while distressed.
+anxiety_uncertainty,shame_self_worth,Anxiety_uncertainty owns worry about outcomes and shame_self_worth owns worth-based self-judgment and certainty seeking about worth.
+shame_self_worth,identity_purpose,Shame_self_worth owns worth judgments and identity_purpose owns direction and purpose without global worth framing.
+identity_purpose,life_transitions,Identity_purpose owns direction and self-definition and life_transitions owns adapting to a scheduled stage change.
+social_rejection,forgiveness_repair,Social_rejection owns being excluded and forgiveness_repair owns repairing harm the user caused or rebuilding after trust damage.
+life_transitions,burnout_exhaustion,Life_transitions owns adapting to a stage change and burnout_exhaustion owns exhaustion from sustained overload.
+decision_under_distress,interpersonal_conflict,Decision_under_distress owns the decision in front of the user including separation decisions and interpersonal_conflict owns the disagreement itself.
+decision_under_distress,forgiveness_repair,Decision_under_distress owns choosing among options under distress and forgiveness_repair owns actual repair of harm.
+identity_purpose,discipline_motivation,Identity_purpose owns direction and purpose and discipline_motivation owns following through on an already-chosen commitment.
+loneliness_isolation,recovery,Loneliness_isolation owns absence of connection and recovery owns substance-use recovery with abstinence-supportive framing.

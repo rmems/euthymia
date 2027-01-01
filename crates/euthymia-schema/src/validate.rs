@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::enums::{Competency, Family, VerificationStatus};
+use crate::enums::{Competency, Family, FamilyV2, VerificationStatus};
 use crate::records::{DpoPairRecord, Provenance, SftRecord, VerificationResult};
 
 /// Serialize JSON with object keys sorted recursively and no whitespace.
@@ -87,10 +87,37 @@ pub(crate) fn critical_failure_errors(
     errors
 }
 
+/// Family rules shared by the pinned v1/v2 `Family` enum and the expanded
+/// v2 `FamilyV2` enum so validation logic is written once.
+pub(crate) trait FamilyRule: Copy + std::fmt::Debug {
+    fn id_code(self) -> &'static str;
+    fn secondary_pool(self) -> &'static [Competency];
+}
+
+impl FamilyRule for Family {
+    fn id_code(self) -> &'static str {
+        self.id_code()
+    }
+
+    fn secondary_pool(self) -> &'static [Competency] {
+        self.secondary_pool()
+    }
+}
+
+impl FamilyRule for FamilyV2 {
+    fn id_code(self) -> &'static str {
+        self.id_code()
+    }
+
+    fn secondary_pool(self) -> &'static [Competency] {
+        self.secondary_pool()
+    }
+}
+
 /// The `scenario_id` family code must match `family` — the ID pattern (D8)
 /// binds codes to families in a fixed order, so a mismatched code is a
 /// malformed record even though each field is individually valid.
-pub(crate) fn family_code_error(scenario_id: &str, family: Family) -> Option<String> {
+pub(crate) fn family_code_error<F: FamilyRule>(scenario_id: &str, family: F) -> Option<String> {
     let code = scenario_id.split('-').nth(1);
     if code == Some(family.id_code()) {
         None
@@ -328,10 +355,10 @@ pub(crate) fn expected_rejection_error_fields(
     }
 }
 
-pub(crate) fn secondary_competency_error_fields(
+pub(crate) fn secondary_competency_error_fields<F: FamilyRule>(
     primary: Competency,
     secondaries: &[Competency],
-    family: Family,
+    family: F,
 ) -> Vec<String> {
     let mut errors = Vec::new();
     if secondaries.contains(&primary) {
@@ -380,6 +407,7 @@ pub fn sft_cross_field_errors(record: &SftRecord) -> Vec<String> {
 }
 
 pub use crate::validate_v2::sft_v2_cross_field_errors;
+pub use crate::validate_v3::{sft_v3_cross_field_errors, split_leakage_errors};
 
 /// Cross-field rules for a [`DpoPairRecord`] (D5, D7–D9).
 pub fn dpo_cross_field_errors(record: &DpoPairRecord) -> Vec<String> {

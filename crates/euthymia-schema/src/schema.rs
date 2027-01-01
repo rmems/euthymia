@@ -9,13 +9,16 @@ use schemars::schema_for;
 use serde_json::{Value, json};
 
 use crate::records::{
-    CURRENT_SCHEMA_VERSION, DpoPairRecord, SFT_V2_SCHEMA_VERSION, SftRecord, SftRecordV2,
+    CURRENT_SCHEMA_VERSION, DpoPairRecord, SFT_V2_SCHEMA_VERSION, SFT_V3_SCHEMA_VERSION, SftRecord,
+    SftRecordV2, SftRecordV3,
 };
 
 /// Checked-in filename for the SFT v1 record schema (version in the name, D1).
 pub const SFT_SCHEMA_FILE: &str = "sft_record.v1.json";
 /// Checked-in filename for the SFT v2 record schema (version in the name).
 pub const SFT_V2_SCHEMA_FILE: &str = "sft_record.v2.json";
+/// Checked-in filename for the SFT v3 record schema (version in the name).
+pub const SFT_V3_SCHEMA_FILE: &str = "sft_record.v3.json";
 /// Checked-in filename for the DPO pair schema (version in the name, D1).
 pub const DPO_SCHEMA_FILE: &str = "dpo_pair.v1.json";
 
@@ -43,10 +46,10 @@ pub fn sft_record_schema() -> Value {
     record_schema::<SftRecord>(SFT_SCHEMA_FILE, CURRENT_SCHEMA_VERSION)
 }
 
-/// The full JSON Schema document for [`SftRecordV2`].
-pub fn sft_record_v2_schema() -> Value {
+/// Channel/surface rules applied to a provenance definition. Shared by schema
+/// v2 (`ProvenanceV2`) and schema v3 (`ProvenanceV3`).
+fn apply_generation_rules(schema: &mut Value, provenance_def: &str) {
     use crate::enums::{HYPERAGENT_MODELS, OPENROUTER_MODEL, TeacherChannel};
-    let mut schema = record_schema::<SftRecordV2>(SFT_V2_SCHEMA_FILE, SFT_V2_SCHEMA_VERSION);
     let model_rule = |channel: TeacherChannel, models: &[&str]| {
         json!({
             "if": {"properties": {"channel": {"const": channel}}},
@@ -71,7 +74,7 @@ pub fn sft_record_v2_schema() -> Value {
             "then": {"properties": {"generation_surface": {"const": channel}}}
         })
     };
-    schema["$defs"]["ProvenanceV2"]["allOf"] = json!([
+    schema["$defs"][provenance_def]["allOf"] = json!([
         surface_rule(TeacherChannel::Hyperagent),
         surface_rule(TeacherChannel::OpenRouter),
         teacher_channel_rule(TeacherChannel::Hyperagent),
@@ -81,6 +84,19 @@ pub fn sft_record_v2_schema() -> Value {
         model_rule(TeacherChannel::Hyperagent, &HYPERAGENT_MODELS),
         model_rule(TeacherChannel::OpenRouter, &[OPENROUTER_MODEL])
     ]);
+}
+
+/// The full JSON Schema document for [`SftRecordV2`].
+pub fn sft_record_v2_schema() -> Value {
+    let mut schema = record_schema::<SftRecordV2>(SFT_V2_SCHEMA_FILE, SFT_V2_SCHEMA_VERSION);
+    apply_generation_rules(&mut schema, "ProvenanceV2");
+    schema
+}
+
+/// The full JSON Schema document for [`SftRecordV3`].
+pub fn sft_record_v3_schema() -> Value {
+    let mut schema = record_schema::<SftRecordV3>(SFT_V3_SCHEMA_FILE, SFT_V3_SCHEMA_VERSION);
+    apply_generation_rules(&mut schema, "ProvenanceV3");
     schema
 }
 
@@ -113,6 +129,7 @@ pub fn write_schemas(dir: &Path) -> std::io::Result<()> {
     let rendered = [
         (SFT_SCHEMA_FILE, render_schema(&sft_record_schema())),
         (SFT_V2_SCHEMA_FILE, render_schema(&sft_record_v2_schema())),
+        (SFT_V3_SCHEMA_FILE, render_schema(&sft_record_v3_schema())),
         (DPO_SCHEMA_FILE, render_schema(&dpo_pair_schema())),
     ];
     for (file, contents) in rendered {

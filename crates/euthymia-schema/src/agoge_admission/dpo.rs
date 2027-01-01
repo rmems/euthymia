@@ -194,7 +194,6 @@ fn load_admitted(
         let source: AdmittedPair<'_> =
             json_object(line.as_bytes()).context("invalid DPO source")?;
         let pair = source.validate(&validator)?;
-        verify_provenance(&pair.provenance)?;
         let Entry::Vacant(entry) = admitted.entry(pair.pair_id.clone()) else {
             bail!("duplicate pair ID in admitted DPO JSONL");
         };
@@ -241,6 +240,7 @@ impl AdmittedPair<'_> {
             !self.preference_rationale.trim().is_empty(),
             "DPO pair requires a preference rationale"
         );
+        verify_provenance(&pair.provenance)?;
         Ok(pair)
     }
 }

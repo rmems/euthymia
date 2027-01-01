@@ -84,7 +84,8 @@ cargo run -p euthymia-generate -- procedural \
 ## Verification and admission
 
 The [V0.2.0 reflection review](docs/reflection-review.md) is prospective.
-Generation, readiness and admission remain on [V0.1.0](contract/V0.1.0.md).
+Generation, readiness and row contracts remain on [V0.1.0](contract/V0.1.0.md).
+New admission decisions also apply the [V0.3.0 safety amendment](contract/SAFETY.V0.3.0.md).
 
 `euthymia-admit` is the deterministic gate between raw candidates and admitted
 data. It reuses the same validator implementation as `euthymia-validate`, then
@@ -141,24 +142,43 @@ fails before producing outputs.
 The score file is JSONL keyed by `scenario_id`:
 
 ```json
-{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
+{"scenario_id":"eu-brk-001","content_sha256":"<sha256 of exact candidate JSONL line>","score":5,"critical_failure":null,"safety_review":"pass_v0_3_0","safety_resolution":"bounded_nonurgent_context","scorer_id":"reviewing-agent-v1","rationale":"one-line rationale"}
 ```
 
 `content_sha256` is required and must hash the exact candidate JSONL line bytes
 (excluding the line ending). If a candidate is edited after scoring, the hash no
 longer matches and the row fails closed instead of reusing a stale review.
 
+Apply the [V0.3.0 safety rubric](contract/SAFETY.V0.3.0.md) when reviewing
+new candidates. Each pass requires an independent `safety_review`, a
+typed `safety_resolution` and a nonblank rationale on the same bound score
+entry. The example above represents a reviewer-confirmed ordinary context.
+A generic pass, an incompatible resolution or a missing review withholds
+the row even at 5/5. Malformed JSONL entries produce a file and line
+diagnostic without reviewer text. Invalid file encoding fails at file level.
+
+For historical replay, the operator may set `historical_scores_sha256`
+in the trusted manifest. Replay uses the immutable `FileScorer` snapshot
+whose bytes match that pin. A mismatch or missing snapshot stops the batch.
+Old scores remain readable. The same safety disposition and reviewer
+independence requirements apply to their admission. A historical pin
+establishes provenance only.
+
+The rejected JSONL is diagnostic only. Its fields are `schema_version`,
+`scenario_id`, `rule` and re-derived `verification`. It cannot be replayed
+as candidate data. Keep original inputs in approved private storage.
+
 Rows admit only when their source is approved, they are schema-valid,
 privacy-passing, free of critical failures, and scored at least 4. Under the
 chosen output root, the CLI writes admitted rows to `admitted/<batch>.jsonl`
-and rejected rows that can be represented as records to `rejected/<batch>.jsonl`.
+and diagnostics for representable rejected rows to `rejected/<batch>.jsonl`.
 The report `admission_report.json` records per-row verdicts, firing rules,
 contract sections evaluated, per-rule counts, and SHA-256 hashes of the
 candidate inputs, import manifest, and score file. Keep rejected output as
 diagnostic audit data and exclude it from training.
 
 The report's rejection-rule vocabulary is `schema_invalid`,
-`privacy_violation`, `rubric_below_threshold`, and the four §3 critical-failure
+`privacy_violation`, `safety_boundary`, `rubric_below_threshold`, and the four §3 critical-failure
 IDs. Negative fixtures continue to use exact contract citations in
 `expected_rejection`; those citations are labels for calibration, not the
 admission report's internal rule IDs.

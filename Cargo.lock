@@ -455,6 +455,7 @@ dependencies = [
  "clap",
  "euthymia-schema",
  "rayon",
+ "regex",
  "same-file",
  "serde",
  "serde_json",

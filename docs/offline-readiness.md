@@ -35,7 +35,9 @@ Outputs are local and gitignored under `data/raw/hermes-smoke-001/`:
 - `config.json`: effective configuration, containing no secret values.
 - `candidates.jsonl`: one structurally valid, unreviewed mock candidate.
 - `scores.jsonl`: empty, because no reviewer supplied a score.
-- `admitted/mock.jsonl`: empty; `rejected/mock.jsonl`: the unscored candidate.
+- `admitted/mock.jsonl` stays empty.
+- `rejected/mock.jsonl` contains only the rejection diagnostic. Use
+  `candidates.jsonl` for the original unscored candidate.
 - `admission_report.json`: the real admission pipeline's rejection evidence.
 - `provenance.json`: content/config/source/schema/contract/taxonomy/lockfile hashes,
   explicit unreviewed rights, pending human review, and training/export disabled.

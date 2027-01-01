@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-import subprocess
+import signal
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -119,6 +119,27 @@ def check_command(command, manifest, args):
     assert len(consumed) == 1 and not consumed[0].exists()
 
 
+def check_fifo(manifest, args):
+    internal = manifest.parent / "splits/held_out.jsonl"
+    internal.unlink()
+    os.mkfifo(internal)
+
+    def timed_out(*_):
+        raise TimeoutError("admission blocked on the internal holdout FIFO")
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    signal.alarm(15)
+    try:
+        agoge_train.main(["train-lora", "--config", "run.yaml", *args])
+    except ValueError as error:
+        assert "regular file" in str(error), error
+    else:
+        raise AssertionError("the verifier accepted a FIFO")
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 if __name__ == "__main__":
     manifest = build_freeze()
     membership = Path("membership.json").read_bytes()
@@ -145,27 +166,22 @@ if __name__ == "__main__":
         else:
             raise AssertionError("unbound resume reached Agoge")
     assert not Path("adapters").exists()
+    # Native provenance rejects a floating revision after reservation. The
+    # corrected invocation below must be able to reuse exactly this run name.
+    Path("run.yaml").write_text(
+        config.replace("a" * 40, "main") + "run_name: train-lora\n"
+    )
+    try:
+        agoge_train.main(
+            ["train-lora", "--config", "run.yaml", *sys.argv[1:], *split_args]
+        )
+    except ValueError as error:
+        assert "revision" in str(error)
+    else:
+        raise AssertionError("floating revision reached training")
+    assert not Path("adapters/train-lora").exists()
     for command in ("train-lora", "train-qlora"):
         Path("run.yaml").write_text(config + f"run_name: {command}\n")
         check_command(command, manifest, sys.argv[1:])
         assert Path("membership.json").read_bytes() == membership
-    # Run the real CLI with a bounded wait to catch a blocking FIFO open.
-    internal = manifest.parent / "splits/held_out.jsonl"
-    internal.unlink()
-    os.mkfifo(internal)
-    refused = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            str(Path(agoge_train.__file__)),
-            "train-lora",
-            "--config",
-            "run.yaml",
-            *sys.argv[1:],
-            *split_args,
-        ],
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
-    assert refused.returncode and b"regular file" in refused.stderr, refused.stderr
+    check_fifo(manifest, [*sys.argv[1:], *split_args])

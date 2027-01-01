@@ -78,6 +78,10 @@ def _verifier_executable(verifier: str | Path) -> Path:
     return executable
 
 
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
 def _partition_pins(output: bytes, *, native: bool = False) -> dict[str, str]:
     try:
         pins = json.loads(output)
@@ -85,8 +89,7 @@ def _partition_pins(output: bytes, *, native: bool = False) -> dict[str, str]:
         raise ValueError("Verifier returned invalid partition pins JSON") from None
     roles = ("train", "validation", "held_out") if native else ("train", "validation")
     if not isinstance(pins, dict) or not all(
-        isinstance(pins.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", pins[key])
-        for key in roles
+        _is_sha256(pins.get(key)) for key in roles
     ):
         raise ValueError(f"Verifier must return SHA-256 pins for {', '.join(roles)}")
     return {role: pins[role] for role in roles}
@@ -100,17 +103,23 @@ class AdmittedSftInputs:
     validation_path: Path
 
 
-def copy_pinned_file(source: Path, target: Path, expected_digest: str) -> None:
-    digest = hashlib.sha256()
+@contextmanager
+def _regular_reader(source: Path):
     flags = (
         os.O_RDONLY
         | getattr(os, "O_BINARY", 0)
         | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_NOFOLLOW", 0)
     )
-    with os.fdopen(os.open(source, flags), "rb") as reader, target.open("xb") as writer:
+    with os.fdopen(os.open(source, flags), "rb") as reader:
         if not stat.S_ISREG(os.fstat(reader.fileno()).st_mode):
-            raise ValueError(f"{target.stem} requires a regular file")
+            raise ValueError("Staging requires a regular file")
+        yield reader
+
+
+def copy_pinned_file(source: Path, target: Path, expected_digest: str) -> None:
+    digest = hashlib.sha256()
+    with _regular_reader(source) as reader, target.open("xb") as writer:
         while chunk := reader.read(1024 * 1024):
             digest.update(chunk)
             writer.write(chunk)

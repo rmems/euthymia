@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,7 +46,19 @@ class FrozenSplit:
         return splits / "train.jsonl"
 
 
-def record_training_handoff(cfg, handoff: Handoff, split: FrozenSplit) -> None:
+def release_unused_output(directory: Path, marker: Path, identity) -> None:
+    entries = list(directory.iterdir())
+    if entries:
+        if entries != [marker] or identity is None:
+            return
+        if not os.path.samestat(identity, marker.lstat()):
+            return
+        marker.unlink()
+    directory.rmdir()
+
+
+@contextmanager
+def training_output(cfg, handoff: Handoff, split: FrozenSplit):
     if (
         cfg.training.resume_checkpoint_path is not None
         or cfg.training.resume_from_latest_checkpoint
@@ -55,34 +69,42 @@ def record_training_handoff(cfg, handoff: Handoff, split: FrozenSplit) -> None:
     # Reserve a fresh adapter directory so existing weights cannot acquire new provenance.
     out = Path(cfg.output_dir) / cfg.run_name
     out.mkdir(parents=True, exist_ok=False)
-    with (out / "euthymia_handoff.json").open("x", encoding="utf-8") as target:
-        json.dump(
-            {
-                "objective": "sft",
-                "manifest_sha256": handoff.manifest_sha256,
-                "split_manifest_sha256": split.sha256,
-            },
-            target,
-            indent=2,
-        )
-        target.write("\n")
+    marker = out / "euthymia_handoff.json"
+    identity = None
+    try:
+        with marker.open("x", encoding="utf-8") as target:
+            identity = os.fstat(target.fileno())
+            json.dump(
+                {
+                    "objective": "sft",
+                    "manifest_sha256": handoff.manifest_sha256,
+                    "split_manifest_sha256": split.sha256,
+                },
+                target,
+                indent=2,
+            )
+            target.write("\n")
+        yield
+    except BaseException as error:
+        try:
+            release_unused_output(out, marker, identity)
+        except OSError as cleanup:
+            error.add_note(f"Could not release unused adapter directory: {cleanup}")
+        raise
 
 
 def train_sft(command: str, config: Path, handoff: Handoff, split: FrozenSplit):
     with TemporaryDirectory(prefix="euthymia-agoge-") as directory:
         train = split.stage(handoff, Path(directory))
         cfg = load_admitted_config(config, handoff.train, train)
-        record_training_handoff(cfg, handoff, split)
         if command == "train-lora":
-            from agoge_forger.train.lora import train_lora
-
-            train_lora(cfg)
+            from agoge_forger.train.lora import train_lora as train
         elif command == "train-qlora":
-            from agoge_forger.train.qlora import train_qlora
-
-            train_qlora(cfg)
+            from agoge_forger.train.qlora import train_qlora as train
         else:
             raise ValueError("expected an Agoge SFT training command")
+        with training_output(cfg, handoff, split):
+            train(cfg)
 
 
 def main(argv: list[str] | None = None) -> None:

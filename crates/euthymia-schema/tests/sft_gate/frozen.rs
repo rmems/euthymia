@@ -1,15 +1,7 @@
 use super::*;
 
-#[test]
-fn requires_the_reviewed_native_split_and_checks_its_internal_holdout() {
-    let mut f = Fixture::new();
-    f.write_pinned_inputs();
-    let root = f.dir.path();
-    let row = json!({"canonical_id":"held-out", "lineage_id":"extra", "text":"internal test"})
-        .to_string();
-    fs::create_dir(root.join("splits")).unwrap();
-    fs::write(root.join("splits/held_out.jsonl"), &row).unwrap();
-    let mut split = json!({
+fn frozen_manifest(f: &Fixture, row: &str) -> serde_json::Value {
+    json!({
         "schema_version":"agoge.split-manifest.v1", "source":{"dataset_version":"fixture-1"},
         "splits": {
             "train": {
@@ -24,7 +16,19 @@ fn requires_the_reviewed_native_split_and_checks_its_internal_holdout() {
                 "path": "splits/held_out.jsonl", "record_count": 1, "sha256": sha(row.as_bytes())
             }
         }
-    });
+    })
+}
+
+#[test]
+fn requires_the_reviewed_native_split_and_checks_its_internal_holdout() {
+    let mut f = Fixture::new();
+    f.write_pinned_inputs();
+    let root = f.dir.path();
+    let row = json!({"canonical_id":"held-out", "lineage_id":"extra", "text":"internal test"})
+        .to_string();
+    fs::create_dir(root.join("splits")).unwrap();
+    fs::write(root.join("splits/held_out.jsonl"), &row).unwrap();
+    let mut split = frozen_manifest(&f, &row);
     let run = |split: &serde_json::Value, pin: Option<&str>| {
         let bytes = split.to_string();
         fs::write(root.join("split_manifest.json"), &bytes).unwrap();

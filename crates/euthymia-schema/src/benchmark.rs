@@ -66,13 +66,10 @@ pub fn verify_disjoint(
     let manifest = load_benchmark_manifest(benchmark_membership, benchmark_sha256)?;
     let index = manifest.index()?;
 
-    let mut overlaps = Vec::new();
-    check_partition("train", train, &index, &mut overlaps, |line| {
-        line.trim().is_empty()
-    })?;
-    check_partition("validation", validation, &index, &mut overlaps, |line| {
-        line.trim().is_empty()
-    })?;
+    let blank = |line: &str| line.trim().is_empty();
+    let (_, mut overlaps) = check_partition("train", train, &index, blank)?;
+    let (_, validation_overlaps) = check_partition("validation", validation, &index, blank)?;
+    overlaps.extend(validation_overlaps);
     ensure!(
         overlaps.is_empty(),
         "held-out benchmark overlap:\n{}",
@@ -138,14 +135,14 @@ pub(crate) fn check_partition(
     partition: &str,
     pinned: PinnedFile<'_>,
     index: &Index<'_>,
-    overlaps: &mut Vec<String>,
     is_blank: impl Fn(&str) -> bool,
-) -> Result<usize> {
+) -> Result<(usize, Vec<String>)> {
+    let mut overlaps = Vec::new();
     let row_count = scan_pinned_rows(partition, pinned, is_blank, |line| {
-        check_row(line, index, overlaps)
+        check_row(line, index, &mut overlaps)
     })?;
     ensure!(row_count > 0, "{partition} membership contains no rows");
-    Ok(row_count)
+    Ok((row_count, overlaps))
 }
 
 pub(crate) fn read_pinned(label: &str, pinned: PinnedFile<'_>) -> Result<Vec<u8>> {

@@ -110,12 +110,10 @@ pub(super) fn internal_holdout_pin(
         &sft.benchmark_sha256,
     )?;
     let internal = pin.path.with_file_name("splits").join("held_out.jsonl");
-    let mut overlaps = Vec::new();
-    let count = check_partition(
+    let (count, overlaps) = check_partition(
         "Agoge internal held_out",
         pinned(&internal, &held_out.sha256),
         &benchmark.index()?,
-        &mut overlaps,
         super::agoge_blank_line,
     )?;
     ensure!(

@@ -349,20 +349,44 @@ struct SplitMembership {
     partitions: HashMap<(&'static str, String), &'static str>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupIdColumn {
+    Omitted,
+    Null,
+    Text,
+}
+
+fn check_group_column(first: &mut Option<GroupIdColumn>, row: &TrainingRow) -> Result<()> {
+    use GroupIdColumn::{Null, Omitted, Text};
+
+    let current = match row.group_id {
+        None => Omitted,
+        Some(None) => Null,
+        Some(Some(_)) => Text,
+    };
+    let first = *first.get_or_insert(current);
+    ensure!(
+        (first == Omitted) == (current == Omitted),
+        "group_id key must be present on every row or omitted from the whole partition"
+    );
+    // Agoge's Arrow writer infers the column type from its first batch.
+    ensure!(
+        first != Null || current != Text,
+        "the first partition row must have a non-null group_id when any row has a group"
+    );
+    Ok(())
+}
+
 impl SplitMembership {
     fn check(&mut self, label: &'static str, path: &Path, expected: &Partition) -> Result<()> {
-        let mut group_key_present = None;
+        let mut group_column = None;
         let count = scan_pinned_rows(
             label,
             pinned(path, &expected.sha256),
             json_blank_line,
             |line| {
                 let row = decode_projection(line)?;
-                let has_group_key = row.group_id.is_some();
-                ensure!(
-                    *group_key_present.get_or_insert(has_group_key) == has_group_key,
-                    "group_id key must be present on every row or omitted from the whole partition"
-                );
+                check_group_column(&mut group_column, &row)?;
                 self.check_row(label, row)
             },
         )?;

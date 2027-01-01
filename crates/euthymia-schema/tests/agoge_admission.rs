@@ -182,6 +182,13 @@ impl Fixture {
         (path, sha(bytes.as_bytes()))
     }
 
+    fn write_train(&mut self, rows: &[Value]) {
+        let bytes = jsonl(rows);
+        fs::write(self.dir.path().join("train.jsonl"), &bytes).unwrap();
+        self.manifest["train"]["sha256"] = json!(sha(bytes.as_bytes()));
+        self.manifest["train"]["rows"] = json!(rows.len());
+    }
+
     fn run(&self) -> Output {
         let (path, sha256) = self.write_manifest();
         self.run_with_manifest(PinnedFile {
@@ -466,19 +473,52 @@ fn grouped_partition_requires_an_explicit_group_key_on_ungrouped_rows() {
     fixture.sources.push(extra);
     fixture.admission["rows"]["eu-brk-003"] = fixture.admission["rows"]["eu-brk-001"].clone();
     fixture.admission["admitted_sha256"] = json!(sha(jsonl(&fixture.sources).as_bytes()));
-    fixture.manifest["train"]["rows"] = json!(2);
     fixture.write_pinned_inputs();
 
-    let path = fixture.dir.path().join("train.jsonl");
-    let missing = jsonl(&train);
-    fs::write(&path, &missing).unwrap();
-    fixture.manifest["train"]["sha256"] = json!(sha(missing.as_bytes()));
+    fixture.write_train(&train);
     fixture.rejects("train line 2: group_id key must be present on every row");
 
     train[1]["group_id"] = Value::Null;
-    let explicit = jsonl(&train);
-    fs::write(&path, &explicit).unwrap();
-    fixture.manifest["train"]["sha256"] = json!(sha(explicit.as_bytes()));
+    fixture.write_train(&train);
+    let output = fixture.run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn rejects_inferred_null_group_columns_that_change_in_the_next_arrow_batch() {
+    let mut fixture = Fixture::new();
+    let mut train = vec![fixture.partitions[0].clone()];
+    train[0]["group_id"] = Value::Null;
+    let verdict = fixture.admission["rows"]["eu-brk-001"].clone();
+    for index in 1..=1_000 {
+        let id = format!("eu-brk-{}", 700_000 + index);
+        let admitted = source(
+            &id,
+            &format!("lin-brk-batch-{index}"),
+            &format!("A fictional practice prompt {index}."),
+        );
+        let mut projected = projection(&admitted);
+        projected["group_id"] = Value::Null;
+        train.push(projected);
+        fixture.sources.push(admitted);
+        fixture.admission["rows"][id] = verdict.clone();
+    }
+    fixture.admission["admitted_sha256"] = json!(sha(jsonl(&fixture.sources).as_bytes()));
+    fixture.write_pinned_inputs();
+
+    fixture.write_train(&train);
+    assert!(fixture.run().status.success());
+
+    train[1_000]["group_id"] = json!("train-only");
+    fixture.write_train(&train);
+    fixture.rejects("train line 1001: the first partition row must have a non-null group_id");
+
+    train.rotate_right(1);
+    fixture.write_train(&train);
     let output = fixture.run();
     assert!(
         output.status.success(),

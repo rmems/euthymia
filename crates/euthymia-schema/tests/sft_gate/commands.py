@@ -130,12 +130,45 @@ def check_output_paths():
         (".", "runs"),
     ]:
         try:
-            agoge_train.adapter_output(SimpleNamespace(output_dir=root, run_name=name))
+            agoge_train.training_directories(
+                SimpleNamespace(output_dir=root, run_name=name)
+            )
         except ValueError as error:
             assert "must be disjoint" in str(error)
         else:
             raise AssertionError("adapter output overlaps native run metadata")
     assert not list(Path("runs").iterdir())
+
+
+def check_run_reservations():
+    cfg = SimpleNamespace(
+        output_dir="first",
+        run_name="trial",
+        training=SimpleNamespace(
+            resume_checkpoint_path=None, resume_from_latest_checkpoint=False
+        ),
+    )
+    other = SimpleNamespace(**{**vars(cfg), "output_dir": "second"})
+    handoff = SimpleNamespace(manifest_sha256="a" * 64)
+    split = SimpleNamespace(sha256="b" * 64)
+    with agoge_train.training_output(cfg, handoff, split):
+        metadata = Path("runs/trial/manifest.json")
+        metadata.write_bytes(b"first run")
+        try:
+            with agoge_train.training_output(other, handoff, split):
+                raise AssertionError("two adapter roots claimed the same run name")
+        except FileExistsError:
+            pass
+        assert not Path("second/trial").exists()
+    assert metadata.read_bytes() == b"first run"
+    other.run_name = "occupied"
+    Path("second/occupied").mkdir(parents=True)
+    try:
+        with agoge_train.training_output(other, handoff, split):
+            raise AssertionError("existing adapter directory accepted")
+    except FileExistsError:
+        pass
+    assert not Path("runs/occupied").exists()
 
 
 def check_fifo(manifest, args):
@@ -161,6 +194,7 @@ def check_fifo(manifest, args):
 
 if __name__ == "__main__":
     check_output_paths()
+    check_run_reservations()
     manifest = build_freeze()
     membership = Path("membership.json").read_bytes()
     config = (
@@ -200,6 +234,7 @@ if __name__ == "__main__":
     else:
         raise AssertionError("floating revision reached training")
     assert not Path("adapters/train-lora").exists()
+    assert not Path("runs/train-lora").exists()
     for command in ("train-lora", "train-qlora"):
         Path("run.yaml").write_text(config + f"run_name: {command}\n")
         check_command(command, manifest, sys.argv[1:])

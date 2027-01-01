@@ -231,7 +231,8 @@ each digest during the copy, and keeps the snapshot alive until the native
 runner returns. Agoge validates its full membership audit there, computes
 producer provenance from the frozen manifest, and trains on the train partition.
 Use a fresh adapter output directory separate from Agoge?s `runs/<run_name>`
-metadata directory and disable checkpoint resume. The launcher
+metadata directory and disable checkpoint resume. Both directories are reserved
+exclusively. Choose a fresh run name even when changing the adapter output root. The launcher
 writes the SFT objective and both reviewed manifest digests to
 `euthymia_handoff.json` there before dispatch. Agoge includes that file in the
 completed adapter index. A sidecar alone records authorization to start a run.

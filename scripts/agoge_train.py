@@ -57,6 +57,14 @@ def release_unused_output(directory: Path, marker: Path, identity) -> None:
     directory.rmdir()
 
 
+def adapter_output(cfg) -> Path:
+    out = (Path(cfg.output_dir) / cfg.run_name).resolve()
+    metadata = (Path("runs") / cfg.run_name).resolve()
+    if out.is_relative_to(metadata) or metadata.is_relative_to(out):
+        raise ValueError("Adapter and run metadata directories must be disjoint")
+    return out
+
+
 @contextmanager
 def training_output(cfg, handoff: Handoff, split: FrozenSplit):
     if (
@@ -67,7 +75,7 @@ def training_output(cfg, handoff: Handoff, split: FrozenSplit):
             "Euthymia training requires a fresh run without checkpoint resume"
         )
     # Reserve a fresh adapter directory so existing weights cannot acquire new provenance.
-    out = Path(cfg.output_dir) / cfg.run_name
+    out = adapter_output(cfg)
     out.mkdir(parents=True, exist_ok=False)
     marker = out / "euthymia_handoff.json"
     identity = None

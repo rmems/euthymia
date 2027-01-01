@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from agoge_forger.artifacts.safetensors_io import write_artifact_index
@@ -119,6 +120,24 @@ def check_command(command, manifest, args):
     assert len(consumed) == 1 and not consumed[0].exists()
 
 
+def check_output_paths():
+    Path("runs").mkdir()
+    Path("run-alias").symlink_to(Path("runs").resolve(), target_is_directory=True)
+    for root, name in [
+        ("runs", "trial"),
+        ("run-alias", "trial"),
+        ("runs/trial/nested", "trial"),
+        (".", "runs"),
+    ]:
+        try:
+            agoge_train.adapter_output(SimpleNamespace(output_dir=root, run_name=name))
+        except ValueError as error:
+            assert "must be disjoint" in str(error)
+        else:
+            raise AssertionError("adapter output overlaps native run metadata")
+    assert not list(Path("runs").iterdir())
+
+
 def check_fifo(manifest, args):
     internal = manifest.parent / "splits/held_out.jsonl"
     internal.unlink()
@@ -141,6 +160,7 @@ def check_fifo(manifest, args):
 
 
 if __name__ == "__main__":
+    check_output_paths()
     manifest = build_freeze()
     membership = Path("membership.json").read_bytes()
     config = (

@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt::{self, Write},
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::{self, BufRead, BufReader},
     marker::PhantomData,
     path::Path,
 };
@@ -232,18 +232,37 @@ fn check_partition(
     {
         line_number += 1;
         digest.update(&line);
-        // Keep hashing the same stream after the first row error. Report that
-        // error only if the partition bytes match the handoff pin.
         checked_rows = checked_rows.and_then(|count| {
             check_partition_line(&line, index, overlaps)
                 .with_context(|| format!("{partition} line {line_number}"))
                 .map(|checked| count + usize::from(checked))
         });
+        if checked_rows.is_err() {
+            // Finish the pin on the same stream without allocating another row.
+            hash_remaining(&mut reader, &mut digest)
+                .with_context(|| format!("read remaining {partition} membership"))?;
+            break;
+        }
         line.clear();
     }
     check_digest(partition, pinned.sha256, &digest.finalize()[..])?;
     ensure!(checked_rows? > 0, "{partition} membership contains no rows");
     Ok(())
+}
+
+fn hash_remaining(reader: &mut impl BufRead, digest: &mut Sha256) -> io::Result<()> {
+    loop {
+        let chunk = match reader.fill_buf() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        let len = chunk.len();
+        digest.update(chunk);
+        reader.consume(len);
+    }
 }
 
 fn check_partition_line(line: &[u8], index: &Index<'_>, overlaps: &mut Overlaps) -> Result<bool> {

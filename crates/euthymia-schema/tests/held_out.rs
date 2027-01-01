@@ -345,16 +345,15 @@ fn rejects_duplicate_member_fields() {
 fn verifies_the_pin_before_reporting_a_malformed_partition_row() {
     let mut train = clean_train();
     train.extend_from_slice(b"{\n");
-    train.extend_from_slice(&clean_train());
-    let mut fixture = Fixture::new(&manifest(), &train, &clean_validation());
+    // Span several reader chunks without another newline after the bad row.
+    train.resize(train.len() + 1024 * 1024, b'x');
+    let fixture = Fixture::new(&manifest(), &train, &clean_validation());
+    failure(fixture.run(), &["train line 2", "expected a JSON object"]);
 
-    let original_pin = fixture.train_pin.clone();
-    fixture.train_pin = OTHER_SHA.to_string();
+    *train.last_mut().unwrap() = b'y';
+    fs::write(fixture.dir.path().join("train.jsonl"), &train).unwrap();
     let error = failure(fixture.run(), &["train SHA-256 does not match"]);
     assert!(!error.contains("train line 2"));
-
-    fixture.train_pin = original_pin;
-    failure(fixture.run(), &["train line 2", "expected a JSON object"]);
 }
 
 #[test]

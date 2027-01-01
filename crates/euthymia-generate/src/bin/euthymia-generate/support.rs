@@ -25,51 +25,62 @@ fn read_root_file(root: &Path, relative: &Path, label: &str) -> Result<Vec<u8>> 
 }
 
 fn template_material(root: &Path, config: &GenerationConfig) -> Result<Vec<u8>> {
+    let version = config.template_version()?;
     let descriptor = Path::new(&config.template_set.path).join("template-set.json");
-    let mut material = b"descriptor
-"
-    .to_vec();
-    material.extend(read_root_file(
-        root,
-        &descriptor,
-        "template-set descriptor",
-    )?);
+    let descriptor_bytes = read_root_file(root, &descriptor, "template-set descriptor")?;
+    let descriptor_value: serde_json::Value = serde_json::from_slice(&descriptor_bytes)
+        .context("template-set descriptor is not valid JSON")?;
+    ensure!(
+        descriptor_value["schema"] == version.descriptor_schema(),
+        "template-set descriptor schema must be {} for template_set.version {}",
+        version.descriptor_schema(),
+        version.as_str()
+    );
+    ensure!(
+        descriptor_value["version"] == config.template_set.version,
+        "template-set descriptor version must match template_set.version"
+    );
+    ensure!(
+        descriptor_value["id"] == config.template_set.id,
+        "template-set descriptor id must match template_set.id"
+    );
+    let mut material = b"descriptor\n".to_vec();
+    material.extend(descriptor_bytes);
     for (relative, label, marker) in [
         (
             "crates/euthymia-generate/src/text.rs",
             "template implementation",
-            "
-implementation
-",
+            "\nimplementation\n",
         ),
         (
             "crates/euthymia-generate/src/procedural.rs",
             "procedural implementation",
-            "
-procedural
-",
+            "\nprocedural\n",
         ),
         (
             "crates/euthymia-generate/src/plan.rs",
             "planner implementation",
-            "
-plan
-",
+            "\nplan\n",
         ),
         (
             "crates/euthymia-generate/src/hyperagent_task.rs",
             "Hyperagent task implementation",
-            "
-hyperagent-task
-",
+            "\nhyperagent-task\n",
         ),
     ] {
         material.extend_from_slice(marker.as_bytes());
         material.extend(read_root_file(root, Path::new(relative), label)?);
     }
+    if version == TemplateVersion::V2 {
+        material.extend_from_slice(b"\ntemplate-v2\n");
+        material.extend(read_root_file(
+            root,
+            Path::new("crates/euthymia-generate/src/template_v2.rs"),
+            "v2 template implementation",
+        )?);
+    }
     Ok(material)
 }
-
 pub(super) fn contract_hash(config: &GenerationConfig, root: &Path) -> Result<String> {
     let contract_bytes = read_root_file(root, Path::new(&config.contract_path), "contract")?;
     anyhow::ensure!(

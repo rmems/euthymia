@@ -51,8 +51,11 @@ fn procedural_artifacts(
         "procedural batch exceeds configured output byte bound"
     );
     let coverage_bytes = serde_json::to_vec_pretty(&coverage_report(records, taxonomy))?;
-    let diversity_bytes =
-        serde_json::to_vec_pretty(&diversity_report(records, facts.slots, config.seed))?;
+    let diversity_report_bytes = match config.template_version()? {
+        TemplateVersion::V1 => diversity_report(records, facts.slots, config.seed),
+        TemplateVersion::V2 => template_v2::diversity_report(records, facts.slots, config.seed),
+    };
+    let diversity_bytes = serde_json::to_vec_pretty(&diversity_report_bytes)?;
     let run_bytes = serde_json::to_vec_pretty(&json!({
         "schema":"euthymia-generation-run-v1",
         "campaign_id":facts.campaign_id,

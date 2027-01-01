@@ -1,6 +1,6 @@
 //! Owner-supplied generation configuration contract and fail-closed validation.
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::time::{valid_calendar_date, valid_timestamp};
@@ -22,6 +22,41 @@ pub struct TemplateSetConfig {
     pub id: String,
     pub version: String,
     pub path: String,
+}
+
+/// Separately versioned template sets. The version selects the deterministic
+/// implementation and must match both the configured path and the descriptor
+/// checked into that path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemplateVersion {
+    V1,
+    V2,
+}
+
+impl TemplateVersion {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::V1 => "v1",
+            Self::V2 => "v2",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "v1" => Ok(Self::V1),
+            "v2" => Ok(Self::V2),
+            other => {
+                bail!("unknown template_set.version {other}; supported versions are v1 and v2")
+            }
+        }
+    }
+
+    pub const fn descriptor_schema(self) -> &'static str {
+        match self {
+            Self::V1 => "euthymia-template-set-v1",
+            Self::V2 => "euthymia-template-set-v2",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,11 +212,26 @@ impl Default for GenerationConfig {
 }
 
 impl GenerationConfig {
+    /// Resolve the configured template set version and reject a path that does
+    /// not match it, so a v1 config can never render through the v2 templates
+    /// (or the reverse) by editing only one field.
+    pub fn template_version(&self) -> Result<TemplateVersion> {
+        let version = TemplateVersion::parse(&self.template_set.version)?;
+        ensure!(
+            self.template_set.path == format!("templates/sft/{}", version.as_str()),
+            "template_set.path must be templates/sft/{} for template_set.version {}",
+            version.as_str(),
+            version.as_str()
+        );
+        Ok(version)
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.schema == GENERATION_CONFIG_SCHEMA,
             "unknown generation config schema"
         );
+        self.template_version()?;
         self.validate_provenance_times()?;
         self.validate_nonempty_fields()?;
         self.validate_teacher()?;

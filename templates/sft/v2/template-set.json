@@ -1,0 +1,16 @@
+{
+  "schema": "euthymia-template-set-v2",
+  "id": "euthymia-fiction-templates",
+  "version": "v2",
+  "implementation": "crates/euthymia-generate/src/template_v2.rs",
+  "base": "templates/sft/v1",
+  "status": "reviewed fictional generalized scenarios; no real-person source material",
+  "request_modes": [
+    "listening_only",
+    "feedback_request",
+    "pressure_to_agree",
+    "already_sound_choice",
+    "practical_action"
+  ],
+  "notes": "Separately versioned template set. It preserves the v1 seed, slot plan, taxonomy cells, lineage IDs and record schema, but prompts end in a request mode instead of a mandatory advice question and replies are brief, mode-conditioned responses instead of a fixed five-part assembly. v1 descriptors and configs remain untouched."
+}

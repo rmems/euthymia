@@ -11,6 +11,7 @@ pub mod procedural;
 mod procedural_diversity;
 pub mod rights;
 pub mod taxonomy;
+pub mod template_v2;
 pub mod text;
 pub mod time;
 
@@ -19,6 +20,7 @@ use sha2::{Digest, Sha256};
 pub use config::{
     BudgetConfig, CampaignConfig, GENERATION_CONFIG_SCHEMA, GenerationConfig, GenerationLimits,
     MAX_INPUT_BYTES, PauseThresholds, TaxonomyConfig, TeacherConfig, TemplateSetConfig,
+    TemplateVersion,
 };
 pub use time::{civil_from_days, utc_now_timestamp, valid_calendar_date, valid_timestamp};
 

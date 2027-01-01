@@ -418,6 +418,20 @@ cost, evaluation evidence, and downstream admission results. Staged expansion
 sizes, credit allocation, timing, and whether to run at all remain owner
 decisions outside this implementation.
 
+## Template set v2 (request-conditioned replies)
+
+`config/sft-generation.template-v2.json` selects the separately versioned
+template set `templates/sft/v2` with the same seed, taxonomy cells and
+calibration shape as v1. It drops the mandatory advice question and the fixed
+five-part reply in favour of five deterministic request modes (listening only,
+request for feedback, pressure to agree, an already sound choice, and a genuine
+need for practical action) and brief mode-conditioned replies. v1 configs and
+outputs are unchanged. The v2 report adds prompt-ending frequency, reply length
+and structure, template reuse and human-relevance status to
+`diversity-report.json`. Offline fixtures and the exact boundary pending the
+RM-2708 taxonomy expansion are documented in
+[template-set-v2.md](template-set-v2.md).
+
 ## What remains owner-configured
 
 Before a calibration campaign, obtain separate authorization for one bounded

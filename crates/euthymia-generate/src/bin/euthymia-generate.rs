@@ -22,7 +22,8 @@ use euthymia_generate::procedural::{
 };
 use euthymia_generate::rights::load_rights;
 use euthymia_generate::taxonomy::{Taxonomy, load_taxonomy};
-use euthymia_generate::{GenerationConfig, sha256_hex, utc_now_timestamp};
+use euthymia_generate::template_v2;
+use euthymia_generate::{GenerationConfig, TemplateVersion, sha256_hex, utc_now_timestamp};
 use euthymia_schema::validate::canonical_json_string;
 use serde::Serialize;
 use serde_json::json;

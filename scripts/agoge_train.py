@@ -57,11 +57,21 @@ def release_unused_output(directory: Path, marker: Path, identity) -> None:
     directory.rmdir()
 
 
+def require_unbundled_destination(path: Path) -> None:
+    # Agoge indexes a bundle recursively. A nested run would invalidate it.
+    markers = ("artifact_index.json", "adapter_config.json", "euthymia_handoff.json")
+    for parent in path.parents:
+        if any((parent / name).exists() for name in markers):
+            raise ValueError("Run destination is inside an existing adapter bundle")
+
+
 def training_directories(cfg) -> tuple[Path, Path]:
     out = (Path(cfg.output_dir) / cfg.run_name).resolve()
     metadata = (Path("runs") / cfg.run_name).resolve()
     if out.is_relative_to(metadata) or metadata.is_relative_to(out):
         raise ValueError("Adapter and run metadata directories must be disjoint")
+    require_unbundled_destination(out)
+    require_unbundled_destination(metadata)
     return out, metadata
 
 
@@ -124,31 +134,47 @@ def reserved_adapter(out: Path, handoff: Handoff, split: FrozenSplit):
         raise
 
 
+def sft_runner(command: str):
+    if command == "train-lora":
+        from agoge_forger.train.lora import train_lora
+
+        return train_lora
+    if command == "train-qlora":
+        from agoge_forger.train.qlora import train_qlora
+
+        return train_qlora
+    raise ValueError("expected an Agoge SFT training command")
+
+
 def train_sft(command: str, config: Path, handoff: Handoff, split: FrozenSplit):
     with TemporaryDirectory(prefix="euthymia-agoge-") as directory:
         train = split.stage(handoff, Path(directory))
         cfg = load_admitted_config(config, handoff.train, train)
-        if command == "train-lora":
-            from agoge_forger.train.lora import train_lora as train
-        elif command == "train-qlora":
-            from agoge_forger.train.qlora import train_qlora as train
-        else:
-            raise ValueError("expected an Agoge SFT training command")
+        train = sft_runner(command)
         with training_output(cfg, handoff, split):
             train(cfg)
 
 
-def main(argv: list[str] | None = None) -> None:
+def handoff_command(commands, name: str) -> argparse.ArgumentParser:
+    sub = commands.add_parser(name)
+    sub.add_argument("--config", type=Path, required=True)
+    add_handoff_arguments(sub)
+    return sub
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("train-lora", "train-qlora", "train-dpo"):
-        sub = commands.add_parser(name)
-        sub.add_argument("--config", type=Path, required=True)
-        add_handoff_arguments(sub)
-        if name != "train-dpo":
-            sub.add_argument("--split-manifest", type=Path, required=True)
-            sub.add_argument("--split-manifest-sha256", required=True)
-    args = parser.parse_args(argv)
+    for name in ("train-lora", "train-qlora"):
+        sub = handoff_command(commands, name)
+        sub.add_argument("--split-manifest", type=Path, required=True)
+        sub.add_argument("--split-manifest-sha256", required=True)
+    handoff_command(commands, "train-dpo")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     handoff = Handoff.from_args(args)
     if args.command == "train-dpo":
         handoff.verify("euthymia-check-agoge-dpo-admission")

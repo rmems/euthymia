@@ -138,6 +138,18 @@ def check_output_paths():
         else:
             raise AssertionError("adapter output overlaps native run metadata")
     assert not list(Path("runs").iterdir())
+    bundle = Path("existing-adapter")
+    bundle.mkdir()
+    index = bundle / "artifact_index.json"
+    index.write_bytes(b"indexed bundle")
+    nested = SimpleNamespace(output_dir=str(bundle / "nested"), run_name="trial")
+    try:
+        agoge_train.training_directories(nested)
+    except ValueError as error:
+        assert "inside an existing adapter bundle" in str(error)
+    else:
+        raise AssertionError("accepted a destination beneath an indexed bundle")
+    assert list(bundle.iterdir()) == [index]
 
 
 def check_run_reservations():

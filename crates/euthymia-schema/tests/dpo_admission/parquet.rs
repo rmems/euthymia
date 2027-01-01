@@ -201,3 +201,27 @@ fn rejects_an_explicit_null_parquet_declaration_in_v1() {
     f.manifest["train"]["parquet"] = Value::Null;
     f.rejects(&["invalid DPO handoff manifest"]);
 }
+
+#[test]
+fn enforces_the_configured_snapshot_budget_from_the_cli() {
+    let mut f = Fixture::new();
+    declare_dpo(&mut f);
+    let run = |limit: &str| {
+        f.command()
+            .env("EUTHYMIA_PARQUET_MAX_BYTES", limit)
+            .output()
+            .unwrap()
+    };
+    let bytes = ["train.parquet", "validation.parquet"]
+        .map(|file| fs::metadata(f.dir.path().join(file)).unwrap().len());
+    let limit = bytes[0].max(bytes[1]);
+    assert!(run(&limit.to_string()).status.success());
+    for (setting, diagnostic) in [
+        ((limit - 1).to_string(), "exceeds snapshot byte limit"),
+        ("invalid".into(), "must be a byte count"),
+    ] {
+        let output = run(&setting);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(diagnostic));
+    }
+}

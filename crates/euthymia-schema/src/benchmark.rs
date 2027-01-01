@@ -267,11 +267,19 @@ pub(crate) fn read_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<V
 }
 
 /// Keep large partitions off the heap and decode the exact bytes that passed the digest check.
-pub(crate) fn snapshot_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Result<File> {
+pub(crate) fn snapshot_pinned_artifact(
+    label: &str,
+    pin: PinnedFile<'_>,
+    max_bytes: u64,
+) -> Result<File> {
     require_digest(label, pin.sha256)?;
     let source = open_regular(pin.path).with_context(|| format!("open {label}"))?;
+    ensure!(
+        source.metadata()?.len() <= max_bytes,
+        "{label} exceeds snapshot byte limit ({max_bytes})"
+    );
     let mut snapshot = tempfile::tempfile().context("create temporary partition snapshot")?;
-    let digest = copy_and_hash(source, &mut snapshot)
+    let digest = copy_and_hash(source, &mut snapshot, max_bytes)
         .with_context(|| format!("copy {label} to temporary snapshot"))?;
     check_digest(label, pin.sha256, &digest)?;
     snapshot.rewind().context("rewind partition snapshot")?;
@@ -281,14 +289,20 @@ pub(crate) fn snapshot_pinned_artifact(label: &str, pin: PinnedFile<'_>) -> Resu
 fn copy_and_hash(
     source: File,
     snapshot: &mut File,
-) -> std::io::Result<sha2::digest::Output<Sha256>> {
+    max_bytes: u64,
+) -> Result<sha2::digest::Output<Sha256>> {
     let mut reader = BufReader::new(source);
     let mut digest = Sha256::new();
+    let mut remaining = max_bytes;
     loop {
         let chunk = reader.fill_buf()?;
         if chunk.is_empty() {
             break;
         }
+        // The source can grow after the metadata check. Reserve the entire chunk before writing.
+        remaining = remaining
+            .checked_sub(chunk.len() as u64)
+            .with_context(|| format!("partition exceeds snapshot byte limit ({max_bytes})"))?;
         snapshot.write_all(chunk)?;
         digest.update(chunk);
         let count = chunk.len();
@@ -460,11 +474,24 @@ mod snapshot_tests {
                 path: &path,
                 sha256: &digest,
             },
+            original.len() as u64,
         )
         .unwrap();
         fs::write(path, b"replacement").unwrap();
         let mut bytes = Vec::new();
         snapshot.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, original);
+    }
+
+    #[test]
+    fn copy_rejects_an_over_budget_chunk_before_writing_it() {
+        let mut source = tempfile::tempfile().unwrap();
+        source.write_all(&[3; 32 * 1024]).unwrap();
+        source.rewind().unwrap();
+        let mut snapshot = tempfile::tempfile().unwrap();
+        let limit = 32 * 1024 - 1;
+        let err = copy_and_hash(source, &mut snapshot, limit).unwrap_err();
+        assert!(err.to_string().contains("snapshot byte limit"));
+        assert!(snapshot.metadata().unwrap().len() <= limit);
     }
 }

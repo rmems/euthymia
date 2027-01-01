@@ -18,6 +18,19 @@ use super::{HandoffInputs, Manifest, Partition, VERSION, agoge_blank_line, json_
 use crate::benchmark::{PinnedFile, scan_pinned_rows, snapshot_pinned_artifact};
 
 const PARQUET_VERSION: &str = "euthymia.agoge-admission.v2";
+const SNAPSHOT_LIMIT_ENV: &str = "EUTHYMIA_PARQUET_MAX_BYTES";
+const DEFAULT_SNAPSHOT_BYTES: u64 = 1 << 30;
+
+fn snapshot_parquet(pin: PinnedFile<'_>) -> Result<std::fs::File> {
+    let limit = match std::env::var(SNAPSHOT_LIMIT_ENV) {
+        Ok(raw) => raw
+            .parse::<u64>()
+            .with_context(|| format!("{SNAPSHOT_LIMIT_ENV} must be a byte count"))?,
+        Err(std::env::VarError::NotPresent) => DEFAULT_SNAPSHOT_BYTES,
+        Err(_) => bail!("{SNAPSHOT_LIMIT_ENV} must be a byte count"),
+    };
+    snapshot_pinned_artifact("Parquet partition", pin, limit)
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,7 +93,7 @@ fn compare_partition(
     partition: &Partition,
     objective: &str,
 ) -> Result<()> {
-    let snapshot = snapshot_pinned_artifact("Parquet partition", parquet)?;
+    let snapshot = snapshot_parquet(parquet)?;
     let reader =
         SerializedFileReader::new(snapshot).map_err(|_| anyhow!("invalid Parquet file"))?;
     check_schema(reader.metadata(), partition.rows)?;

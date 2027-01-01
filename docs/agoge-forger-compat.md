@@ -245,7 +245,10 @@ the prompt, both completions, failure mode and rationale on one row.
 The reader supports uncompressed, Snappy and Zstandard data. It hashes
 each partition into a private temporary file and decodes that snapshot
 after its digest matches. Allow temporary disk space for one compressed
-partition at a time. A mismatch reports the partition
+partition at a time. The default limit is 1 GiB per partition. Set
+`EUTHYMIA_PARQUET_MAX_BYTES` to a decimal byte count to match the local
+scratch budget. The verifier checks the source size and enforces the limit
+as it copies. A mismatch reports the partition
 and, for a row difference, the reference JSONL line.
 
 Use v1 for JSONL-only releases. The pinned version determines the checks

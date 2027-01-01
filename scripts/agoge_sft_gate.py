@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import subprocess
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - invokes the operator's trusted verifier without a shell
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,15 +33,45 @@ class SftHandoff:
     validation: Path
 
     def partition_pins(self, verifier: str | Path) -> dict[str, str]:
-        command = [str(verifier), "--print-partition-pins"]
+        executable = _verifier_executable(verifier)
+        command = [str(executable), "--print-partition-pins"]
         for field in fields(self):
             option = field.name.replace("_", "-")
             command.append(f"--{option}={getattr(self, field.name)}")
-        result = subprocess.run(command, capture_output=True, check=False)
+        # The operator selects the executable independently of the handoff.
+        # Each evidence value is a single --option=value argument, never shell input.
+        result = subprocess.run(command, shell=False, capture_output=True, check=False)  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
         if result.returncode:
             diagnostic = result.stderr.decode("utf-8", errors="replace").rstrip()
             raise ValueError(diagnostic or "SFT admission failed")
-        return json.loads(result.stdout)
+        return _partition_pins(result.stdout)
+
+
+def _verifier_executable(verifier: str | Path) -> Path:
+    if isinstance(verifier, str) and not os.path.dirname(verifier):
+        found = shutil.which(verifier)
+        if found is None:
+            raise FileNotFoundError(f"Verifier executable not found: {verifier}")
+        verifier = found
+    executable = Path(verifier).resolve(strict=True)
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError("Verifier must be an executable file")
+    if os.name == "nt" and executable.suffix.lower() != ".exe":
+        raise ValueError("Select a native verifier .exe on Windows")
+    return executable
+
+
+def _partition_pins(output: bytes) -> dict[str, str]:
+    try:
+        pins = json.loads(output)
+    except (UnicodeError, ValueError):
+        raise ValueError("Verifier returned invalid partition pins JSON") from None
+    if not isinstance(pins, dict) or not all(
+        isinstance(pins.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", pins[key])
+        for key in ("train", "validation")
+    ):
+        raise ValueError("Verifier must return train and validation SHA-256 pins")
+    return pins
 
 
 @dataclass(frozen=True)

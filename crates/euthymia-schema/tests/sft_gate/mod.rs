@@ -18,9 +18,11 @@ fn python(f: &Fixture) -> Command {
         ("HF_HUB_OFFLINE", "1"),
         ("HF_DATASETS_OFFLINE", "1"),
         ("HF_HUB_DISABLE_TELEMETRY", "1"),
+        ("PYTHONIOENCODING", "utf-8"),
         ("CUDA_VISIBLE_DEVICES", "-1"),
     ]);
     command
+        .env_remove("PYTHONOPTIMIZE")
         .env("HF_HOME", f.dir.path().join("hf-cache"))
         .arg("-B");
     command
@@ -46,6 +48,7 @@ fn reject_before_config(f: &Fixture, expected: &str) {
 }
 
 #[test]
+#[ignore = "requires a local Python interpreter"]
 fn rejects_each_held_out_identity_before_opening_the_config() {
     for field in ["canonical_id", "content_sha256", "lineage_id", "group_id"] {
         let mut f = Fixture::new();
@@ -67,6 +70,7 @@ fn rejects_each_held_out_identity_before_opening_the_config() {
 }
 
 #[test]
+#[ignore = "requires a local Python interpreter"]
 fn rejects_missing_benchmark_and_ineligible_sources_before_config() {
     let mut f = Fixture::new();
     f.write_pinned_inputs();
@@ -109,11 +113,14 @@ fn loads_real_agoge_config_and_partitions_without_initializing_a_trainer() {
     .unwrap();
     success(gate(&f).output().unwrap());
     let script = Path::new(CRATE).join("tests/sft_gate/consumer.py");
+    let cache = tempfile::tempdir().unwrap();
     success(
         python(&f)
+            .env("HF_DATASETS_CACHE", cache.path())
             .arg(script)
             .args([VERIFIER, &f.write_manifest()])
             .output()
             .unwrap(),
     );
+    cache.close().expect("release the consumer Arrow cache");
 }

@@ -164,11 +164,28 @@ from [agoge_sft_gate.py](../scripts/agoge_sft_gate.py). Construct the handoff
 with the release arguments above, using `pathlib.Path` for paths.
 
 ```python
-from agoge_forger.data.datasets import load_jsonl_dataset
+from agoge_forger.data.datasets import iter_normalized_rows
 
 with admitted_sft_inputs(config_path, handoff, verifier=verifier_path) as inputs:
-    train = load_jsonl_dataset(inputs.config.dataset_path)
-    validation = load_jsonl_dataset(str(inputs.validation_path))
+    for line, row in iter_normalized_rows(inputs.config.dataset_path):
+        consume_train_row(row)
+    for line, row in iter_normalized_rows(str(inputs.validation_path)):
+        consume_validation_row(row)
+```
+
+Streaming the rows inside the context leaves no Arrow cache. If your consumer
+uses Agoge's `load_jsonl_dataset`, each temporary JSONL path generates a new
+Arrow cache key. Start that consumer with its own disposable cache, as below.
+The child process exits and releases its file handles before cleanup.
+
+```sh
+(
+  set -e
+  HF_DATASETS_CACHE="$(mktemp -d)"
+  export HF_DATASETS_CACHE
+  trap 'rm -rf -- "$HF_DATASETS_CACHE"' EXIT
+  python your_sft_consumer.py
+)
 ```
 
 The gate runs Rust admission first. Only a successful verifier returns
@@ -187,7 +204,8 @@ still call their own config loader directly. Adopting this boundary there
 also requires preserving Agoge's frozen split and artifact provenance when
 passing the verified inputs to its trainer. DPO requires a pair-aware consumer.
 
-Set `EUTHYMIA_AGOGE_PYTHON` to a local Agoge interpreter with its
+The default Rust suite skips the Python integration tests. To run them,
+set `EUTHYMIA_AGOGE_PYTHON` to a local Agoge interpreter with its
 `datasets` dependency to run the consumer fixture against real config and
 JSONL loaders.
 
